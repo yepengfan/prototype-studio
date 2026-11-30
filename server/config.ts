@@ -21,8 +21,8 @@ export const config = {
     ? path.resolve(process.env.STUDIO_DELIVERY_DIR)
     : undefined,
   /**
-   * Shell command that receives an annotation batch on stdin and answers on
-   * stdout, for example `cursor-agent -p`.
+   * Review agent CLI command that receives an annotation batch and answers on
+   * stdout, for example `codex`, `claude -p`, `agy --print`, or `cursor-agent -p`.
    */
   agentCommand: process.env.STUDIO_AGENT_COMMAND,
   agentCommandTimeoutMs: Number(process.env.STUDIO_AGENT_TIMEOUT_MS ?? 120_000),

@@ -68,7 +68,7 @@ npm run dev     # Studio on http://localhost:5173, API on 5174
 | `STUDIO_CLIENT_PORT` | `5173` | Vite development client port |
 | `STUDIO_DATA_DIR` | `.studio` | Projects, generated sources, registry cache |
 | `STUDIO_DELIVERY_DIR` | `<data>/deliveries` | Where note briefings are written |
-| `STUDIO_AGENT_COMMAND` | unset | Required for sending: receives the briefing on stdin and must answer on stdout |
+| `STUDIO_AGENT_COMMAND` | unset | Required for sending: review agent CLI command that receives the briefing and answers on stdout |
 | `STUDIO_AGENT_TIMEOUT_MS` | `120000` | Maximum time for the review agent to answer |
 | `STUDIO_REGISTRY_CACHE_SECONDS` | `86400` | How long a fetched registry payload stays valid on disk |
 | `STUDIO_NETWORK_TIMEOUT_MS` | `30000` | Timeout per registry fetch |
@@ -76,11 +76,19 @@ npm run dev     # Studio on http://localhost:5173, API on 5174
 | `STUDIO_SHADCN_INDEX` | `https://ui.shadcn.com/r/index.json` | shadcn preset catalog URL |
 | `STUDIO_SHADCN_COLORS` | `https://ui.shadcn.com/r/colors/neutral.json` | shadcn preset token URL |
 
-For Cursor review, install and authenticate its agent separately, then launch
-the Studio with `STUDIO_AGENT_COMMAND='cursor-agent -p' npm run dev`. The
-command is split on spaces into an executable and arguments; shell quoting,
-pipes and redirection are not interpreted. Sending requires a successful exit
-and a nonempty stdout reply. The Studio shows that reply with the sent batch.
+Install and authenticate your review agent CLI separately, then launch the
+Studio with `STUDIO_AGENT_COMMAND` set to one of the supported CLIs (no wrapper
+script needed) or any stdin-to-stdout command:
+
+- Codex: `STUDIO_AGENT_COMMAND='codex' npm run dev` or `STUDIO_AGENT_COMMAND='codex exec' npm run dev`
+- Claude Code: `STUDIO_AGENT_COMMAND='claude -p' npm run dev` or `STUDIO_AGENT_COMMAND='claude' npm run dev`
+- Antigravity: `STUDIO_AGENT_COMMAND='agy --print' npm run dev` or `STUDIO_AGENT_COMMAND='agy' npm run dev`
+- Cursor: `STUDIO_AGENT_COMMAND='cursor-agent -p' npm run dev`
+
+The command is split on whitespace into an executable and arguments; shell
+quoting, pipes and redirection are not interpreted. Sending requires a
+successful exit and a nonempty stdout reply. The Studio shows that reply with
+the sent batch.
 
 `STUDIO_DATA_DIR` must stay inside the repository: generated projects resolve
 React, Tailwind and the registry's own dependencies through the repository's
