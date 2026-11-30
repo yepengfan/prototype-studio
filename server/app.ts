@@ -36,11 +36,15 @@ function param(request: Request, name: string): string {
  * Non-browser callers send no Origin and are unaffected.
  */
 const rejectForeignOrigin: RequestHandler = (request, _response, next) => {
+  const host = request.get("host");
+  if (!host || !/^(localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?$/i.test(host)) {
+    return next(new StudioError("The Studio API only accepts loopback hosts.", 403));
+  }
+
   const origin = request.get("origin");
   if (!origin) return next();
 
-  const host = request.get("host");
-  if (host && (origin === `http://${host}` || origin === `https://${host}`)) return next();
+  if (origin === `http://${host}` || origin === `https://${host}`) return next();
 
   next(new StudioError("The Studio API only answers its own pages.", 403));
 };

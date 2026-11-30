@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { request } from "node:http";
 import { createServer } from "vite";
 import { expect, it } from "vitest";
 import type { Project } from "../server/contracts.js";
@@ -55,3 +56,51 @@ it("accepts Studio writes through the development proxy while rejecting foreign 
     await fs.rm(dataDir, { recursive: true, force: true });
   }
 }, 30_000);
+
+
+it("rejects rebinding hosts before reading projects or sending annotations", async () => {
+  const { createApp } = await import("../server/app.js");
+  const api = (await createApp()).listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => api.once("listening", resolve));
+  const address = api.address();
+  if (!address || typeof address === "string") throw new Error("No API port");
+  const call = (host: string, origin: string | undefined, method: string, route: string) =>
+    new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
+      const req = request({
+        hostname: "127.0.0.1",
+        port: address.port,
+        path: route,
+        method,
+        headers: { host, ...(origin === undefined ? {} : { origin }) },
+      }, (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => { body += chunk; });
+        response.on("end", () => resolve({ status: response.statusCode, body }));
+        response.on("error", reject);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  try {
+    for (const host of ["attacker.example:5174", "localhost.attacker.example:5174", "127.0.0.1.attacker.example:5174"]) {
+      for (const origin of [undefined, `http://${host}`]) {
+        for (const [method, route] of [["GET", "/api/projects"], ["POST", "/api/projects/private/annotations/send"]] as const) {
+          const response = await call(host, origin, method, route);
+          expect(response.status).toBe(403);
+          expect(JSON.parse(response.body)).toEqual({ error: "The Studio API only accepts loopback hosts." });
+        }
+      }
+    }
+    for (const host of ["localhost:5174", "127.0.0.1:5174", "[::1]:5174"]) {
+      for (const origin of [undefined, `http://${host}`]) {
+        const response = await call(host, origin, "GET", "/api/presets");
+        expect(response.status).toBe(200);
+        expect(JSON.parse(response.body).presets).toBeInstanceOf(Array);
+      }
+      expect((await call(host, "null", "GET", "/api/presets")).status).toBe(403);
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => api.close((error) => error ? reject(error) : resolve()));
+  }
+});
