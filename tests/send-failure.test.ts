@@ -2,8 +2,8 @@ import { promises as fs } from "node:fs";
 import type { Server } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { config } from "../server/config.js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { config, paths } from "../server/config.js";
 import type { Project } from "../server/contracts.js";
 import { createProject, updateProject } from "../server/store.js";
 
@@ -100,5 +100,32 @@ describe("a send that does not reach an agent", () => {
     const after = await read(project.id);
     expect(after.batches).toHaveLength(0);
     expect(after.annotations[0]!.batchId).toBeUndefined();
+  });
+});
+
+describe("concurrent annotation delivery", () => {
+  it("preserves each project's delivery artifacts when sends share a timestamp", async () => {
+    config.agentCommand = `node ${fileURLToPath(new URL("./fixtures/review-agent.mjs", import.meta.url))}`;
+    const projects = await Promise.all([queueNote("First project"), queueNote("Second project")]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    try {
+      const results = await Promise.all(projects.map((project) => send(project.id)));
+      expect(results.map((result) => result.status)).toEqual([200, 200]);
+      const saved = await Promise.all(projects.map((project) => read(project.id)));
+      const batchIds = saved.map((project) => project.batches[0]!.id);
+      expect(new Set(batchIds).size).toBe(2);
+      for (const project of saved) {
+        const batch = project.batches[0]!;
+        const artifact = JSON.parse(await fs.readFile(path.join(paths.deliveries(), `${batch.id}.json`), "utf8"));
+        expect(artifact.projectId).toBe(project.id);
+        expect(artifact.annotations).toEqual(projects.find((original) => original.id === project.id)!.annotations);
+        expect(await fs.readFile(path.join(paths.deliveries(), `${batch.id}.md`), "utf8")).toContain(`Project: ${project.name}`);
+        expect(await fs.readFile(path.join(paths.deliveries(), `${batch.id}.reply.md`), "utf8")).toBe(batch.delivery.reply);
+        expect(batch.delivery.reply).toContain(`Reviewed batch ${batch.id}: 1 note(s) understood.`);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

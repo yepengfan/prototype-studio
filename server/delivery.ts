@@ -35,39 +35,6 @@ const agyValueFlags = new Set([
   "settings",
 ]);
 
-const codexSubcommands = new Set([
-  "a",
-  "agents",
-  "app",
-  "app-server",
-  "apply",
-  "archive",
-  "cloud",
-  "completion",
-  "debug",
-  "delete",
-  "doctor",
-  "e",
-  "exec",
-  "exec-server",
-  "features",
-  "fork",
-  "help",
-  "login",
-  "logout",
-  "mcp",
-  "migrate-nfs-db",
-  "migrate-rollouts",
-  "plugin",
-  "queue",
-  "remote-control",
-  "resume",
-  "review",
-  "sandbox",
-  "unarchive",
-  "update",
-]);
-const codexExecSubcommands = new Set(["fork", "help", "resume", "review"]);
 const codexValueFlags = new Set([
   "-C",
   "-a",
@@ -162,7 +129,6 @@ function resolveAntigravityInvocation(program: string, args: string[], input: st
 
 function resolveCodexInvocation(program: string, args: string[], input: string): AgentInvocation {
   let subcommandIndex = -1;
-  let subcommand: string | undefined;
 
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]!;
@@ -171,26 +137,24 @@ function resolveCodexInvocation(program: string, args: string[], input: string):
       if (!arg.includes("=") && codexValueFlags.has(arg)) i += 1;
       continue;
     }
-    if (arg !== "-" && codexSubcommands.has(arg)) {
-      subcommandIndex = i;
-      subcommand = arg;
+    if (arg === "exec") subcommandIndex = i;
+    else if (arg !== "-") {
+      throw new StudioError("Codex annotation delivery supports only bare codex or codex exec.");
     }
     break;
   }
 
-  if (subcommand === "exec" || subcommand === "e") {
+  if (subcommandIndex !== -1) {
     const tail = args.slice(subcommandIndex + 1);
     const hasSkipGit = hasFlagBeforeDoubleDash(tail, "--skip-git-repo-check");
     const firstTailPositional = findFirstPositional(tail);
-    const hasExecSubcommand = firstTailPositional !== undefined && codexExecSubcommands.has(firstTailPositional);
-    if (hasSkipGit || hasExecSubcommand) return { program, args, stdin: input };
+    if (firstTailPositional !== undefined && firstTailPositional !== "-") {
+      throw new StudioError("Codex annotation delivery requires exec to read the briefing from stdin.");
+    }
+    if (hasSkipGit) return { program, args, stdin: input };
     const updated = [...args];
     updated.splice(subcommandIndex + 1, 0, "--skip-git-repo-check");
     return { program, args: updated, stdin: input };
-  }
-
-  if (subcommand !== undefined) {
-    return { program, args, stdin: input };
   }
 
   const beforeExec: string[] = [];

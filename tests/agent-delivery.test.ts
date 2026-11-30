@@ -137,9 +137,11 @@ process.stdout.write("claude reviewed " + batch + "\\n");
     const agyResult = await deliverBatch(project, "batch-agy", [annotation]);
     expect(agyResult.reply).toBe("agy reviewed batch-agy");
 
-    config.agentCommand = fakeCodex;
-    const codexResult = await deliverBatch(project, "batch-codex", [annotation]);
-    expect(codexResult.reply).toBe("codex reviewed batch-codex");
+    for (const command of [fakeCodex, `${fakeCodex} exec`, `${fakeCodex} exec -`]) {
+      config.agentCommand = command;
+      const codexResult = await deliverBatch(project, "batch-codex", [annotation]);
+      expect(codexResult.reply).toBe("codex reviewed batch-codex");
+    }
 
     const previousClaudeCode = process.env.CLAUDECODE;
     process.env.CLAUDECODE = "1";
@@ -241,9 +243,9 @@ describe("resolveAgentInvocation", () => {
       args: ["exec", "--skip-git-repo-check"],
       stdin: briefing,
     });
-    expect(resolveAgentInvocation("codex e -", briefing)).toEqual({
+    expect(resolveAgentInvocation("codex exec -", briefing)).toEqual({
       program: "codex",
-      args: ["e", "--skip-git-repo-check", "-"],
+      args: ["exec", "--skip-git-repo-check", "-"],
       stdin: briefing,
     });
     expect(resolveAgentInvocation("codex -m o3 -p review", briefing)).toEqual({
@@ -266,11 +268,10 @@ describe("resolveAgentInvocation", () => {
       args: ["exec", "--skip-git-repo-check", "-m", "o3"],
       stdin: briefing,
     });
-    expect(resolveAgentInvocation("codex exec review", briefing)).toEqual({
-      program: "codex",
-      args: ["exec", "review"],
-      stdin: briefing,
-    });
+  });
+
+  it.each(["codex login", "codex update", "codex plugin list", "codex e", "codex exec review", "codex exec resume", "codex -m o3 login"])("rejects unsupported Codex delivery command %s", (command) => {
+    expect(() => resolveAgentInvocation(command, briefing)).toThrow(/Codex annotation delivery/);
   });
 
   it("runs Claude Code in non-interactive print mode and clears nested CLAUDECODE", () => {

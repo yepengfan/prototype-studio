@@ -234,7 +234,7 @@ export async function removeAnnotation(projectId: string, annotationId: string):
 export async function sendQueuedAnnotations(projectId: string): Promise<Project> {
   return updateProject(projectId, async (project) => {
     const queued = project.annotations.filter((annotation) => !annotation.batchId);
-    const batchId = `batch-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    const batchId = `batch-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}`;
     const delivery = await deliverBatch(project, batchId, queued);
 
     return {
