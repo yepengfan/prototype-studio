@@ -96,7 +96,8 @@ it("rejects rebinding hosts before reading projects or sending annotations", asy
       for (const origin of [undefined, `http://${host}`]) {
         const response = await call(host, origin, "GET", "/api/presets");
         expect(response.status).toBe(200);
-        expect(JSON.parse(response.body).presets).toBeInstanceOf(Array);
+        const body = JSON.parse(response.body) as { presets: unknown[] };
+        expect(body.presets).toBeInstanceOf(Array);
       }
       expect((await call(host, "null", "GET", "/api/presets")).status).toBe(403);
     }

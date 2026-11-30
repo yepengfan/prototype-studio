@@ -117,7 +117,10 @@ describe("concurrent annotation delivery", () => {
       expect(new Set(batchIds).size).toBe(2);
       for (const project of saved) {
         const batch = project.batches[0]!;
-        const artifact = JSON.parse(await fs.readFile(path.join(paths.deliveries(), `${batch.id}.json`), "utf8"));
+        const artifact = JSON.parse(await fs.readFile(path.join(paths.deliveries(), `${batch.id}.json`), "utf8")) as {
+          projectId: string;
+          annotations: Project["annotations"];
+        };
         expect(artifact.projectId).toBe(project.id);
         expect(artifact.annotations).toEqual(projects.find((original) => original.id === project.id)!.annotations);
         expect(await fs.readFile(path.join(paths.deliveries(), `${batch.id}.md`), "utf8")).toContain(`Project: ${project.name}`);
