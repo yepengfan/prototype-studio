@@ -88,7 +88,7 @@ it("rejects rebinding hosts before reading projects or sending annotations", asy
         for (const [method, route] of [["GET", "/api/projects"], ["POST", "/api/projects/private/annotations/send"]] as const) {
           const response = await call(host, origin, method, route);
           expect(response.status).toBe(403);
-          expect(JSON.parse(response.body)).toEqual({ error: "The Studio API only accepts loopback hosts." });
+          expect(JSON.parse(response.body)).toEqual({ error: "The Studio API only accepts loopback hosts.", details: [] });
         }
       }
     }

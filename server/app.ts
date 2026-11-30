@@ -33,7 +33,9 @@ function param(request: Request, name: string): string {
  * The preview runs imported design-system code on an opaque origin, which the
  * browser labels `null`. Refusing any browser-supplied origin that is not this
  * server's own keeps that code off the project API even if it tries to fetch.
- * Non-browser callers send no Origin and are unaffected.
+ * Validate Host before comparing Origin to prevent DNS rebinding from making
+ * an attacker-controlled hostname appear same-origin. Requests without Origin
+ * still require a loopback Host.
  */
 const rejectForeignOrigin: RequestHandler = (request, _response, next) => {
   const host = request.get("host");

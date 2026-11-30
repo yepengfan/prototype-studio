@@ -37,6 +37,8 @@ including notes queued from an older browser tab, are marked as belonging to a
 prior generation.
 
 The Studio is a strictly local, single-user tool. The API binds to `127.0.0.1`.
+API requests must use a loopback Host (`localhost`, `127.0.0.1` or `[::1]`);
+when an Origin is present, it must match that Host over HTTP or HTTPS.
 Imported registry and npm code runs in a sandboxed preview on an opaque origin.
 It cannot access the Studio document or project API. Mode and element selection
 pass through a narrow postMessage channel tied to the preview frame.
@@ -85,10 +87,17 @@ script needed) or any stdin-to-stdout command:
 - Antigravity: `STUDIO_AGENT_COMMAND='agy --print' npm run dev` or `STUDIO_AGENT_COMMAND='agy' npm run dev`
 - Cursor: `STUDIO_AGENT_COMMAND='cursor-agent -p' npm run dev`
 
+Bare Codex is adapted to `codex exec`; both Codex forms receive the briefing
+on stdin with `--skip-git-repo-check`. Other Codex subcommands and positional
+prompts are unsupported. Claude Code receives the briefing on stdin, with
+print mode added when absent. Antigravity receives the briefing as the print
+flag's prompt argument, appended to an existing prompt when supplied. Cursor
+and custom commands receive the briefing on stdin without argument changes.
+
 The command is split on whitespace into an executable and arguments; shell
 quoting, pipes and redirection are not interpreted. Sending requires a
 successful exit and a nonempty stdout reply. The Studio shows that reply with
-the sent batch.
+the latest sent batch.
 
 `STUDIO_DATA_DIR` must stay inside the repository: generated projects resolve
 React, Tailwind and the registry's own dependencies through the repository's
