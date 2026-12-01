@@ -50,6 +50,15 @@ describe("extractLayout", () => {
     'if (!sidebarProps.title) sidebarProps.title = "Operations";',
     'for (const title of ["Operations"]) sidebarProps.title = title;',
     'function initialize() { sidebarProps.title = "Operations"; } initialize();',
+    'const initialized = Object.assign(sidebarProps, { title: "Operations" });',
+    'const initialized = (sidebarProps.title = "Operations");',
+    'const initialized = { value: Object.assign(sidebarProps, { title: "Operations" }) };',
+    'const initialized = [Object.assign(sidebarProps, { title: "Operations" })];',
+    'const initialized = { [sidebarProps.title = "Operations"]: true };',
+    'const setup = { get title() { sidebarProps.title = "Operations"; return "Operations"; } }; const initialized = setup.title;',
+    'const setup = { get title() { sidebarProps.title = "Operations"; return "Operations"; } }; const { title } = setup;',
+    'class Setup { static { sidebarProps.title = "Operations"; } }',
+    'enum Setup { Title = (sidebarProps.title = "Operations").length }',
   ])("rejects module setup instead of silently losing initialized chrome: %s", (setup) => {
     const page = `const sidebarProps = { title: "" };
 ${setup}

@@ -499,6 +499,7 @@ function keepUsedDeclarations(
           "This template contains module-level setup statements, so its layout cannot be safely reused.",
         );
       return {
+        statement,
         names,
         text: source.slice(statement.getStart(file), statement.getEnd()).trim(),
         kept: false,
@@ -520,10 +521,58 @@ function keepUsedDeclarations(
     }
   }
 
+  for (const candidate of candidates)
+    if (!candidate.kept && !isInertDeclaration(candidate.statement))
+      throw new StudioError(
+        "This template contains module-level setup statements, so its layout cannot be safely reused.",
+      );
+
   return {
     declarations: candidates.filter((candidate) => candidate.kept).map((candidate) => candidate.text),
     used,
   };
+}
+
+function isInertDeclaration(statement: ts.Statement): boolean {
+  if (
+    ts.isFunctionDeclaration(statement) ||
+    ts.isInterfaceDeclaration(statement) ||
+    ts.isTypeAliasDeclaration(statement)
+  ) return true;
+  if (!ts.isVariableStatement(statement) || (statement.declarationList.flags & ts.NodeFlags.Using) !== 0)
+    return false;
+  return statement.declarationList.declarations.every((declaration) =>
+    ts.isIdentifier(declaration.name) &&
+    (!declaration.initializer || isInertExpression(declaration.initializer)),
+  );
+}
+
+function isInertExpression(expression: ts.Expression): boolean {
+  if (
+    ts.isIdentifier(expression) ||
+    ts.isLiteralExpression(expression) ||
+    ts.isArrowFunction(expression) ||
+    ts.isFunctionExpression(expression) ||
+    expression.kind === ts.SyntaxKind.TrueKeyword ||
+    expression.kind === ts.SyntaxKind.FalseKeyword ||
+    expression.kind === ts.SyntaxKind.NullKeyword
+  ) return true;
+  if (
+    ts.isParenthesizedExpression(expression) ||
+    ts.isAsExpression(expression) ||
+    ts.isTypeAssertionExpression(expression) ||
+    ts.isSatisfiesExpression(expression) ||
+    ts.isNonNullExpression(expression)
+  ) return isInertExpression(expression.expression);
+  if (ts.isArrayLiteralExpression(expression))
+    return expression.elements.every((element) => ts.isOmittedExpression(element) || isInertExpression(element));
+  if (ts.isObjectLiteralExpression(expression))
+    return expression.properties.every((property) =>
+      (ts.isShorthandPropertyAssignment(property) && !property.objectAssignmentInitializer) ||
+      (ts.isPropertyAssignment(property) && !ts.isComputedPropertyName(property.name) &&
+        isInertExpression(property.initializer)),
+    );
+  return false;
 }
 
 /** Import lines whose bindings are still referenced by the rewritten component or its kept helpers. */
