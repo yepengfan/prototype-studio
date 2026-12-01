@@ -1,7 +1,8 @@
+import path from "node:path";
 import { capabilitiesFor } from "../capabilities.js";
 import type { CatalogComponent, CatalogTemplate, RegistrySourceSpec } from "../contracts.js";
 import { StudioError } from "../errors.js";
-import { exportedNames, extractLayout, importSpecifiers } from "../tsx.js";
+import { exportedNames, extractLayout, importSpecifiers, rewriteImportSpecifiers } from "../tsx.js";
 import { documentExists } from "./fetcher.js";
 import { fetchIndex, fetchItem, itemUrl, type RegistryItem } from "./registry-item.js";
 
@@ -130,16 +131,21 @@ export async function resolveClosure(
 
     const item = await fetchItem(spec, name);
     items.push(item);
-    for (const dependency of item.dependencies ?? [])
-      if (!(dependency in aliases)) packages.add(stripVersionRange(dependency));
+    for (const dependency of item.dependencies ?? []) {
+      const resolved = resolveAlias(stripVersionRange(dependency), aliases);
+      if (isPackageSpecifier(resolved)) packages.add(packageNameOf(resolved));
+    }
     for (const dependency of item.registryDependencies ?? []) queue.push(dependency);
 
     for (const file of item.files ?? []) {
       if (file.content === undefined) continue;
       const projectPath = projectFilePath(file.path);
-      files.set(projectPath, { path: projectPath, content: file.content });
-      for (const specifier of importSpecifiers(file.content)) {
-        if (specifier in aliases) continue;
+      const content = isModuleFile(projectPath)
+        ? rewriteImportSpecifiers(file.content, (specifier) => resolveAlias(specifier, aliases), projectPath)
+        : file.content;
+      files.set(projectPath, { path: projectPath, content });
+      if (!isModuleFile(projectPath)) continue;
+      for (const specifier of importSpecifiers(content)) {
         const internal = registryNameFor(specifier);
         if (internal) queue.push(internal);
         else if (isPackageSpecifier(specifier)) packages.add(packageNameOf(specifier));
@@ -158,34 +164,52 @@ export async function resolveTemplate(
   const item = await fetchItem(spec, name);
   const page = pageFile(item);
   const layout = extractLayout(page.content!);
+  const aliases = spec.aliases ?? {};
+  const shellPath = projectFilePath(page.path).replace(/[^/]+$/, "template-shell.tsx");
+  const shellContent = rewriteImportSpecifiers(
+    layout.source,
+    (specifier) => resolveAlias(specifier, aliases),
+    shellPath,
+  );
 
   const files = new Map<string, ResolvedFile>();
   const packages = new Set<string>();
-  const blockFiles = new Map(
-    (item.files ?? [])
-      .filter((file) => file.content !== undefined && file.path !== page.path)
-      .map((file) => [
-        projectImportPath(file.path),
-        { path: projectFilePath(file.path), content: file.content! },
-      ]),
-  );
+  const blockFiles = new Map<string, ResolvedFile>();
+  for (const file of item.files ?? []) {
+    if (file.content === undefined || file.path === page.path) continue;
+    const projectPath = projectFilePath(file.path);
+    const content = isModuleFile(projectPath)
+      ? rewriteImportSpecifiers(file.content, (specifier) => resolveAlias(specifier, aliases), projectPath)
+      : file.content;
+    const resolvedFile: ResolvedFile = { path: projectPath, content };
+    const exactKey = `@/${file.path.replace(/^\.?\//, "")}`;
+    blockFiles.set(exactKey, resolvedFile);
+    if (isModuleFile(projectPath)) blockFiles.set(stripModuleExtension(exactKey), resolvedFile);
+  }
 
   const registryNames: string[] = [];
-  const pending = [...layout.imports];
+  const pending: { from: string; specifier: string }[] = importSpecifiers(shellContent).map((specifier) => ({
+    from: shellPath,
+    specifier,
+  }));
   const seen = new Set<string>();
   while (pending.length) {
-    const specifier = pending.shift()!;
-    if (seen.has(specifier) || specifier in (spec.aliases ?? {})) continue;
-    seen.add(specifier);
-    const block = blockFiles.get(specifier);
+    const { from, specifier } = pending.shift()!;
+    const resolved = resolveImportSpecifier(from, specifier);
+    if (seen.has(resolved)) continue;
+    seen.add(resolved);
+    const block = lookupBlockFile(blockFiles, resolved);
     if (block) {
       files.set(block.path, block);
-      pending.push(...importSpecifiers(block.content));
+      if (isModuleFile(block.path)) {
+        for (const next of importSpecifiers(block.content))
+          pending.push({ from: block.path, specifier: next });
+      }
       continue;
     }
-    const internal = registryNameFor(specifier);
+    const internal = registryNameFor(resolved);
     if (internal) registryNames.push(internal);
-    else if (isPackageSpecifier(specifier)) packages.add(packageNameOf(specifier));
+    else if (isPackageSpecifier(resolved)) packages.add(packageNameOf(resolved));
   }
 
   const closure = await resolveClosure(spec, registryNames);
@@ -194,8 +218,8 @@ export async function resolveTemplate(
 
   return {
     shell: {
-      path: projectFilePath(page.path).replace(/[^/]+$/, "template-shell.tsx"),
-      content: layout.source,
+      path: shellPath,
+      content: shellContent,
     },
     files: [...files.values()],
     packages: [...packages],
@@ -228,7 +252,41 @@ export function projectImportPath(registryPath: string): string {
 
 function registryNameFor(specifier: string): string | undefined {
   const match = /^@\/registry\/[^/]+\/(?:ui|hooks|lib)\/(.+)$/.exec(specifier);
-  return match?.[1];
+  return match ? stripModuleExtension(match[1]!) : undefined;
+}
+
+function isModuleFile(filePath: string): boolean {
+  return /\.[cm]?[jt]sx?$/i.test(filePath);
+}
+
+function stripModuleExtension(specifier: string): string {
+  return specifier.replace(/\.[cm]?[jt]sx?$/i, "");
+}
+
+function resolveAlias(specifier: string, aliases: Record<string, string>): string {
+  if (Object.hasOwn(aliases, specifier)) return aliases[specifier]!;
+  let matchedPrefix = "";
+  for (const key of Object.keys(aliases)) {
+    if (specifier.startsWith(`${key}/`) && key.length > matchedPrefix.length) matchedPrefix = key;
+  }
+  if (!matchedPrefix) return specifier;
+  const target = aliases[matchedPrefix]!.replace(/\/+$/, "");
+  return `${target}${specifier.slice(matchedPrefix.length)}`;
+}
+
+function resolveImportSpecifier(fromProjectPath: string, specifier: string): string {
+  if (!specifier.startsWith(".")) return specifier;
+  const normalized = path.posix.normalize(path.posix.join(path.posix.dirname(fromProjectPath), specifier));
+  if (!normalized.startsWith("src/")) return specifier;
+  return `@/${normalized.slice("src/".length)}`;
+}
+
+function lookupBlockFile(blockFiles: Map<string, ResolvedFile>, specifier: string): ResolvedFile | undefined {
+  return (
+    blockFiles.get(specifier) ??
+    blockFiles.get(stripModuleExtension(specifier)) ??
+    blockFiles.get(`${specifier.replace(/\/+$/, "")}/index`)
+  );
 }
 
 function isPackageSpecifier(specifier: string): boolean {

@@ -69,6 +69,116 @@ describe("extractLayout", () => {
       extractLayout(`export default function Page() {\n  return <Shell />\n}\n`),
     ).toThrow(/no content region/);
   });
+
+  it("preserves module-level declarations and transitive imports used by retained chrome", () => {
+    const pageWithHelpers = `import { AppSidebar } from "@/registry/style/blocks/console/components/app-sidebar"
+import { SiteHeader } from "@/registry/style/blocks/console/components/site-header"
+import { DataTable } from "@/registry/style/blocks/console/components/data-table"
+import { SidebarInset, SidebarProvider } from "@/registry/style/ui/sidebar"
+import { Home } from "lucide-react"
+import data from "./data.json"
+
+type SidebarConfig = {
+  variant: "inset"
+  title: string
+  icon: typeof Home
+}
+
+const defaultTitle = "Operations"
+
+function createSidebarProps(): SidebarConfig {
+  return { variant: "inset", title: defaultTitle, icon: Home }
+}
+
+const sidebarProps = createSidebarProps()
+const unusedTableOptions = { rows: data }
+
+export default function Page() {
+  return (
+    <SidebarProvider>
+      <AppSidebar {...sidebarProps} />
+      <SidebarInset>
+        <SiteHeader />
+        <div className="flex flex-1 flex-col">
+          <DataTable options={unusedTableOptions} />
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
+  )
+}
+`;
+    const extracted = extractLayout(pageWithHelpers);
+    expect(extracted.source).toContain('import { Home } from "lucide-react"');
+    expect(extracted.source).toContain('const defaultTitle = "Operations"');
+    expect(extracted.source).toContain("function createSidebarProps(): SidebarConfig");
+    expect(extracted.source).toContain("const sidebarProps = createSidebarProps()");
+    expect(extracted.source).toContain("type SidebarConfig =");
+    expect(extracted.source).not.toContain("unusedTableOptions");
+    expect(extracted.imports).toContain("lucide-react");
+    expect(extracted.imports).not.toContain("./data.json");
+  });
+
+  it("preserves destructured module-level bindings referenced by retained chrome", () => {
+    const pageWithDestructuring = `import { AppSidebar } from "@/registry/style/blocks/console/components/app-sidebar"
+import { SectionCards } from "@/registry/style/blocks/console/components/section-cards"
+import { DataTable } from "@/registry/style/blocks/console/components/data-table"
+import { Shell } from "@/registry/style/ui/shell"
+
+const chromeConfig = { sidebarVariant: "inset" as const }
+const { sidebarVariant } = chromeConfig
+
+export default function Page() {
+  return (
+    <Shell>
+      <AppSidebar variant={sidebarVariant} />
+      <main>
+        <SectionCards />
+        <DataTable />
+      </main>
+    </Shell>
+  )
+}
+`;
+    const extracted = extractLayout(pageWithDestructuring);
+    expect(extracted.source).toContain('const chromeConfig = { sidebarVariant: "inset" as const }');
+    expect(extracted.source).toContain("const { sidebarVariant } = chromeConfig");
+    expect(extracted.source).toContain("<AppSidebar variant={sidebarVariant} />");
+  });
+
+  it("ignores local parameter shadowing when pruning unused module declarations and imports", () => {
+    const pageWithShadowing = `import { useState } from "react"
+import { AppSidebar } from "@/registry/style/blocks/console/components/app-sidebar"
+import { SectionCards } from "@/registry/style/blocks/console/components/section-cards"
+import { DataTable } from "@/registry/style/blocks/console/components/data-table"
+import { Shell } from "@/registry/style/ui/shell"
+import data from "./data.json"
+
+function formatLabel(data: string) {
+  return data.trim()
+}
+
+const sidebarTitle = formatLabel("Ops")
+
+export default function Page() {
+  const [open] = useState(true)
+  return (
+    <Shell>
+      <AppSidebar title={sidebarTitle} open={open} />
+      <main>
+        <SectionCards />
+        <DataTable data={data} />
+      </main>
+    </Shell>
+  )
+}
+`;
+    const extracted = extractLayout(pageWithShadowing);
+    expect(extracted.source).toContain('import type { ReactNode } from "react"');
+    expect(extracted.source).toContain('import { useState } from "react"');
+    expect(extracted.source).toContain("function formatLabel(data: string)");
+    expect(extracted.source).toContain('const sidebarTitle = formatLabel("Ops")');
+    expect(extracted.imports).not.toContain("./data.json");
+  });
 });
 
 describe("module reading", () => {

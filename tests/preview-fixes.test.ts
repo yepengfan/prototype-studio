@@ -244,4 +244,110 @@ describe("preview publication through the Studio API", () => {
     });
     if (mode === "failed color fetch") expect(theme.warnings).toHaveLength(1);
   });
+
+  it("renders a generated preview when template chrome uses module-level helpers, relative block imports, and custom aliases", async () => {
+    const customRegistry = path.join(config.dataDir, "registry-pr2-fixes");
+    await fs.cp(path.resolve("tests/fixtures/registry"), customRegistry, { recursive: true });
+
+    const buttonFile = path.join(customRegistry, "button.json");
+    const button = JSON.parse(await fs.readFile(buttonFile, "utf8")) as { files: { path: string; content: string }[] };
+    button.files[0]!.content = button.files[0]!.content.replace('from "cn"', 'from "helpers"');
+    await fs.writeFile(buttonFile, JSON.stringify(button));
+
+    const templateFile = path.join(customRegistry, "console-01.json");
+    const template = JSON.parse(await fs.readFile(templateFile, "utf8")) as {
+      files: { path: string; content: string; type?: string; target?: string }[];
+    };
+    template.files = [
+      {
+        path: "registry/fixture/blocks/console/page.tsx",
+        type: "registry:page",
+        target: "app/console/page.tsx",
+        content: `import { AppSidebar } from "@/registry/fixture/blocks/console/components/app-sidebar"
+import { SiteHeader } from "@/registry/fixture/blocks/console/components/site-header"
+import { SampleChart } from "@/registry/fixture/blocks/console/components/sample-chart"
+import { SampleTable } from "@/registry/fixture/blocks/console/components/sample-table"
+import { Shell } from "@/registry/fixture/ui/shell"
+
+const sidebarLabel = "Ops Navigation"
+const sidebarProps = { label: sidebarLabel }
+
+export default function Page() {
+  return (
+    <Shell>
+      <AppSidebar {...sidebarProps} />
+      <main>
+        <SiteHeader />
+        <div className="content">
+          <SampleChart />
+          <SampleTable />
+        </div>
+      </main>
+    </Shell>
+  )
+}
+`,
+      },
+      {
+        path: "registry/fixture/blocks/console/components/app-sidebar.tsx",
+        type: "registry:component",
+        content: `import { cn } from "helpers"
+import { NavMain } from "./nav-main"
+
+export function AppSidebar({ label }: { label: string }) {
+  return <aside className={cn("sidebar")}><NavMain label={label} /></aside>
+}
+`,
+      },
+      {
+        path: "registry/fixture/blocks/console/components/nav-main.tsx",
+        type: "registry:component",
+        content: `export function NavMain({ label }: { label: string }) {
+  return <nav data-nav-main="true">{label}</nav>
+}
+`,
+      },
+      {
+        path: "registry/fixture/blocks/console/components/site-header.tsx",
+        type: "registry:component",
+        content: `export function SiteHeader() { return <header>header</header> }\n`,
+      },
+      {
+        path: "registry/fixture/blocks/console/components/sample-chart.tsx",
+        type: "registry:component",
+        content: `import { Chart } from "chart-lib"\nexport function SampleChart() { return <Chart /> }\n`,
+      },
+      {
+        path: "registry/fixture/blocks/console/components/sample-table.tsx",
+        type: "registry:component",
+        content: `export function SampleTable() { return <table /> }\n`,
+      },
+    ];
+    await fs.writeFile(templateFile, JSON.stringify(template));
+
+    const { project } = await call("/api/projects", "POST", { name: "PR2 fixes" }, 201);
+    const base = `/api/projects/${project.id}`;
+    const customSpec: RegistrySourceSpec = {
+      kind: "registry",
+      url: pathToFileURL(customRegistry).toString(),
+      aliases: { cn: "@/lib/utils", helpers: "@/lib/utils" },
+    };
+    const { project: imported } = await call(`${base}/systems`, "POST", { name: "Aliased", spec: customSpec }, 201);
+    await call(`${base}/generate`, "POST", {
+      gherkin: ordersGherkin,
+      templateId: imported.systems[0]!.templates[0]!.id,
+    });
+
+    const built = await preview(project.id);
+    const dom = new JSDOM(`<!doctype html><html><body><div id="root"></div></body></html>`, {
+      runScripts: "outside-only",
+      url: `${origin}/preview/${project.id}/index.html`,
+    });
+    const uncaught: unknown[] = [];
+    dom.window.addEventListener("error", (event) => uncaught.push(event.error ?? event.message));
+    dom.window.eval(built.javascript);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(uncaught).toEqual([]);
+    expect(dom.window.document.querySelector('[data-nav-main="true"]')?.textContent).toBe("Ops Navigation");
+  });
 });

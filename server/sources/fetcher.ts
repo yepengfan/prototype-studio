@@ -20,13 +20,7 @@ export async function fetchDocument(url: string): Promise<string> {
   const cached = await readCache(cacheFile);
   if (cached) return cached;
 
-  const response = await fetchWithTimeout(url);
-  if (!response.ok)
-    throw new StudioError(
-      `The registry answered ${response.status} for ${url}. Check the source URL and the item name.`,
-      response.status === 404 ? 404 : 502,
-    );
-  const body = await response.text();
+  const body = await fetchTextWithTimeout(url);
   await fs.mkdir(path.dirname(cacheFile), { recursive: true });
   await fs.writeFile(cacheFile, JSON.stringify({ url, fetchedAt: Date.now(), body }));
   return body;
@@ -62,12 +56,21 @@ async function readCache(file: string): Promise<string | undefined> {
   }
 }
 
-async function fetchWithTimeout(url: string): Promise<Response> {
+async function fetchTextWithTimeout(url: string): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.networkTimeoutMs);
   try {
-    return await fetch(url, { signal: controller.signal, headers: { accept: "application/json" } });
+    const response = await fetch(url, { signal: controller.signal, headers: { accept: "application/json" } });
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw new StudioError(
+        `The registry answered ${response.status} for ${url}. Check the source URL and the item name.`,
+        response.status === 404 ? 404 : 502,
+      );
+    }
+    return await response.text();
   } catch (error) {
+    if (error instanceof StudioError) throw error;
     throw new StudioError(
       `Could not reach ${url}: ${error instanceof Error ? error.message : String(error)}`,
       502,
