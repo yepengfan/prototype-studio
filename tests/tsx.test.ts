@@ -1,3 +1,4 @@
+import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -40,7 +41,7 @@ describe("extractLayout", () => {
       compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React },
     });
     const exports: Record<string, React.ComponentType<React.PropsWithChildren>> = {};
-    new Function("exports", "React", outputText)(exports, React);
+    vm.runInNewContext(outputText, { exports, React });
     return renderToStaticMarkup(React.createElement(exports[exportName]!, null, "Generated content"));
   }
 
