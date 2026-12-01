@@ -492,11 +492,18 @@ function keepUsedDeclarations(
 ): { declarations: string[]; used: Set<string> } {
   const candidates = file.statements
     .filter((statement) => statement !== defaultStatement && !ts.isImportDeclaration(statement))
-    .map((statement) => ({
-      names: declaredStatementNames(statement),
-      text: source.slice(statement.getStart(file), statement.getEnd()).trim(),
-      kept: false,
-    }))
+    .map((statement) => {
+      const names = declaredStatementNames(statement);
+      if (names.size === 0 && !ts.isExportDeclaration(statement) && !ts.isEmptyStatement(statement))
+        throw new StudioError(
+          "This template contains module-level setup statements, so its layout cannot be safely reused.",
+        );
+      return {
+        names,
+        text: source.slice(statement.getStart(file), statement.getEnd()).trim(),
+        kept: false,
+      };
+    })
     .filter((candidate) => candidate.names.size > 0);
 
   const used = new Set(initialUsed);

@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 import { exportedNames, extractLayout, importSpecifiers } from "../server/tsx.js";
 
 const dashboardPage = `import { AppSidebar } from "@/registry/style/blocks/console/components/app-sidebar"
@@ -31,6 +34,43 @@ export default function Page() {
 
 describe("extractLayout", () => {
   const layout = extractLayout(dashboardPage);
+
+  function renderComponent(source: string, exportName: string): string {
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React },
+    });
+    const exports: Record<string, React.ComponentType<React.PropsWithChildren>> = {};
+    new Function("exports", "React", outputText)(exports, React);
+    return renderToStaticMarkup(React.createElement(exports[exportName]!, null, "Generated content"));
+  }
+
+  it.each([
+    'sidebarProps.title = "Operations";',
+    'Object.assign(sidebarProps, { title: "Operations" });',
+    'if (!sidebarProps.title) sidebarProps.title = "Operations";',
+    'for (const title of ["Operations"]) sidebarProps.title = title;',
+    'function initialize() { sidebarProps.title = "Operations"; } initialize();',
+  ])("rejects module setup instead of silently losing initialized chrome: %s", (setup) => {
+    const page = `const sidebarProps = { title: "" };
+${setup}
+function AppSidebar({ title }) { return <aside>{title}</aside> }
+export default function Page() {
+  return <section><AppSidebar {...sidebarProps} /><main><Card /><Table /></main></section>
+}`;
+    expect(renderComponent(page.replace("<Card /><Table />", "Sample"), "default"))
+      .toBe("<section><aside>Operations</aside><main>Sample</main></section>");
+    expect(() => extractLayout(page)).toThrow(/module-level setup statements/);
+  });
+
+  it("renders declaration-initialized chrome with generated content", () => {
+    const page = `const sidebarProps = { title: "Operations" };
+function AppSidebar({ title }) { return <aside>{title}</aside> }
+export default function Page() {
+  return <section><AppSidebar {...sidebarProps} /><main><Card /><Table /></main></section>
+}`;
+    expect(renderComponent(extractLayout(page).source, "TemplateShell"))
+      .toBe("<section><aside>Operations</aside><main>Generated content</main></section>");
+  });
 
   it("keeps the chrome a designer chose the template for", () => {
     expect(layout.regions).toEqual(["SidebarProvider", "AppSidebar", "SidebarInset", "SiteHeader"]);
