@@ -82,6 +82,35 @@ export default function Page() {
       .toBe("<section><aside>Operations</aside><main>Generated content</main></section>");
   });
 
+  it("allows leading directive prologues and carries use client into the generated shell", () => {
+    const clientPage = `"use strict";
+"use client"
+
+const sidebarProps = { title: "Operations" };
+function AppSidebar({ title }: { title: string }) { return <aside>{title}</aside> }
+export default function Page() {
+  return <section><AppSidebar {...sidebarProps} /><main><Card /><Table /></main></section>
+}
+`;
+    const extracted = extractLayout(clientPage);
+    expect(extracted.source.startsWith('"use client"\n\n')).toBe(true);
+    expect(renderComponent(extracted.source, "TemplateShell"))
+      .toBe("<section><aside>Operations</aside><main>Generated content</main></section>");
+  });
+
+  it("allows a standalone use strict directive without emitting use client", () => {
+    const strictPage = `'use strict';
+function AppSidebar() { return <aside>Nav</aside> }
+export default function Page() {
+  return <section><AppSidebar /><main><Card /><Table /></main></section>
+}
+`;
+    const extracted = extractLayout(strictPage);
+    expect(extracted.source).not.toContain("use client");
+    expect(renderComponent(extracted.source, "TemplateShell"))
+      .toBe("<section><aside>Nav</aside><main>Generated content</main></section>");
+  });
+
   it("keeps the chrome a designer chose the template for", () => {
     expect(layout.regions).toEqual(["SidebarProvider", "AppSidebar", "SidebarInset", "SiteHeader"]);
     expect(layout.source).toContain("<AppSidebar variant=\"inset\" />");

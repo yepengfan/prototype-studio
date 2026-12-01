@@ -136,19 +136,32 @@ export function extractLayout(source: string, componentName = "TemplateShell"): 
     source.slice(slotChildren.end, defaultStatement.body.getEnd());
 
   const declaration = `export function ${componentName}({ children }: { children?: ReactNode }) ${body}`;
+  const directives = leadingDirectives(file);
   const { declarations: keptDeclarations, used } = keepUsedDeclarations(
     file,
     source,
     defaultStatement,
+    directives,
     referencedIdentifiers(declaration),
   );
   const keptImports = keepUsedImports(file, source, used);
   const needsReactTypes = !keptImports.some((line) => /\bReactNode\b/.test(line));
   const imports = [...(needsReactTypes ? ['import type { ReactNode } from "react"'] : []), ...keptImports];
-  const bodySections = [...keptDeclarations, declaration];
+  const hasUseClient = [...directives].some(
+    (statement) =>
+      ts.isExpressionStatement(statement) &&
+      ts.isStringLiteral(statement.expression) &&
+      statement.expression.text === "use client",
+  );
+  const sections = [
+    ...(hasUseClient ? ['"use client"'] : []),
+    imports.join("\n"),
+    ...keptDeclarations,
+    declaration,
+  ].filter(Boolean);
 
   return {
-    source: `${imports.join("\n")}\n\n${bodySections.join("\n\n")}\n`,
+    source: `${sections.join("\n\n")}\n`,
     regions: [...new Set(regions)],
     imports: imports.flatMap((line) => importSpecifiers(line)),
   };
@@ -483,15 +496,32 @@ function referencedIdentifiers(snippet: string): Set<string> {
   return used;
 }
 
+/** Leading directive prologue statements (such as `"use client"` or `"use strict"`). */
+function leadingDirectives(file: ts.SourceFile): Set<ts.Statement> {
+  const directives = new Set<ts.Statement>();
+  for (const statement of file.statements) {
+    if (ts.isExpressionStatement(statement) && ts.isStringLiteral(statement.expression))
+      directives.add(statement);
+    else break;
+  }
+  return directives;
+}
+
 /** Module-level declarations transitively referenced by the rewritten component. */
 function keepUsedDeclarations(
   file: ts.SourceFile,
   source: string,
   defaultStatement: ts.Statement,
+  directives: Set<ts.Statement>,
   initialUsed: Set<string>,
 ): { declarations: string[]; used: Set<string> } {
   const candidates = file.statements
-    .filter((statement) => statement !== defaultStatement && !ts.isImportDeclaration(statement))
+    .filter(
+      (statement) =>
+        statement !== defaultStatement &&
+        !directives.has(statement) &&
+        !ts.isImportDeclaration(statement),
+    )
     .map((statement) => {
       const names = declaredStatementNames(statement);
       if (names.size === 0 && !ts.isExportDeclaration(statement) && !ts.isEmptyStatement(statement))
