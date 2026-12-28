@@ -73,7 +73,7 @@ export default async function walk({ page, reached, size }) {
 }
 ```
 
-`page` is a [Playwright page](https://playwright.dev/docs/api/class-page), already on the start page. `reached(id)` waits for that page and takes its screenshot. The walk must reach every page. Web prototypes are walked twice, with `size` set to `desktop` and then `phone`; branch on it if the phone layout differs. To assert something, wait for it: `await page.getByText("Refunded").waitFor()`. Playwright's `expect` is not available.
+`page` is a [Playwright page](https://playwright.dev/docs/api/class-page), already on the start page. `reached(id)` waits for that page and takes its screenshot. The walk must reach every page. Web prototypes are walked twice, with `size` set to `desktop` and then `phone`; branch on it if the phone layout differs. To assert something, wait for it: `await page.getByText("Refunded").waitFor()`. Playwright's `expect` is not available. To look at a moment between pages, such as an open dialog, take your own picture there: `await page.screenshot({ path: "/tmp/dialog.png" })`.
 
 ## What check does
 

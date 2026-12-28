@@ -8,15 +8,53 @@
     {
       "id": "stock",
       "title": "低库存",
-      "states": [{ "id": "clear", "title": "库存充足" }]
+      "states": [
+        {
+          "id": "clear",
+          "title": "库存充足"
+        }
+      ]
     },
-    { "id": "request", "title": "填写补货单", "params": { "id": "mug" } },
-    { "id": "sent", "title": "已提交", "params": { "id": "mug" } }
+    {
+      "id": "request",
+      "title": "填写补货单",
+      "params": {
+        "id": "mug"
+      }
+    },
+    {
+      "id": "sent",
+      "title": "已提交",
+      "params": {
+        "id": "mug"
+      }
+    }
   ],
   "flow": [
-    { "from": "stock", "to": "request", "action": "点击补货" },
-    { "from": "request", "to": "sent", "action": "填写数量并提交" },
-    { "from": "sent", "to": "stock", "action": "继续补货" }
+    {
+      "from": "stock",
+      "to": "request",
+      "action": "点击补货"
+    },
+    {
+      "from": "request",
+      "to": "sent",
+      "action": "填写数量并提交"
+    },
+    {
+      "from": "sent",
+      "to": "stock",
+      "action": "继续补货"
+    }
   ],
-  "missing": [{ "name": "Select", "note": "项目里没有下拉选择组件, 供应商暂时用浏览器原生的下拉框." }]
+  "missing": [
+    {
+      "name": "Select",
+      "note": "项目里没有下拉选择组件, 供应商暂时用浏览器原生的下拉框."
+    }
+  ],
+  "checked": {
+    "at": "2026-12-28T23:27:47.138Z",
+    "revision": "060a647ce08d9640"
+  }
 }
