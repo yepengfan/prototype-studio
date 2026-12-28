@@ -1,0 +1,16 @@
+.tag {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.good {
+  background: var(--shop-accent-soft);
+  color: var(--shop-accent);
+}
+.low {
+  background: var(--shop-warning-soft);
+  color: var(--shop-warning);
+}

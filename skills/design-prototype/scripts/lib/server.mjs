@@ -1,0 +1,232 @@
+// The collection server. Two loopback origins: one for the collection and its
+// review API, one for the prototypes. Prototype code therefore runs in another
+// origin and cannot read the collection or submit a review.
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { runnerFor } from "../runners/index.mjs";
+import { addReview, readHistory, statusOf } from "./reviews.mjs";
+import { TEMPLATE_DIR, UserError, isInside, listPrototypeIds, listSystems, prototypeDir, readPrototype, revisionOf } from "./workspace.mjs";
+
+/** @typedef {import("./workspace.mjs").Workspace} Workspace */
+
+const HOST = "127.0.0.1";
+const MAX_BODY = 256 * 1024;
+/** @type {Record<string, string>} */
+const TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+};
+
+class HttpError extends Error {
+  constructor(/** @type {number} */ status, /** @type {string} */ message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Resolve a URL path inside `root`. Rejects traversal and symlinks that leave it. */
+export function resolveInside(/** @type {string} */ root, /** @type {string} */ urlPath) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(urlPath);
+  } catch {
+    throw new HttpError(400, "Bad path");
+  }
+  const file = path.resolve(root, `./${decoded}`);
+  if (decoded.includes("\0") || !isInside(path.resolve(root), file)) throw new HttpError(403, "Outside the served folder");
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new HttpError(404, "Not found");
+  if (!isInside(fs.realpathSync(root), fs.realpathSync(file))) throw new HttpError(403, "Outside the served folder");
+  return file;
+}
+
+function sendFile(/** @type {http.ServerResponse} */ response, /** @type {string} */ file) {
+  const body = fs.readFileSync(file);
+  response.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream" });
+  response.end(body);
+}
+
+function sendJson(/** @type {http.ServerResponse} */ response, /** @type {number} */ status, /** @type {unknown} */ value) {
+  response.writeHead(status, { "Content-Type": TYPES[".json"] });
+  response.end(JSON.stringify(value));
+}
+
+/**
+ * A loopback-only server. The Host check stops DNS rebinding, where a website
+ * points its own name at 127.0.0.1.
+ * @param {(request: http.IncomingMessage, response: http.ServerResponse, url: URL) => unknown} handle
+ */
+async function listen(handle, port = 0) {
+  const server = http.createServer(async (request, response) => {
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Referrer-Policy", "no-referrer");
+    response.setHeader("Cache-Control", "no-store");
+    try {
+      const own = /** @type {import("node:net").AddressInfo} */ (server.address()).port;
+      if (![`${HOST}:${own}`, `localhost:${own}`].includes(request.headers.host ?? "")) throw new HttpError(403, "Unknown host");
+      await handle(request, response, new URL(request.url ?? "/", `http://${request.headers.host}`));
+    } catch (error) {
+      const status = error instanceof HttpError ? error.status : error instanceof UserError ? 400 : 500;
+      if (status === 500) console.error(error);
+      if (response.headersSent) response.destroy();
+      else sendJson(response, status, { error: /** @type {Error} */ (error).message });
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, HOST, () => resolve(undefined));
+  });
+  const actual = /** @type {import("node:net").AddressInfo} */ (server.address()).port;
+  return {
+    port: actual,
+    url: `http://${HOST}:${actual}/`,
+    close: () => new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    }),
+  };
+}
+
+function readOnly(/** @type {http.IncomingMessage} */ request) {
+  if (request.method !== "GET" && request.method !== "HEAD") throw new HttpError(405, "Read only");
+}
+
+/** Serve one folder, used for walkthroughs. */
+export const serveFiles = (/** @type {string} */ dir) =>
+  listen((request, response, url) => {
+    readOnly(request);
+    sendFile(response, resolveInside(dir, url.pathname));
+  });
+
+/** What the collection page shows, derived from the info and review files on every request. */
+export function readCollection(/** @type {Workspace} */ ws) {
+  const systems = new Map(listSystems(ws).map((system) => [system.id, system.name]));
+  /** @type {any[]} */
+  const prototypes = [];
+  /** @type {{ id: string, error: string }[]} */
+  const broken = [];
+  for (const id of listPrototypeIds(ws)) {
+    try {
+      const info = readPrototype(ws, id);
+      if (!info.checked) continue; // Still being made; it joins after its first full check.
+      const revision = revisionOf(ws, id);
+      const history = readHistory(ws, id);
+      const dir = path.join(prototypeDir(ws, id), "screens");
+      /** @type {Record<string, string[]>} */
+      const screens = {};
+      for (const size of fs.existsSync(dir) ? fs.readdirSync(dir) : [])
+        if (fs.statSync(path.join(dir, size)).isDirectory()) screens[size] = fs.readdirSync(path.join(dir, size)).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4));
+      prototypes.push({
+        id,
+        name: info.name,
+        description: info.description ?? "",
+        platform: info.platform,
+        system: systems.get(info.system) ?? info.system,
+        pages: info.pages,
+        flow: info.flow,
+        missing: info.missing,
+        updatedAt: info.checked.at,
+        checked: info.checked.revision === revision,
+        revision,
+        status: statusOf(history, revision),
+        history,
+        screens,
+      });
+    } catch (error) {
+      broken.push({ id, error: /** @type {Error} */ (error).message });
+    }
+  }
+  prototypes.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return { project: path.basename(ws.project), prototypes, broken };
+}
+
+async function readBody(/** @type {http.IncomingMessage} */ request) {
+  /** @type {Buffer[]} */
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new HttpError(413, "Too large");
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new HttpError(400, "Expected JSON");
+  }
+}
+
+export async function startCollection(/** @type {Workspace} */ ws, port = 0) {
+  const preview = await listen(async (request, response, url) => {
+    readOnly(request);
+    const [, id, ...rest] = url.pathname.split("/");
+    if (!listPrototypeIds(ws).includes(id)) throw new HttpError(404, "Not found");
+    const info = readPrototype(ws, id);
+    const name = rest.join("/") || "index.html";
+    response.setHeader("Content-Security-Policy", `frame-ancestors http://${HOST}:${collection.port} http://localhost:${collection.port}`);
+    let dir = path.join(ws.cache, id, "dist");
+    if (name === "index.html") {
+      try {
+        dir = await runnerFor(info.platform).build(ws, info);
+      } catch (error) {
+        console.error(error);
+        response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+        return void response.end(/** @type {Error} */ (error).message);
+      }
+    }
+    sendFile(response, resolveInside(dir, name));
+  });
+
+  const assets = path.join(TEMPLATE_DIR, "collection");
+  /** @type {Awaited<ReturnType<typeof listen>>} */
+  let collection;
+  const handle = async (/** @type {http.IncomingMessage} */ request, /** @type {http.ServerResponse} */ response, /** @type {URL} */ url) => {
+    response.setHeader("Content-Security-Policy", `default-src 'self'; frame-src http://${HOST}:${preview.port}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`);
+    const review = url.pathname.match(/^\/api\/prototypes\/([^/]+)\/reviews$/);
+    if (request.method === "POST" && review) {
+      // Browsers always send Origin on a cross-origin write, and a page cannot fake it.
+      if (request.headers.origin !== `http://${request.headers.host}`) throw new HttpError(403, "Cross-origin write rejected");
+      if (!/^application\/json\b/.test(request.headers["content-type"] ?? "")) throw new HttpError(415, "Expected JSON");
+      if (!listPrototypeIds(ws).includes(review[1])) throw new HttpError(404, "Not found");
+      const reviews = path.join(ws.dir, "reviews");
+      if (fs.existsSync(reviews) && !isInside(fs.realpathSync(ws.dir), fs.realpathSync(reviews))) throw new HttpError(403, "Outside the prototype folder");
+      const body = await readBody(request);
+      try {
+        addReview(ws, review[1], body);
+      } catch (error) {
+        if (error instanceof UserError && error.message === "STALE") throw new HttpError(409, "The prototype changed since it was opened");
+        throw error;
+      }
+      return sendJson(response, 201, readCollection(ws));
+    }
+    readOnly(request);
+    if (url.pathname === "/api/collection") return sendJson(response, 200, { ...readCollection(ws), previewUrl: preview.url });
+    const screen = url.pathname.match(/^\/screens\/([^/]+)\/(.+)$/);
+    if (screen) {
+      if (!listPrototypeIds(ws).includes(screen[1])) throw new HttpError(404, "Not found");
+      return sendFile(response, resolveInside(path.join(prototypeDir(ws, screen[1]), "screens"), screen[2]));
+    }
+    sendFile(response, resolveInside(assets, url.pathname === "/" ? "index.html" : url.pathname));
+  };
+  try {
+    collection = await listen(handle, port);
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EADDRINUSE") throw error;
+    collection = await listen(handle);
+  }
+  return {
+    url: collection.url,
+    port: collection.port,
+    previewUrl: preview.url,
+    close: async () => void (await Promise.all([collection.close(), preview.close()])),
+  };
+}

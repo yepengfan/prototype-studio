@@ -1,0 +1,33 @@
+{
+  "id": "class-booking",
+  "name": "预约健身课",
+  "description": "会员按日期浏览课程, 查看详情并预约, 之后在我的预约里取消.",
+  "platform": "mobile",
+  "system": "paper",
+  "pages": [
+    {
+      "id": "classes",
+      "title": "课程列表",
+      "states": [{ "id": "empty", "title": "当天没有课程" }]
+    },
+    {
+      "id": "class",
+      "title": "课程详情",
+      "params": { "id": "yoga" },
+      "states": [{ "id": "full", "title": "已约满" }]
+    },
+    { "id": "confirm", "title": "确认预约", "params": { "id": "yoga" } },
+    {
+      "id": "bookings",
+      "title": "我的预约",
+      "states": [{ "id": "empty", "title": "还没有预约" }]
+    }
+  ],
+  "flow": [
+    { "from": "classes", "to": "class", "action": "点击课程" },
+    { "from": "class", "to": "confirm", "action": "点击预约" },
+    { "from": "confirm", "to": "bookings", "action": "确认预约" },
+    { "from": "bookings", "to": "classes", "action": "点击底部的课程" }
+  ],
+  "missing": [{ "name": "Calendar", "note": "没有日期选择组件, 暂时用分段按钮选择最近三天." }]
+}

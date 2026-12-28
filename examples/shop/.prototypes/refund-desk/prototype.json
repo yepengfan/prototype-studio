@@ -1,0 +1,32 @@
+{
+  "id": "refund-desk",
+  "name": "退款处理",
+  "description": "客服查找订单, 选择要退的商品和原因, 确认后完成退款.",
+  "platform": "web",
+  "system": "shadcn",
+  "pages": [
+    {
+      "id": "orders",
+      "title": "订单列表",
+      "states": [
+        { "id": "loading", "title": "加载中" },
+        { "id": "empty", "title": "没有订单" }
+      ]
+    },
+    { "id": "order", "title": "订单详情", "params": { "id": "SO-1042" } },
+    {
+      "id": "refund",
+      "title": "填写退款",
+      "params": { "id": "SO-1042" },
+      "states": [{ "id": "invalid", "title": "未填完整" }]
+    },
+    { "id": "done", "title": "退款完成", "params": { "id": "SO-1042" } }
+  ],
+  "flow": [
+    { "from": "orders", "to": "order", "action": "点击订单" },
+    { "from": "order", "to": "refund", "action": "点击申请退款" },
+    { "from": "refund", "to": "done", "action": "选择商品和原因, 在弹窗中确认" },
+    { "from": "done", "to": "orders", "action": "返回订单列表" }
+  ],
+  "missing": []
+}
