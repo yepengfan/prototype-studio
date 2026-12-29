@@ -179,9 +179,12 @@ final class Walk {
             swipes += 1
         }
         // Not further down. If the last tap was lost, it has to be repeated where it was.
-        while idle != nil, swipes >= 0, !same(start, thumbnail()) {
+        // Never further than that: one more swipe down would close a sheet or start a refresh.
+        while idle != nil, swipes > 0, !same(start, thumbnail()) {
+            let before = thumbnail()
             app.swipeDown(velocity: .slow)
             settle()
+            if same(before, thumbnail()) { break }
             swipes -= 1
         }
         return false
