@@ -14,7 +14,7 @@ export function Classes() {
   return (
     <Screen>
       <Appbar.Header>
-        <Appbar.Content title="课程" />
+        <Appbar.Content title="Classes" />
       </Appbar.Header>
       <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
         <SegmentedButtons value={day} onValueChange={setDay} buttons={days.map((item) => ({ ...item }))} />
@@ -24,14 +24,14 @@ export function Classes() {
           <List.Item
             key={item.id}
             title={item.name}
-            description={`${item.time}, ${item.minutes} 分钟\n${item.coach}, ${item.room}`}
+            description={`${item.time}, ${item.minutes} min\n${item.coach}, ${item.room}`}
             descriptionNumberOfLines={2}
             onPress={() => go("class", { id: item.id })}
             left={(props) => <List.Icon {...props} icon={item.icon} color={colors.primary} />}
             right={() => (
               <View style={{ justifyContent: "center" }}>
                 <Chip compact mode={item.left ? "flat" : "outlined"}>
-                  {item.left ? `剩 ${item.left} 位` : "已约满"}
+                  {item.left ? `${item.left} left` : "Full"}
                 </Chip>
               </View>
             )}
@@ -40,9 +40,9 @@ export function Classes() {
         {shown.length === 0 && (
           <View style={{ alignItems: "center", gap: 8, padding: 64 }}>
             <Icon source="calendar-remove-outline" size={40} color={colors.onSurfaceVariant} />
-            <Text variant="titleMedium">这天没有课程</Text>
+            <Text variant="titleMedium">No classes this day</Text>
             <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
-              看看其他日期吧
+              Try another day
             </Text>
           </View>
         )}

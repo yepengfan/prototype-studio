@@ -1,47 +1,47 @@
 {
   "id": "refund-desk",
-  "name": "退款处理",
-  "description": "客服查找订单, 选择要退的商品和原因, 确认后完成退款.",
+  "name": "Refund desk",
+  "description": "Support finds an order, picks the items and a reason, and confirms the refund.",
   "platform": "web",
   "system": "shadcn",
   "pages": [
     {
       "id": "orders",
-      "title": "订单列表",
+      "title": "Orders",
       "states": [
         {
           "id": "loading",
-          "title": "加载中"
+          "title": "Loading"
         },
         {
           "id": "empty",
-          "title": "没有订单"
+          "title": "No orders"
         }
       ]
     },
     {
       "id": "order",
-      "title": "订单详情",
+      "title": "Order details",
       "params": {
         "id": "SO-1042"
       }
     },
     {
       "id": "refund",
-      "title": "填写退款",
+      "title": "Refund form",
       "params": {
         "id": "SO-1042"
       },
       "states": [
         {
           "id": "invalid",
-          "title": "未填完整"
+          "title": "Incomplete form"
         }
       ]
     },
     {
       "id": "done",
-      "title": "退款完成",
+      "title": "Refund done",
       "params": {
         "id": "SO-1042"
       }
@@ -51,27 +51,27 @@
     {
       "from": "orders",
       "to": "order",
-      "action": "点击订单"
+      "action": "Click an order"
     },
     {
       "from": "order",
       "to": "refund",
-      "action": "点击申请退款"
+      "action": "Click Start refund"
     },
     {
       "from": "refund",
       "to": "done",
-      "action": "选择商品和原因, 在弹窗中确认"
+      "action": "Pick items and a reason, then confirm in the dialog"
     },
     {
       "from": "done",
       "to": "orders",
-      "action": "返回订单列表"
+      "action": "Back to orders"
     }
   ],
   "missing": [],
   "checked": {
-    "at": "2026-12-28T23:27:35.710Z",
-    "revision": "030f33f097e3afbd"
+    "at": "2026-12-29T01:34:08.451Z",
+    "revision": "c3ccf4d0493ba45d"
   }
 }

@@ -17,8 +17,8 @@ export function Done() {
           <EmptyMedia variant="icon">
             <CircleCheckIcon />
           </EmptyMedia>
-          <EmptyTitle>已退款 {money(total(lines))}</EmptyTitle>
-          <EmptyDescription>预计 1 到 3 个工作日到账, 并已短信通知客户.</EmptyDescription>
+          <EmptyTitle>Refunded {money(total(lines))}</EmptyTitle>
+          <EmptyDescription>The money arrives in 1 to 3 working days. The customer has been told by text message.</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <Card className="w-full text-left">
@@ -33,13 +33,13 @@ export function Done() {
                 </div>
               ))}
               <div className="flex justify-between gap-4 text-muted-foreground">
-                <span>原因</span>
+                <span>Reason</span>
                 <span>{refund.reason}</span>
               </div>
             </CardContent>
           </Card>
           <Button size="lg" className="mt-2" onClick={() => go("orders")}>
-            返回订单列表
+            Back to orders
           </Button>
         </EmptyContent>
       </Empty>

@@ -36,7 +36,7 @@ The [`skills`](https://github.com/vercel-labs/skills) CLI reports installs and u
 
 ## Use
 
-Ask for something: *"Prototype a flow where support finds an order and refunds it. Web, shadcn."* When you have left comments in the page, tell the agent to handle them.
+Ask for something: *"Prototype a flow where support finds an order and refunds it. Web, shadcn."* When you have left comments in the page, tell the agent to handle them. The page is in English or Chinese, following your browser; prototypes are written in the language you use.
 
 To see it with sample prototypes first:
 

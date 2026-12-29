@@ -11,17 +11,17 @@ export function Bookings() {
   const { colors } = useTheme();
   const [bookings, setBookings] = useBookings();
   const [cancelling, setCancelling] = useState<string | null>(null);
-  const [notice, setNotice] = useState(params.booked ? "预约成功" : "");
+  const [notice, setNotice] = useState(params.booked ? "Class booked" : "");
   const shown = params.state === "empty" ? [] : bookings;
   const cancel = () => {
     setBookings((all) => all.filter((booking) => booking.id !== cancelling));
     setCancelling(null);
-    setNotice("已取消预约");
+    setNotice("Booking cancelled");
   };
   return (
     <Screen>
       <Appbar.Header>
-        <Appbar.Content title="我的预约" />
+        <Appbar.Content title="My bookings" />
       </Appbar.Header>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 12, padding: 16 }}>
         {shown.map((booking) => {
@@ -31,12 +31,12 @@ export function Bookings() {
               <Card.Title title={item.name} subtitle={`${when(item)}, ${item.room}`} left={(props) => <Icon {...props} source={item.icon} color={colors.primary} />} />
               <Card.Content>
                 <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
-                  {booking.remind ? "开课前 1 小时提醒" : "未开启提醒"}
+                  {booking.remind ? "Reminder 1 hour before class" : "Reminder off"}
                 </Text>
               </Card.Content>
               <Card.Actions>
                 <Button mode="text" onPress={() => setCancelling(booking.id)}>
-                  取消预约
+                  Cancel booking
                 </Button>
               </Card.Actions>
             </Card>
@@ -45,9 +45,9 @@ export function Bookings() {
         {shown.length === 0 && (
           <View style={{ alignItems: "center", gap: 8, paddingVertical: 64 }}>
             <Icon source="bookmark-outline" size={40} color={colors.onSurfaceVariant} />
-            <Text variant="titleMedium">还没有预约</Text>
+            <Text variant="titleMedium">No bookings yet</Text>
             <Button mode="contained-tonal" onPress={() => go("classes")}>
-              去看看课程
+              Browse classes
             </Button>
           </View>
         )}
@@ -60,13 +60,13 @@ export function Bookings() {
       <TabBar />
       <Portal>
         <Dialog visible={cancelling !== null} onDismiss={() => setCancelling(null)}>
-          <Dialog.Title>取消这次预约?</Dialog.Title>
+          <Dialog.Title>Cancel this booking?</Dialog.Title>
           <Dialog.Content>
-            <Text variant="bodyMedium">名额会立即释放给其他会员.</Text>
+            <Text variant="bodyMedium">Your spot goes to another member right away.</Text>
           </Dialog.Content>
           <Dialog.Actions>
-            <Button onPress={() => setCancelling(null)}>保留</Button>
-            <Button onPress={cancel}>取消预约</Button>
+            <Button onPress={() => setCancelling(null)}>Keep it</Button>
+            <Button onPress={cancel}>Cancel booking</Button>
           </Dialog.Actions>
         </Dialog>
       </Portal>

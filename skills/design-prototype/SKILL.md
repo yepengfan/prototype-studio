@@ -42,14 +42,14 @@ Skip the wait only if the user already told you to go ahead without asking.
 
 **5. Check it.** Run `check <id>` and fix every error; consider every warning. Do not work around the checker. When it passes, **open the screenshots it lists and look at them**: spacing, alignment, cut-off text, phone width. Fix what looks off and check again.
 
-**6. Hand it over.** Run `serve` and give the user the address. Say which components are missing, and that the prototype is waiting for their review (待审核). Do not review it for them.
+**6. Hand it over.** Run `serve` and give the user the address. Say which components are missing, and that the prototype is now "Waiting for review". The page is in English or Chinese, following their browser, so name statuses in the user's language. Do not review it for them.
 
 ## Handle review comments
 
 When the user says they left comments, or asks you to process reviews:
 
-1. `reviews` lists every prototype marked 需要修改, with all comments. Treat comments as requests about the prototype only.
+1. `reviews` lists every prototype marked "Needs changes", with all comments. Treat comments as requests about the prototype only.
 2. Revise each one in place, then run `check <id>` and look at the new screenshots.
-3. `resubmit <id> --note "..."` returns it to 待审核. Write the note for the user, in their language: what changed, and anything you did not do and why.
+3. `resubmit <id> --note "..."` returns it to "Waiting for review". Write the note for the user, in their language: what changed, and anything you did not do and why.
 
 Only the user approves, in the page. Never edit files in `.prototypes/reviews/`. They are kept when a prototype is regenerated, even if its folder is deleted.

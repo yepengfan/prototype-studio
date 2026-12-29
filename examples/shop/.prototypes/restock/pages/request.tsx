@@ -20,11 +20,11 @@ export function Request() {
   };
   return (
     <Page>
-      <Panel title={`补货: ${product.name}`} actions={<StockTag level="low">{`仅剩 ${product.left} 件`}</StockTag>}>
+      <Panel title={`Restock: ${product.name}`} actions={<StockTag level="low">{`Only ${product.left} left`}</StockTag>}>
         <div style={{ display: "grid", gap: 20 }}>
-          <TextField label="补货数量" inputMode="numeric" placeholder="例如 24" value={quantity} onChange={(event) => setQuantity(event.target.value)} hint="一箱 12 件" error={tried && invalid ? "请输入大于 0 的整数" : undefined} />
+          <TextField label="Quantity" inputMode="numeric" placeholder="For example 24" value={quantity} onChange={(event) => setQuantity(event.target.value)} hint="12 per box" error={tried && invalid ? "Enter a whole number above 0" : undefined} />
           <div style={{ display: "grid", gap: 6 }}>
-            <strong id="supplier">供应商</strong>
+            <strong id="supplier">Supplier</strong>
             <select aria-labelledby="supplier" value={supplier} onChange={(event) => setSupplier(event.target.value)} style={{ minHeight: 44, padding: "0 10px", border: "1px solid var(--shop-line)", borderRadius: 10, background: "var(--shop-surface)", color: "inherit", font: "inherit" }}>
               {suppliers.map((name) => (
                 <option key={name}>{name}</option>
@@ -33,9 +33,9 @@ export function Request() {
           </div>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 12 }}>
             <ActionButton tone="quiet" onClick={back}>
-              返回
+              Back
             </ActionButton>
-            <ActionButton onClick={submit}>提交补货单</ActionButton>
+            <ActionButton onClick={submit}>Send order</ActionButton>
           </div>
         </div>
       </Panel>

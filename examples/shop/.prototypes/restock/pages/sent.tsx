@@ -8,13 +8,13 @@ export function Sent() {
   const { product } = useProduct();
   return (
     <Page>
-      <Panel title="补货单已提交" description={`${product.supplier} 会在 24 小时内确认.`} actions={<StockTag level="good">等待确认</StockTag>}>
+      <Panel title="Restock order sent" description={`${product.supplier} will confirm within 24 hours.`} actions={<StockTag level="good">Awaiting reply</StockTag>}>
         <div style={{ display: "grid", gap: 20 }}>
           <div>
-            {product.name}, <strong>{product.ordered || 24} 件</strong>
+            {product.name}, <strong>{product.ordered || 24} units</strong>
           </div>
           <ActionButton wide onClick={() => go("stock")}>
-            继续补货
+            Restock more
           </ActionButton>
         </div>
       </Panel>

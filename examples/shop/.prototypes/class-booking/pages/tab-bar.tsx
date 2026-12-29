@@ -2,8 +2,8 @@ import { useNav } from "@prototype/runtime";
 import { BottomNavigation } from "react-native-paper";
 
 const routes = [
-  { key: "classes", title: "课程", focusedIcon: "calendar-blank", unfocusedIcon: "calendar-blank-outline" },
-  { key: "bookings", title: "我的预约", focusedIcon: "bookmark", unfocusedIcon: "bookmark-outline" },
+  { key: "classes", title: "Classes", focusedIcon: "calendar-blank", unfocusedIcon: "calendar-blank-outline" },
+  { key: "bookings", title: "My bookings", focusedIcon: "bookmark", unfocusedIcon: "bookmark-outline" },
 ];
 
 export function TabBar() {

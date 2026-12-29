@@ -54,8 +54,8 @@ a { color: var(--accent); }
 .badge.pending { background: var(--pending-soft); color: var(--pending); }
 .badge.changes { background: var(--changes-soft); color: var(--changes); }
 .badge.approved { background: var(--approved-soft); color: var(--approved); }
-.facts { display: grid; gap: 6px; font-size: 14px; }
-.facts div { display: grid; grid-template-columns: 72px 1fr; gap: 12px; }
+.facts { display: grid; grid-template-columns: minmax(72px, max-content) 1fr; gap: 6px 12px; font-size: 14px; }
+.facts div { display: contents; }
 .facts dt { color: var(--muted); }
 .facts dd { overflow-wrap: anywhere; }
 
@@ -103,7 +103,7 @@ textarea { display: block; min-height: 96px; resize: vertical; }
 .link { min-height: 32px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 14px; }
 .link:hover { text-decoration: underline; }
 .verdicts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
-.button { min-height: 42px; padding: 0 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-weight: 600; }
+.button { min-height: 42px; white-space: nowrap; padding: 0 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-weight: 600; }
 .button.primary { border-color: var(--approved); background: var(--approved); color: #fff; }
 .button.warn { border-color: #e2b893; color: var(--changes); }
 .button:hover:not(:disabled) { filter: brightness(0.96); }
