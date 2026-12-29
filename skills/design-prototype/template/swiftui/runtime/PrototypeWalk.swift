@@ -7,6 +7,7 @@ struct WalkError: Error {
     let message: String
     let file: String
     let line: Int
+    var crashed = false
 }
 
 /// The helpers a prototype's Walk.swift uses. Each action waits for the screen to
@@ -22,6 +23,7 @@ final class Walk {
 
     /// Wait for a page and record its screen. The id is the one in prototype.json.
     func page(_ id: String, file: String = #filePath, line: Int = #line) throws {
+        place = (file, line)
         guard arrive({ self.marked().contains(id) }) else {
             let shown = marked().map { "\"\($0)\"" }.joined(separator: ", ")
             throw fail("expected page \"\(id)\", but \(shown.isEmpty ? "no page with .prototypePage(...) is showing" : "the app shows \(shown)")", file, line)
@@ -112,11 +114,13 @@ final class Walk {
 
     /// Wait until a text is on the screen, or fail. Scrolls down to find it if needed.
     func see(_ text: String, file: String = #filePath, line: Int = #line) throws {
+        place = (file, line)
         guard arrive({ self.showing(text) }, scrolling: true) else { throw fail("never saw \"\(text)\"", file, line) }
     }
 
     /// Wait until a text is no longer on the screen, or fail.
     func gone(_ text: String, file: String = #filePath, line: Int = #line) throws {
+        place = (file, line)
         guard arrive({ !self.showing(text) }) else { throw fail("\"\(text)\" is still on the screen", file, line) }
     }
 
@@ -130,6 +134,7 @@ final class Walk {
     private static let fields: [XCUIElement.ElementType] = [.textField, .secureTextField, .searchField, .textView]
 
     private func control(_ name: String, _ types: [XCUIElement.ElementType], _ file: String, _ line: Int) throws -> XCUIElement {
+        place = (file, line)
         var found: XCUIElement?
         var several: [XCUIElement] = []
         let search = {
@@ -147,7 +152,7 @@ final class Walk {
             }
             return false
         }
-        guard wait(until: search, seconds: 1.5) || tappedAgain() && wait(until: search, seconds: 1.5) || scrolled(to: search) || wait(until: search), let element = found else {
+        guard wait(until: search, seconds: 1.5) || scrolled(to: search) || wait(until: search) || tappedAgain() && wait(until: search), let element = found else {
             let text = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", name)).firstMatch
             if text.exists, types.count > Self.fields.count {
                 throw fail("\"\(name)\" is on the screen, but it is not a real control. Use Button, NavigationLink, Toggle or another SwiftUI control instead of a tap gesture.", file, line)
@@ -192,21 +197,15 @@ final class Walk {
         idle = same(before, thumbnail()) ? (name, element, before) : nil
     }
 
-    /// A busy simulator can lose a tap. If nothing at all happened for a while, tap once
-    /// more, as a user would. The check reports it, because it can also be the page's fault.
+    /// A busy simulator can lose a tap. The last resort, after waiting and scrolling: if the
+    /// screen is still exactly as it was, tap once more, as a user would. An effect further
+    /// down was found by then, so it is not repeated. The check reports the second tap.
     private func tappedAgain() -> Bool {
-        guard let last = idle else { return false }
+        guard let last = idle, same(last.before, thumbnail()), last.element.exists, last.element.isHittable else { return false }
+        last.element.tap()
+        guard wait(until: { !self.same(last.before, self.thumbnail()) }) else { return false }
         idle = nil
-        let changed = { !self.same(last.before, self.thumbnail()) }
-        if !wait(until: changed, seconds: 5) {
-            guard last.element.exists, last.element.isHittable else { return false }
-            last.element.tap()
-            guard wait(until: changed) else {
-                idle = last
-                return false
-            }
-            ignored.append(last.name)
-        }
+        ignored.append(last.name)
         save(settle())
         return true
     }
@@ -269,6 +268,8 @@ final class Walk {
     private struct Screen { var shot: String; var page: String; var state: String?; var named = false; var starts = false; var key: String; var action: [String: Any]?; var pixels: [UInt8] = [] }
     private var screens: [Screen] = []
     private var current = ""
+    /// The line of Walk.swift that is running.
+    private var place = (file: "", line: 0)
     private var steps = 0
     /// The last control that was tapped, if the screen stayed the same.
     private var idle: (name: String, element: XCUIElement, before: [UInt8])?
@@ -329,11 +330,10 @@ final class Walk {
     /// since its step was recorded, so its picture is taken again.
     private func arrive(_ done: () -> Bool, scrolling: Bool = false) -> Bool {
         if done() { return true }
-        if idle != nil, !wait(until: done, seconds: 1.5) { _ = tappedAgain() }
         if scrolling {
             if !wait(until: done, seconds: 1.5), scrolled(to: done) { return true }
         }
-        guard wait(until: done) else { return false }
+        guard wait(until: done) || tappedAgain() && wait(until: done) else { return false }
         save(settle())
         return true
     }
@@ -368,10 +368,10 @@ final class Walk {
             if let action = screen.action { entry["action"] = action }
             return entry
         }
-        let size = app.frame.isEmpty ? CGRect(x: 0, y: 0, width: 402, height: 874) : app.frame
+        let size = app.state != .runningForeground || app.frame.isEmpty ? CGRect(x: 0, y: 0, width: 402, height: 874) : app.frame
         var result: [String: Any] = ["size": [size.width, size.height], "brightness": brightness, "retries": retries, "ignored": ignored, "screens": list]
         if let error {
-            result["error"] = ["message": error.message, "file": error.file, "line": error.line]
+            result["error"] = ["message": error.message, "file": error.file, "line": error.line, "crashed": error.crashed]
             try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appending(path: "_failed.png"))
         }
         try? JSONSerialization.data(withJSONObject: result).write(to: folder.appending(path: "walk.json"))
@@ -380,11 +380,23 @@ final class Walk {
     // MARK: - Waiting
 
     private func fail(_ message: String, _ file: String, _ line: Int) -> WalkError {
+        // Whatever was looked for, this is the reason.
+        if app.state == .notRunning { return crash(file, line) }
         let hint = idle.map { ". The tap on \"\($0.name)\" just before this changed nothing: something may cover it, or it does nothing" } ?? ""
         return WalkError(message: message + hint, file: file, line: line)
     }
 
+    private func crash(_ file: String, _ line: Int) -> WalkError {
+        WalkError(message: "the app is not running any more; it probably crashed", file: file, line: line, crashed: true)
+    }
+
+    /// XCTest ends the test by itself when it looks at an app that is gone, so record it first.
+    func saveCrash() {
+        if !screens.isEmpty, app.state == .notRunning { save(crash(place.file, place.line)) }
+    }
+
     private func alive(_ file: String, _ line: Int) throws {
+        place = (file, line)
         if app.state != .runningForeground, !wait(until: { self.app.state == .runningForeground }) { throw fail("the app is not running any more; it probably crashed", file, line) }
     }
 
@@ -444,6 +456,18 @@ final class Walk {
 final class PrototypeWalk: XCTestCase {
     private static var failed = false
     private static var lightness: Double?
+    private var recorder: Walk?
+    private var gone = false
+
+    override func record(_ issue: XCTIssue) {
+        // Saving can lead to another issue.
+        if !gone, Thread.isMainThread, let recorder {
+            gone = true
+            MainActor.assumeIsolated { recorder.saveCrash() }
+            gone = false
+        }
+        super.record(issue)
+    }
 
     @MainActor func test1Light() { run("light", dark: false) }
     @MainActor func test2Dark() { run("dark", dark: true) }
@@ -460,6 +484,7 @@ final class PrototypeWalk: XCTestCase {
         let language = locale.replacingOccurrences(of: "_[A-Z0-9]+$", with: "", options: .regularExpression)
         let make = { Walk(set: set, folder: folder, arguments: ["-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-UIPreferredContentSizeCategoryName", textSize]) }
         var recorder = make()
+        self.recorder = recorder
         var retries = 0
         do {
             try recorder.restart()
@@ -470,6 +495,7 @@ final class PrototypeWalk: XCTestCase {
                 XCUIDevice.shared.appearance = .dark
                 Thread.sleep(forTimeInterval: 1)
                 recorder = make()
+                self.recorder = recorder
                 retries += 1
                 try recorder.restart()
             }

@@ -61,7 +61,7 @@ jobs:
   # (actions/runner-images#15609). So Xcode 27 is only tested by hand.
   swiftui:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       PROTO_E2E_SHOTS: ${{ github.workspace }}/screenshots
     steps:

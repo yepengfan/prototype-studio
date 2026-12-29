@@ -25,6 +25,7 @@ func walk(_ walk: Walk) throws {
     // the reviewer can click both buttons there.
     try walk.restart()
     try walk.tap("Monstera")
+    try walk.page("plant")
     try walk.tap("Remind me later")
     try walk.state("plant", "remind")
     try walk.tap("Tomorrow morning")
