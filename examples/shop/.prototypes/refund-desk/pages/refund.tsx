@@ -38,12 +38,12 @@ export function Refund() {
   };
 
   return (
-    <Shell title="申请退款" description={`${order.id}, ${order.customer}`}>
+    <Shell title="Start refund" description={`${order.id}, ${order.customer}`}>
       <Card>
         <CardContent>
           <FieldGroup>
             <FieldSet>
-              <FieldLegend>退哪些商品</FieldLegend>
+              <FieldLegend>Items to refund</FieldLegend>
               {order.lines.map((line) => (
                 <FieldLabel key={line.sku} htmlFor={line.sku}>
                   <Field orientation="horizontal">
@@ -51,43 +51,43 @@ export function Refund() {
                     <FieldContent>
                       <span>{line.name}</span>
                       <FieldDescription>
-                        {line.option}, 数量 {line.quantity}
+                        {line.option}, qty {line.quantity}
                       </FieldDescription>
                     </FieldContent>
                     <span className="tabular-nums">{money(line.price * line.quantity)}</span>
                   </Field>
                 </FieldLabel>
               ))}
-              {tried && !chosen.length && <FieldError>请至少选择一件商品</FieldError>}
+              {tried && !chosen.length && <FieldError>Choose at least one item</FieldError>}
             </FieldSet>
             <FieldSet>
-              <FieldLegend>退款原因</FieldLegend>
+              <FieldLegend>Reason</FieldLegend>
               <RadioGroup value={reason} onValueChange={(value) => setReason(String(value))} className="sm:grid-cols-2">
-                {reasons.map((item) => (
+                {reasons.map((item, index) => (
                   <Field key={item} orientation="horizontal">
-                    <RadioGroupItem id={item} value={item} />
-                    <FieldLabel htmlFor={item}>{item}</FieldLabel>
+                    <RadioGroupItem id={`reason-${index}`} value={item} />
+                    <FieldLabel htmlFor={`reason-${index}`}>{item}</FieldLabel>
                   </Field>
                 ))}
               </RadioGroup>
-              {tried && !reason && <FieldError>请选择退款原因</FieldError>}
+              {tried && !reason && <FieldError>Choose a reason</FieldError>}
             </FieldSet>
             <Field>
-              <FieldLabel htmlFor="note">备注 (选填)</FieldLabel>
-              <Textarea id="note" placeholder="例如: 杯口有裂纹, 客户已提供照片" />
+              <FieldLabel htmlFor="note">Note (optional)</FieldLabel>
+              <Textarea id="note" placeholder="For example: the rim is cracked, customer sent a photo" />
             </Field>
           </FieldGroup>
         </CardContent>
         <CardFooter className="flex-wrap justify-between gap-3">
           <span>
-            退款金额 <strong className="tabular-nums">{money(total(chosen))}</strong>
+            Refund total <strong className="tabular-nums">{money(total(chosen))}</strong>
           </span>
           <div className="flex gap-2">
             <Button variant="outline" size="lg" onClick={back}>
-              取消
+              Cancel
             </Button>
             <Button size="lg" onClick={review}>
-              下一步
+              Next
             </Button>
           </div>
         </CardFooter>
@@ -95,12 +95,12 @@ export function Refund() {
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>确认退款 {money(total(chosen))}?</AlertDialogTitle>
-            <AlertDialogDescription>款项会原路退回给 {order.customer}, 提交后不能撤销.</AlertDialogDescription>
+            <AlertDialogTitle>Refund {money(total(chosen))}?</AlertDialogTitle>
+            <AlertDialogDescription>The money goes back to {order.customer} the way they paid. This cannot be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>再检查一下</AlertDialogCancel>
-            <AlertDialogAction onClick={confirm}>确认退款</AlertDialogAction>
+            <AlertDialogCancel>Check again</AlertDialogCancel>
+            <AlertDialogAction onClick={confirm}>Refund now</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

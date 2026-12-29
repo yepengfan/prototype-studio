@@ -1,7 +1,59 @@
-// Every label of the collection page. Translate this file to change its language.
-export const locale = "zh-CN";
+// Every label of the collection page, in English and Chinese. The browser's
+// language decides: Chinese for zh, English for everything else.
+/** @typedef {typeof en} Strings */
+const en = {
+  title: "Prototypes",
+  all: "All",
+  status: { pending: "Waiting for review", changes: "Needs changes", approved: "Approved" },
+  platform: { web: "Web", mobile: "Mobile" },
+  platformLabel: "Platform",
+  system: "Design system",
+  missing: "Missing",
+  none: "None",
+  updated: "Updated",
+  noScreenshot: "No screenshot yet",
+  empty: "No prototypes yet",
+  emptyHint: "Ask your agent to make one with design-prototype. It appears here once it passes the check.",
+  emptyFilter: "No prototypes with this status",
+  broken: "These prototypes have a problem in their files and are not shown:",
+  loadFailed: "Could not load the prototypes. Check that the local server is still running.",
+  retry: "Try again",
+  back: "All prototypes",
+  notFound: "This prototype does not exist",
+  pages: "Pages",
+  states: "State",
+  defaultState: "Default",
+  mode: "View",
+  live: "Prototype",
+  screenshots: "Screenshots",
+  size: "Preview size",
+  sizes: { desktop: "Desktop", tablet: "Tablet", phone: "Phone", "phone-small": "Small phone", "phone-large": "Large phone" },
+  openAlone: "Open on its own",
+  screenshotAlt: (page, size) => `${page} screenshot, ${size}`,
+  noScreenAtSize: "No screenshot at this size",
+  review: "Review",
+  target: "Comment on",
+  wholeFlow: "Whole flow",
+  comment: "Comment",
+  commentPlaceholder: "Say what should change",
+  add: "Add another",
+  remove: "Remove",
+  approve: "Approve",
+  requestChanges: "Request changes",
+  needComment: "Write what should change first",
+  submitted: { approved: "Marked as approved", changes: "Comments saved. Tell your agent to handle them." },
+  stale: "The prototype was just updated. Look at it again before you submit. Your comments are still here.",
+  submitFailed: "Could not submit. Try again. Your comments are still here.",
+  working: "This prototype is being changed. You can review it once it passes the check.",
+  history: "History",
+  noHistory: "No reviews yet",
+  revised: "Revised, back for review",
+  about: "About",
+  flow: "Flow",
+};
 
-export const t = {
+/** @type {Strings} */
+const zh = {
   title: "原型集",
   all: "全部",
   status: { pending: "待审核", changes: "需要修改", approved: "已通过" },
@@ -51,3 +103,8 @@ export const t = {
   about: "说明",
   flow: "流程",
 };
+
+const chinese = /^zh\b/i.test(navigator.language);
+/** For dates. An English reader keeps their own region's date format. */
+export const locale = chinese ? "zh-CN" : /^en\b/i.test(navigator.language) ? navigator.language : "en";
+export const t = chinese ? zh : en;

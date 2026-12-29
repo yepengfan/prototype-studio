@@ -1,30 +1,30 @@
 {
   "id": "restock",
-  "name": "商品补货",
-  "description": "店员查看低库存商品, 填写补货数量并提交给供应商.",
+  "name": "Restock",
+  "description": "Shop staff see what is running low, enter a quantity and send the order to the supplier.",
   "platform": "web",
   "system": "project",
   "pages": [
     {
       "id": "stock",
-      "title": "低库存",
+      "title": "Low stock",
       "states": [
         {
           "id": "clear",
-          "title": "库存充足"
+          "title": "Fully stocked"
         }
       ]
     },
     {
       "id": "request",
-      "title": "填写补货单",
+      "title": "Restock form",
       "params": {
         "id": "mug"
       }
     },
     {
       "id": "sent",
-      "title": "已提交",
+      "title": "Order sent",
       "params": {
         "id": "mug"
       }
@@ -34,27 +34,27 @@
     {
       "from": "stock",
       "to": "request",
-      "action": "点击补货"
+      "action": "Click Restock"
     },
     {
       "from": "request",
       "to": "sent",
-      "action": "填写数量并提交"
+      "action": "Enter a quantity and send"
     },
     {
       "from": "sent",
       "to": "stock",
-      "action": "继续补货"
+      "action": "Click Restock more"
     }
   ],
   "missing": [
     {
       "name": "Select",
-      "note": "项目里没有下拉选择组件, 供应商暂时用浏览器原生的下拉框."
+      "note": "The project has no select component, so the supplier uses the native browser one for now."
     }
   ],
   "checked": {
-    "at": "2026-12-28T23:27:47.138Z",
-    "revision": "060a647ce08d9640"
+    "at": "2026-12-29T01:34:05.979Z",
+    "revision": "cb98b832a2b3cba9"
   }
 }

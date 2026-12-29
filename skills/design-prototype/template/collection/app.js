@@ -1,5 +1,6 @@
 import { locale, t } from "./strings.js";
 
+document.documentElement.lang = locale;
 const app = document.getElementById("app");
 const SIZES = {
   web: [["desktop", 1280, 800], ["tablet", 768, 1024], ["phone", 390, 844]],

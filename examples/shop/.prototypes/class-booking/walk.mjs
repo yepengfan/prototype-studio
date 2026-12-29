@@ -1,27 +1,27 @@
 export default async function walk({ page, reached }) {
-  await page.getByText("明天", { exact: true }).click();
-  await page.getByText("拳击入门").waitFor();
-  await page.getByText("今天", { exact: true }).click();
-  await page.getByText("流瑜伽").click();
+  await page.getByText("Tomorrow", { exact: true }).click();
+  await page.getByText("Intro to boxing").waitFor();
+  await page.getByText("Today", { exact: true }).click();
+  await page.getByText("Flow yoga").click();
   await reached("class");
 
-  await page.getByRole("button", { name: "预约" }).click();
+  await page.getByRole("button", { name: "Book" }).click();
   await reached("confirm");
 
   // An incomplete number blocks the booking.
-  const phone = page.getByRole("textbox", { name: "联系电话" });
-  await phone.fill("138");
-  await page.getByText("请输入 11 位手机号").waitFor();
-  await phone.fill("13800138000");
-  await page.getByRole("button", { name: "确认预约" }).click();
+  const phone = page.getByRole("textbox", { name: "Phone number" });
+  await phone.fill("212");
+  await page.getByText("Enter a 10-digit phone number").waitFor();
+  await phone.fill("2125550142");
+  await page.getByRole("button", { name: "Confirm booking" }).click();
   await reached("bookings");
-  await page.getByText("流瑜伽").waitFor();
+  await page.getByText("Flow yoga").waitFor();
 
-  await page.getByRole("button", { name: "取消预约" }).click();
-  await page.getByText("取消这次预约?").waitFor();
-  await page.getByRole("button", { name: "取消预约" }).last().click();
-  await page.getByText("还没有预约").waitFor();
+  await page.getByRole("button", { name: "Cancel booking" }).click();
+  await page.getByText("Cancel this booking?").waitFor();
+  await page.getByRole("button", { name: "Cancel booking" }).last().click();
+  await page.getByText("No bookings yet").waitFor();
 
-  await page.getByRole("tab", { name: "课程" }).click();
+  await page.getByRole("tab", { name: "Classes" }).click();
   await reached("classes");
 }

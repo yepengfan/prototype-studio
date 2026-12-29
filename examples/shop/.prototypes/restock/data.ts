@@ -1,11 +1,11 @@
 import { createData, useNav } from "@prototype/runtime";
 
-export const suppliers = ["景德镇陶坊", "北欧木作", "本地仓库"];
+export const suppliers = ["Clayworks Studio", "Nordic Woodcraft", "Local warehouse"];
 
 export const useProducts = createData([
-  { id: "mug", name: "手作陶瓷杯", left: 3, ordered: 0, supplier: suppliers[0] },
-  { id: "tray", name: "胡桃木托盘", left: 5, ordered: 0, supplier: suppliers[1] },
-  { id: "lamp", name: "纸艺台灯", left: 2, ordered: 0, supplier: suppliers[2] },
+  { id: "mug", name: "Handmade ceramic mug", left: 3, ordered: 0, supplier: suppliers[0] },
+  { id: "tray", name: "Walnut tray", left: 5, ordered: 0, supplier: suppliers[1] },
+  { id: "lamp", name: "Paper table lamp", left: 2, ordered: 0, supplier: suppliers[2] },
 ]);
 
 export function useProduct() {

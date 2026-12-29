@@ -1,47 +1,47 @@
 {
   "id": "class-booking",
-  "name": "预约健身课",
-  "description": "会员按日期浏览课程, 查看详情并预约, 之后在我的预约里取消.",
+  "name": "Class booking",
+  "description": "Members browse classes by day, book one, and can cancel it later under My bookings.",
   "platform": "mobile",
   "system": "paper",
   "pages": [
     {
       "id": "classes",
-      "title": "课程列表",
+      "title": "Classes",
       "states": [
         {
           "id": "empty",
-          "title": "当天没有课程"
+          "title": "No classes that day"
         }
       ]
     },
     {
       "id": "class",
-      "title": "课程详情",
+      "title": "Class details",
       "params": {
         "id": "yoga"
       },
       "states": [
         {
           "id": "full",
-          "title": "已约满"
+          "title": "Class full"
         }
       ]
     },
     {
       "id": "confirm",
-      "title": "确认预约",
+      "title": "Confirm booking",
       "params": {
         "id": "yoga"
       }
     },
     {
       "id": "bookings",
-      "title": "我的预约",
+      "title": "My bookings",
       "states": [
         {
           "id": "empty",
-          "title": "还没有预约"
+          "title": "No bookings yet"
         }
       ]
     }
@@ -50,32 +50,32 @@
     {
       "from": "classes",
       "to": "class",
-      "action": "点击课程"
+      "action": "Tap a class"
     },
     {
       "from": "class",
       "to": "confirm",
-      "action": "点击预约"
+      "action": "Tap Book"
     },
     {
       "from": "confirm",
       "to": "bookings",
-      "action": "确认预约"
+      "action": "Tap Confirm booking"
     },
     {
       "from": "bookings",
       "to": "classes",
-      "action": "点击底部的课程"
+      "action": "Tap Classes in the bottom bar"
     }
   ],
   "missing": [
     {
       "name": "Calendar",
-      "note": "没有日期选择组件, 暂时用分段按钮选择最近三天."
+      "note": "Paper has no date picker, so segmented buttons offer the next three days for now."
     }
   ],
   "checked": {
-    "at": "2026-12-28T23:27:42.645Z",
-    "revision": "1be85ccd4797da8f"
+    "at": "2026-12-29T01:34:08.405Z",
+    "revision": "861fdf1cb898be12"
   }
 }

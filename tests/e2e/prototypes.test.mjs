@@ -186,85 +186,95 @@ describe("design-prototype", { concurrency: true }, () => {
       const url = (await proto("serve")).out.match(/http:\/\/\S+/)?.[0];
       assert.ok(url);
       assert.equal((await proto("serve")).out.match(/http:\/\/\S+/)?.[0], url, "serve reuses the running server");
+      // After an update, serve replaces a server that still runs the old version.
+      const old = JSON.parse(read(".cache/server.json"));
+      write(".cache/server.json", JSON.stringify({ ...old, version: "0.0.0" }));
+      assert.equal((await proto("serve")).out.match(/http:\/\/\S+/)?.[0], url, "the address stays the same");
+      assert.notEqual(JSON.parse(read(".cache/server.json")).pid, old.pid);
       const browser = await chromium.launch();
       try {
-        const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+        const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
         page.setDefaultTimeout(10_000);
         /** @type {string[]} */
         const problems = [];
         page.on("pageerror", (error) => problems.push(error.message));
         page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
-        const shoot = async (/** @type {string} */ name) => {
-          if (!shots) return;
+        const shoot = async (/** @type {string} */ name, target = page) => {
           for (const [size, width, height] of /** @type {const} */ ([["desktop", 1440, 900], ["phone", 390, 844]])) {
-            await page.setViewportSize({ width, height });
-            await page.waitForTimeout(300);
-            await page.screenshot({ path: path.join(shots, `collection-${name}.${size}.png`), fullPage: true });
-            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} overflows at ${size}`);
+            await target.setViewportSize({ width, height });
+            if (shots) {
+              await target.waitForTimeout(300);
+              await target.screenshot({ path: path.join(shots, `collection-${name}.${size}.png`), fullPage: true });
+            }
+            // The page lays out again after a resize, so give it a moment.
+            const fits = target.waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth, null, { timeout: 3000 });
+            assert.ok(await fits.then(() => true, () => false), `${name} overflows at ${size}`);
+            const cut = await target.locator("button, .badge, .facts dt").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth && node.clientWidth > 0).map((node) => node.textContent));
+            assert.deepEqual(cut, [], `${name} cuts off text at ${size}`);
           }
-          await page.setViewportSize({ width: 1440, height: 900 });
+          await target.setViewportSize({ width: 1440, height: 900 });
         };
         const chip = (/** @type {string} */ name) => page.getByRole("button", { name: new RegExp(`^${name} ?\\d`) });
 
         // Cards show what the spec asks for.
         await page.goto(url);
-        const card = page.getByRole("link", { name: /预约健身课/ });
-        for (const text of ["移动端", "React Native Paper", "Calendar", "待审核", "更新时间"]) await card.getByText(text).waitFor();
+        const card = page.getByRole("link", { name: /Class booking/ });
+        for (const text of ["Mobile", "React Native Paper", "Calendar", "Waiting for review", "Updated"]) await card.getByText(text).waitFor();
         assert.equal(await page.locator(".card img").count(), 3);
         await shoot("list");
 
         // The preview is the working prototype, and tabs follow it.
         await card.click();
         const preview = page.frameLocator("iframe");
-        await preview.getByText("流瑜伽").click();
-        await page.locator('.tabs [aria-pressed="true"]', { hasText: "课程详情" }).waitFor();
-        await page.getByRole("button", { name: "小屏手机" }).click();
+        await preview.getByText("Flow yoga").click();
+        await page.locator('.tabs [aria-pressed="true"]', { hasText: "Class details" }).waitFor();
+        await page.getByRole("button", { name: "Small phone" }).click();
         assert.match((await page.locator("iframe").getAttribute("style")) ?? "", /width: 360px/);
-        await page.getByRole("button", { name: "截图", exact: true }).click();
-        await page.getByText("这个尺寸没有截图").waitFor();
-        await page.getByRole("button", { name: "手机", exact: true }).click();
-        await page.getByAltText("课程详情 截图, 手机").waitFor();
+        await page.getByRole("button", { name: "Screenshots", exact: true }).click();
+        await page.getByText("No screenshot at this size").waitFor();
+        await page.getByRole("button", { name: "Phone", exact: true }).click();
+        await page.getByAltText("Class details screenshot, Phone").waitFor();
         await shoot("screenshots");
-        await page.getByRole("button", { name: "可操作原型" }).click();
+        await page.getByRole("button", { name: "Prototype", exact: true }).click();
 
         // Round 1: the user asks for changes, for the flow and for one page.
-        await page.getByRole("button", { name: "需要修改" }).click();
-        await page.getByText("请先写下要修改的意见").waitFor();
-        await page.getByLabel("意见", { exact: true }).fill("[测试数据] 整体不错, 按钮文案再明确一点");
-        await page.getByRole("button", { name: "+ 再加一条" }).click();
-        await page.getByLabel("意见针对").selectOption("class");
-        await page.getByLabel("意见", { exact: true }).fill("[测试数据] 预约按钮要写清楚是哪节课");
+        await page.getByRole("button", { name: "Request changes" }).click();
+        await page.getByText("Write what should change first").waitFor();
+        await page.getByLabel("Comment", { exact: true }).fill("[Test data] Looks good, but make the button text clearer");
+        await page.getByRole("button", { name: "+ Add another" }).click();
+        await page.getByLabel("Comment on").selectOption("class");
+        await page.getByLabel("Comment", { exact: true }).fill("[Test data] The Book button should name the class");
         await page.reload(); // Drafts must survive this.
-        await page.getByText("按钮文案再明确一点").waitFor();
-        await page.getByRole("button", { name: "需要修改" }).click();
+        await page.getByText("make the button text clearer").waitFor();
+        await page.getByRole("button", { name: "Request changes" }).click();
         await page.locator(".badge.changes").waitFor();
-        await page.getByText("已保存意见").waitFor();
+        await page.getByText("Comments saved").waitFor();
         await shoot("changes");
         const saved = JSON.parse(read("reviews/class-booking.json"));
         assert.deepEqual(saved.history[0].comments.map((/** @type {any} */ c) => c.page), [null, "class"]);
 
         // The agent reads the comments, revises, checks and resubmits.
         const todo = await proto("reviews");
-        assert.match(todo.out, /page class \(课程详情\): \[测试数据\] 预约按钮要写清楚是哪节课/);
+        assert.match(todo.out, /page class \(Class details\): \[Test data\] The Book button should name the class/);
         assert.match(todo.out, /whole flow: /);
         assert.doesNotMatch(todo.out, /refund-desk/);
-        write("class-booking/pages/class.tsx", read("class-booking/pages/class.tsx").replace('"预约"}', "`预约${item.name}`}"));
-        write("class-booking/walk.mjs", read("class-booking/walk.mjs").replace('{ name: "预约" }', '{ name: "预约流瑜伽" }'));
+        write("class-booking/pages/class.tsx", read("class-booking/pages/class.tsx").replace('"Book"}', "`Book ${item.name}`}"));
+        write("class-booking/walk.mjs", read("class-booking/walk.mjs").replace('{ name: "Book" }', '{ name: "Book Flow yoga" }'));
         assert.match((await proto("resubmit", "class-booking", "--note", "x")).out, /Run "check class-booking" first/);
         const checked = await proto("check", "class-booking");
         assert.equal(checked.code, 0, checked.out);
-        assert.equal((await proto("resubmit", "class-booking", "--note", "[测试数据] 预约按钮现在写明课程名称")).code, 0);
+        assert.equal((await proto("resubmit", "class-booking", "--note", "[Test data] The Book button now names the class")).code, 0);
 
         // Round 2: back to waiting, with the note and the earlier comments, then approved.
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await page.locator(".badge.pending").waitFor();
-        await page.getByText("预约按钮现在写明课程名称").waitFor();
-        await page.locator(".history").getByText("预约按钮要写清楚是哪节课").waitFor();
-        assert.equal(await page.getByText("已保存意见").count(), 0, "the old confirmation is gone");
-        await page.getByRole("button", { name: "课程详情" }).click();
-        await preview.getByRole("button", { name: "预约流瑜伽" }).waitFor();
+        await page.getByText("The Book button now names the class").waitFor();
+        await page.locator(".history").getByText("The Book button should name the class").waitFor();
+        assert.equal(await page.getByText("Comments saved").count(), 0, "the old confirmation is gone");
+        await page.getByRole("button", { name: "Class details" }).click();
+        await preview.getByRole("button", { name: "Book Flow yoga" }).waitFor();
         await shoot("resubmitted");
-        await page.getByRole("button", { name: "通过", exact: true }).click();
+        await page.getByRole("button", { name: "Approve", exact: true }).click();
         await page.locator(".badge.approved").waitFor();
         await shoot("approved");
 
@@ -272,32 +282,32 @@ describe("design-prototype", { concurrency: true }, () => {
         await page.goto(`${url}#/p/refund-desk`);
         await preview.getByText("SO-1042").waitFor();
         await shoot("web");
-        await page.getByLabel("意见", { exact: true }).fill("[测试数据] 标题写成退款订单");
-        await page.getByRole("button", { name: "需要修改" }).click();
+        await page.getByLabel("Comment", { exact: true }).fill("[Test data] Call this page Refund orders");
+        await page.getByRole("button", { name: "Request changes" }).click();
         await page.locator(".badge.changes").waitFor();
-        write("refund-desk/pages/orders.tsx", read("refund-desk/pages/orders.tsx").replace('title="订单"', 'title="退款订单"'));
+        write("refund-desk/pages/orders.tsx", read("refund-desk/pages/orders.tsx").replace('title="Orders"', 'title="Refund orders"'));
         assert.equal((await proto("check", "refund-desk")).code, 0);
-        assert.equal((await proto("resubmit", "refund-desk", "--note", "[测试数据] 标题已改为退款订单")).code, 0);
+        assert.equal((await proto("resubmit", "refund-desk", "--note", "[Test data] The title is now Refund orders")).code, 0);
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await page.locator(".badge.pending").waitFor();
-        await preview.getByRole("heading", { name: "退款订单" }).waitFor();
-        await page.getByRole("button", { name: "通过", exact: true }).click();
+        await preview.getByRole("heading", { name: "Refund orders" }).waitFor();
+        await page.getByRole("button", { name: "Approve", exact: true }).click();
         await page.locator(".badge.approved").waitFor();
         assert.match((await proto("reviews")).out, /Nothing needs changes/);
 
-        await page.getByRole("link", { name: /返回原型集/ }).click();
-        await chip("已通过").click();
+        await page.getByRole("link", { name: /All prototypes/ }).click();
+        await chip("Approved").click();
         assert.equal(await page.locator(".card").count(), 2);
-        await chip("待审核").click();
+        await chip("Waiting for review").click();
         assert.equal(await page.locator(".card").count(), 1);
-        await chip("需要修改").click();
-        await page.getByText("没有这个状态的原型").waitFor();
-        await chip("全部").click();
+        await chip("Needs changes").click();
+        await page.getByText("No prototypes with this status").waitFor();
+        await chip("All").click();
         await shoot("list-reviewed");
 
         // Prototype code runs in another origin and cannot approve itself.
         await page.goto(`${url}#/p/restock`);
-        await preview.getByText("低库存").waitFor();
+        await preview.getByText("Low stock").waitFor();
         const frame = page.frames().find((f) => f !== page.mainFrame());
         const attempt = await frame?.evaluate(async (target) => {
           try {
@@ -311,20 +321,44 @@ describe("design-prototype", { concurrency: true }, () => {
         assert.deepEqual(problems.filter((text) => !text.includes("403")), []);
 
         // A queued comment on a page the agent then removes must still be sendable.
-        await page.getByLabel("意见针对").selectOption("sent");
-        await page.getByLabel("意见", { exact: true }).fill("[测试数据] 这一页的意见不能丢");
-        await page.getByRole("button", { name: "+ 再加一条" }).click();
+        await page.getByLabel("Comment on").selectOption("sent");
+        await page.getByLabel("Comment", { exact: true }).fill("[Test data] A comment on this page must not be lost");
+        await page.getByRole("button", { name: "+ Add another" }).click();
         const trimmed = JSON.parse(read("restock/prototype.json"));
         trimmed.pages = trimmed.pages.filter((/** @type {any} */ p) => p.id !== "sent");
         trimmed.flow = trimmed.flow.filter((/** @type {any} */ f) => f.from !== "sent" && f.to !== "sent");
         write("restock/prototype.json", JSON.stringify(trimmed));
         markChecked(workspaceAt(project), "restock");
-        await page.getByRole("button", { name: "需要修改" }).click();
-        await page.getByText("原型刚刚更新过").waitFor();
-        await page.getByRole("button", { name: "已提交" }).waitFor({ state: "detached" });
-        await page.getByRole("button", { name: "需要修改" }).click();
+        await page.getByRole("button", { name: "Request changes" }).click();
+        await page.getByText("The prototype was just updated").waitFor();
+        await page.getByRole("button", { name: "Order sent" }).waitFor({ state: "detached" });
+        await page.getByRole("button", { name: "Request changes" }).click();
         await page.locator(".badge.changes").waitFor();
-        assert.deepEqual(JSON.parse(read("reviews/restock.json")).history[0].comments, [{ page: null, text: "[测试数据] 这一页的意见不能丢" }]);
+        assert.deepEqual(JSON.parse(read("reviews/restock.json")).history[0].comments, [{ page: null, text: "[Test data] A comment on this page must not be lost" }]);
+
+        // The same page and the same review files in Chinese, and English for any other language.
+        const inLanguage = async (/** @type {string} */ locale) => {
+          const other = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale });
+          other.setDefaultTimeout(10_000);
+          other.on("pageerror", (error) => problems.push(error.message));
+          await other.goto(url);
+          return other;
+        };
+        const chinese = await inLanguage("zh-CN");
+        await chinese.getByRole("heading", { name: "原型集" }).waitFor();
+        assert.equal(await chinese.locator(".badge", { hasText: "已通过" }).count(), 2);
+        await chinese.locator(".card", { hasText: "Restock" }).getByText("需要修改").waitFor();
+        await chinese.locator(".card dd", { hasText: /^\d{4}年\d+月\d+日/ }).first().waitFor();
+        await shoot("list-zh", chinese);
+        await chinese.goto(`${url}#/p/restock`);
+        await chinese.getByRole("button", { name: "需要修改" }).click();
+        await chinese.getByText("请先写下要修改的意见").waitFor();
+        await chinese.locator(".history").getByText("A comment on this page must not be lost").waitFor();
+        await shoot("changes-zh", chinese);
+        const french = await inLanguage("fr-FR");
+        await french.getByRole("heading", { name: "Prototypes" }).waitFor();
+        assert.equal(await french.locator("html").getAttribute("lang"), "en");
+        assert.deepEqual(problems.filter((text) => !text.includes("403") && !text.includes("409")), []);
       } finally {
         await browser.close();
       }

@@ -31,6 +31,9 @@ export class UserError extends Error {}
  * }} System
  */
 
+/** SKILL.md holds the only copy of the version; releases are tagged from it. */
+export const skillVersion = (/** @type {string} */ skillDir) => fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8").match(/^ {2}version: "([^"]+)"/m)?.[1];
+
 /** Nearest ancestor that already has a workspace, without leaving the git repository. */
 export function findProject(/** @type {string} */ start) {
   let dir = path.resolve(start);

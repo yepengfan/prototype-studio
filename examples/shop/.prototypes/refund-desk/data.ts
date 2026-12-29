@@ -11,50 +11,50 @@ export type Order = {
   refund?: { skus: string[]; reason: string };
 };
 
-export const statusText = { paid: "待发货", shipped: "已发货", refunded: "已退款" } as const;
-export const reasons = ["商品破损", "尺码不合适", "发错商品", "不想要了"];
+export const statusText = { paid: "To ship", shipped: "Shipped", refunded: "Refunded" } as const;
+export const reasons = ["Item damaged", "Wrong size", "Wrong item sent", "Changed their mind"];
 
 export const useOrders = createData<Order[]>([
   {
     id: "SO-1042",
-    customer: "周雨桐",
-    phone: "138 0013 8042",
-    placedAt: "12月26日 14:20",
+    customer: "Amelia Clarke",
+    phone: "(212) 555-0142",
+    placedAt: "Dec 26, 2:20 PM",
     status: "shipped",
     lines: [
-      { sku: "MUG-01", name: "手作陶瓷杯", option: "雾蓝 / 350ml", price: 128, quantity: 2 },
-      { sku: "TRAY-03", name: "胡桃木托盘", option: "中号", price: 219, quantity: 1 },
+      { sku: "MUG-01", name: "Handmade ceramic mug", option: "Mist blue / 12 oz", price: 32, quantity: 2 },
+      { sku: "TRAY-03", name: "Walnut tray", option: "Medium", price: 58, quantity: 1 },
     ],
   },
   {
     id: "SO-1041",
-    customer: "陈嘉言",
-    phone: "139 0024 1041",
-    placedAt: "12月26日 11:05",
+    customer: "Noah Bennett",
+    phone: "(312) 555-0141",
+    placedAt: "Dec 26, 11:05 AM",
     status: "paid",
-    lines: [{ sku: "LAMP-02", name: "纸艺台灯", option: "暖白", price: 459, quantity: 1 }],
+    lines: [{ sku: "LAMP-02", name: "Paper table lamp", option: "Warm white", price: 89, quantity: 1 }],
   },
   {
     id: "SO-1038",
     customer: "Olivia Martinez",
-    phone: "137 0057 1038",
-    placedAt: "12月25日 20:47",
+    phone: "(415) 555-0138",
+    placedAt: "Dec 25, 8:47 PM",
     status: "shipped",
-    lines: [{ sku: "BLKT-07", name: "羊毛盖毯", option: "燕麦色 / 130x180cm", price: 688, quantity: 1 }],
+    lines: [{ sku: "BLKT-07", name: "Wool throw blanket", option: "Oatmeal / 50 x 70 in", price: 145, quantity: 1 }],
   },
   {
     id: "SO-1035",
-    customer: "林越",
-    phone: "136 0082 1035",
-    placedAt: "12月25日 09:12",
+    customer: "Priya Shah",
+    phone: "(617) 555-0135",
+    placedAt: "Dec 25, 9:12 AM",
     status: "refunded",
-    lines: [{ sku: "VASE-11", name: "玻璃花瓶", option: "烟灰", price: 168, quantity: 1 }],
-    refund: { skus: ["VASE-11"], reason: "商品破损" },
+    lines: [{ sku: "VASE-11", name: "Glass vase", option: "Smoke grey", price: 42, quantity: 1 }],
+    refund: { skus: ["VASE-11"], reason: "Item damaged" },
   },
 ]);
 
 export const total = (lines: Line[]) => lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
-export const money = (value: number) => `¥${value.toFixed(2)}`;
+export const money = (value: number) => `$${value.toFixed(2)}`;
 
 /** The order named in the address, so every page opens directly too. */
 export function useOrder() {

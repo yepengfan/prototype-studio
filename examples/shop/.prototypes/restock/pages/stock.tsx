@@ -9,23 +9,23 @@ export function Stock() {
   if (params.state === "clear")
     return (
       <Page>
-        <Panel title="低库存" description="所有商品库存充足, 暂时不用补货.">
-          <StockTag level="good">库存充足</StockTag>
+        <Panel title="Low stock" description="Everything is well stocked. Nothing to order right now.">
+          <StockTag level="good">Fully stocked</StockTag>
         </Panel>
       </Page>
     );
   return (
     <Page>
-      <Panel title="低库存" description="这些商品快卖完了.">
+      <Panel title="Low stock" description="These products are about to sell out.">
         <ul style={{ display: "grid", gap: 20, margin: 0, padding: 0, listStyle: "none" }}>
           {products.map((product) => (
             <li key={product.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div style={{ display: "grid", justifyItems: "start", gap: 4 }}>
                 <strong>{product.name}</strong>
-                <StockTag level={product.ordered ? "good" : "low"}>{product.ordered ? `已补 ${product.ordered} 件` : `仅剩 ${product.left} 件`}</StockTag>
+                <StockTag level={product.ordered ? "good" : "low"}>{product.ordered ? `${product.ordered} ordered` : `Only ${product.left} left`}</StockTag>
               </div>
-              <ActionButton tone="quiet" aria-label={`补货 ${product.name}`} disabled={product.ordered > 0} onClick={() => go("request", { id: product.id })}>
-                补货
+              <ActionButton tone="quiet" aria-label={`Restock ${product.name}`} disabled={product.ordered > 0} onClick={() => go("request", { id: product.id })}>
+                Restock
               </ActionButton>
             </li>
           ))}
