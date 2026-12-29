@@ -165,7 +165,9 @@ final class Walk {
 
     /// Lists only create the rows near the screen, so look further down before giving up.
     private func scrolled(to search: () -> Bool) -> Bool {
-        for _ in 0..<6 {
+        let start = thumbnail()
+        var swipes = 0
+        while swipes < 6 {
             let before = thumbnail()
             app.swipeUp(velocity: .slow)
             settle()
@@ -174,6 +176,13 @@ final class Walk {
                 return true
             }
             if same(before, thumbnail()) { break }
+            swipes += 1
+        }
+        // Not further down. If the last tap was lost, it has to be repeated where it was.
+        while idle != nil, swipes >= 0, !same(start, thumbnail()) {
+            app.swipeDown(velocity: .slow)
+            settle()
+            swipes -= 1
         }
         return false
     }
