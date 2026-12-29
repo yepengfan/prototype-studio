@@ -1,0 +1,17 @@
+{
+  "name": "example-shop",
+  "private": true,
+  "type": "module",
+  "description": "Sample host project with its own components, used to try and test the skill.",
+  "scripts": { "dev": "vite", "build": "vite build" },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "vite": "8.4.6"
+  }
+}

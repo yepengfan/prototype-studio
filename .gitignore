@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+
+# The example's prototypes are committed as source only. `npm run example`
+# installs the public design systems and takes the screenshots.
+examples/shop/package-lock.json
+examples/shop/.prototypes/*
+!examples/shop/.prototypes/refund-desk/
+!examples/shop/.prototypes/class-booking/
+!examples/shop/.prototypes/restock/
+examples/shop/.prototypes/*/screens/

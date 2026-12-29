@@ -1,0 +1,32 @@
+.field {
+  display: grid;
+  gap: 6px;
+}
+.label {
+  font-weight: 600;
+}
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--shop-line);
+  border-radius: 10px;
+  background: var(--shop-surface);
+  color: inherit;
+  font: inherit;
+}
+.input:focus-visible {
+  border-color: var(--shop-accent);
+  outline: 3px solid var(--shop-accent-soft);
+}
+.input[aria-invalid] {
+  border-color: var(--shop-warning);
+}
+.hint,
+.error {
+  color: var(--shop-muted);
+  font-size: 13px;
+}
+.error {
+  color: var(--shop-warning);
+}

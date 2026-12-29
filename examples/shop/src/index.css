@@ -1,0 +1,25 @@
+:root {
+  --shop-ink: #17261f;
+  --shop-muted: #5c6b63;
+  --shop-surface: #ffffff;
+  --shop-canvas: #f4f1ea;
+  --shop-line: #ddd7ca;
+  --shop-accent: #1f6b4a;
+  --shop-accent-ink: #ffffff;
+  --shop-warning: #a04a12;
+  --shop-warning-soft: #fbe9dc;
+  --shop-accent-soft: #e0eee6;
+  --shop-radius: 14px;
+  --shop-gap: 16px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--shop-canvas);
+  color: var(--shop-ink);
+  font: 400 15px/1.5 "Avenir Next", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+}
