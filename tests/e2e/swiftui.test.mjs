@@ -73,6 +73,23 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     assert.match(out, /WeatherCard/);
   });
 
+  test("a package can be named by hand from the start, and stays named", async () => {
+    const system = path.join(project, ".prototypes/systems/project");
+    const kept = path.join(project, ".prototypes/kept");
+    fs.renameSync(system, kept);
+    const first = await proto("find", "--platform", "swiftui", "--dir", "Packages/GardenKit");
+    const named = () => JSON.parse(fs.readFileSync(path.join(system, "system.json"), "utf8"));
+    assert.equal(first.code, 0, first.out);
+    assert.equal(named().discovered, undefined);
+    fs.rmSync(system, { recursive: true });
+    assert.equal((await proto("find", "--platform", "swiftui")).code, 0);
+    assert.equal(named().discovered, true);
+    assert.equal((await proto("find", "project", "--dir", "Packages/GardenKit")).code, 0);
+    assert.equal(named().discovered, undefined);
+    fs.rmSync(system, { recursive: true });
+    fs.renameSync(kept, system);
+  });
+
   test("Apple's components come from this SDK, short unless asked", async () => {
     const { out } = await proto("components", "project", "Picker", "sheet", "PlantRow", "FancyTimeline");
     assert.match(out, /Picker {2}\(Apple\)/);

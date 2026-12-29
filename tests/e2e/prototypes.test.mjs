@@ -177,6 +177,23 @@ export const Home = () => <Panel title="Restock">${body}</Panel>;`;
       for (const dir of ["mixed", "systems/own"]) fs.rmSync(path.join(project, ".prototypes", dir), { recursive: true, force: true });
     });
 
+    test("one component's needs are not put on the others in the same index file", async () => {
+      const folder = path.join(project, "src/feed");
+      fs.mkdirSync(folder);
+      fs.writeFileSync(path.join(folder, "index.ts"), 'export { Badge } from "./badge";\nexport { Feed } from "./feed";\nexport { Title } from "./title";\nexport { Crumbs } from "./crumbs";\n');
+      fs.writeFileSync(path.join(folder, "badge.tsx"), "export const Badge = ({ text }: { text: string }) => <b>{text}</b>;\n");
+      fs.writeFileSync(path.join(folder, "title.tsx"), 'import { Badge } from ".";\nexport const Title = ({ text }: { text: string }) => <h1><Badge text={text} /></h1>;\n');
+      fs.writeFileSync(path.join(folder, "use-feed.ts"), 'export const useFeed = () => fetch("/api/feed");\n');
+      fs.writeFileSync(path.join(folder, "feed.tsx"), 'import { Badge } from ".";\nimport { useFeed } from "./use-feed";\nexport function Feed() {\n  useFeed();\n  return <Badge text="x" />;\n}\n');
+      fs.writeFileSync(path.join(folder, "crumbs.tsx"), 'import { Feed } from ".";\nexport const Crumbs = () => <Feed />;\n');
+      write("systems/feed/system.json", read("systems/own/system.json").replace('"id":"own"', '"id":"feed"').replace("src/components", "src/feed"));
+      const { out } = await proto("find", "feed");
+      fs.rmSync(folder, { recursive: true });
+      fs.rmSync(path.join(project, ".prototypes/systems/feed"), { recursive: true });
+      assert.match(out, /Can be used in prototypes: 2\n/, out);
+      assert.match(out, /\n {2}needs the app's data, network or login \(fetch\): Crumbs, Feed\n/);
+    });
+
     test("found with their parameters, and refused until the user chose", async () => {
       const { out } = await proto("find", "own");
       assert.match(out, /ActionButton {2}children\?, tone\?/);

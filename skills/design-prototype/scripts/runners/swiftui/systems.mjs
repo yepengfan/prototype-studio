@@ -44,8 +44,13 @@ export async function addSystem(/** @type {Workspace} */ ws, /** @type {string} 
   if (kind === "project") {
     const dirs = options.dir?.length ? options.dir.map((/** @type {string} */ d) => folder(ws, d)) : packageDirs(ws);
     if (!dirs.length) throw new UserError(`No Swift package in ${ws.project}. Only public components of a local Swift package can be used; those in an app target cannot. Use Apple's components instead: add-system apple`);
-    system = { ...system, name: `${path.basename(ws.project)} components`, kind: "project", sources: dirs.map((/** @type {string} */ d) => ({ dir: toPosix(path.relative(dir, d)) })), confirm: true, ...(options.dir?.length ? {} : { discovered: true }) };
-    if (options.refresh) system = { ...readSystem(ws, id), sources: system.sources };
+    system = { ...system, name: `${path.basename(ws.project)} components`, kind: "project", sources: dirs.map((/** @type {string} */ d) => ({ dir: toPosix(path.relative(dir, d)) })), confirm: true };
+    if (options.refresh && fs.existsSync(file)) {
+      const { discovered: _discovered, ...old } = readSystem(ws, id);
+      system = { ...old, sources: system.sources };
+    }
+    // Folders the user named stay as they are; the others are looked up again.
+    if (!options.dir?.length) system.discovered = true;
   }
   prepareWorkspace(ws);
   fs.mkdirSync(dir, { recursive: true });

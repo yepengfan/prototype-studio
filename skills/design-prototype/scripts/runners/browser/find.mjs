@@ -40,17 +40,18 @@ export async function findComponents(/** @type {Workspace} */ ws, /** @type {str
   const checker = program.getTypeChecker();
   const entries = collectComponents(ts, built, aliases(ws, system));
 
-  /** @type {Map<string, { problem?: string, needs: Set<string> }>} */
-  const seen = new Map();
-  /** Follow the project's own imports: a hook two files away needs the login just the same. */
-  const expects = (/** @type {string} */ file, /** @type {Set<string>} */ path_) => {
-    const known = seen.get(file);
+  /** @typedef {{ problem?: string, needs: string[], uses: string[] }} Facts */
+  /** @type {Map<string, Facts>} */
+  const facts = new Map();
+  /** What one file says about itself, and the project files its imports are declared in. */
+  const read = (/** @type {string} */ file) => {
+    const known = facts.get(file);
     if (known) return known;
-    /** @type {{ problem?: string, needs: Set<string> }} */
-    const result = { needs: new Set() };
+    /** @type {Facts} */
+    const result = { needs: [], uses: [] };
+    facts.set(file, result);
     const source = program.getSourceFile(file);
-    if (!source || path_.has(file)) return result;
-    path_.add(file);
+    if (!source) return result;
     // Comments could mention anything.
     const text = source.text.replace(/\/\*[\s\S]*?\*\/|(?<![:"'\w])\/\/[^\n]*/g, "");
     for (const [pattern, why] of PROBLEMS) {
@@ -59,23 +60,48 @@ export async function findComponents(/** @type {Workspace} */ ws, /** @type {str
     }
     for (const [pattern, what] of NEEDS) {
       const match = pattern.exec(text);
-      if (match) result.needs.add(`${what} (${match[1]})`);
+      if (match) result.needs.push(`${what} (${match[1]})`);
     }
     for (const statement of source.statements) {
-      if (!(ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-      if (ts.isImportDeclaration(statement) && statement.importClause?.isTypeOnly) continue;
+      // What a file only passes on is not used by its components.
+      if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
       const target = ts.resolveModuleName(statement.moduleSpecifier.text, file, options, host).resolvedModule?.resolvedFileName;
-      if (!target || target.includes("/node_modules/") || !/\.[cm]?[jt]sx?$/.test(target)) continue;
-      const inner = expects(target, path_);
-      result.problem ??= inner.problem;
-      for (const need of inner.needs) result.needs.add(need);
+      if (target) result.uses.push(...declaredIn(statement, target).filter((f) => !f.includes("/node_modules/") && /\.[cm]?[jt]sx?$/.test(f)));
     }
-    seen.set(file, result);
+    return result;
+  };
+  /** An index file passes on many names: follow only the imported ones, to the files that declare them. */
+  const declaredIn = (/** @type {import("typescript").ImportDeclaration} */ statement, /** @type {string} */ target) => {
+    const clause = statement.importClause;
+    const bindings = clause?.namedBindings;
+    const module = checker.getSymbolAtLocation(statement.moduleSpecifier);
+    if (!clause || !module) return [target];
+    const all = bindings && ts.isNamespaceImport(bindings);
+    const names = [...(clause.name ? [clause.name] : []), ...(bindings && ts.isNamedImports(bindings) ? bindings.elements.filter((e) => !e.isTypeOnly).map((e) => e.name) : [])];
+    const symbols = [...names.map((name) => checker.getSymbolAtLocation(name)), ...(all ? checker.getExportsOfModule(module) : [])];
+    return symbols.flatMap((symbol) => {
+      const real = symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+      if (!real?.declarations?.length) return [target];
+      return real.flags & ts.SymbolFlags.Value ? real.declarations.map((d) => d.getSourceFile().fileName) : [];
+    });
+  };
+  /** Follow the project's own imports: a hook two files away needs the login just the same. */
+  const expects = (/** @type {string} */ file) => {
+    const files = new Set([file]);
+    /** @type {{ problem?: string, needs: Set<string> }} */
+    const result = { needs: new Set() };
+    // A set also visits what is added while it is read.
+    for (const next of files) {
+      const { problem, needs, uses } = read(next);
+      result.problem ??= problem;
+      for (const need of needs) result.needs.add(need);
+      for (const use of uses) files.add(use);
+    }
     return result;
   };
 
   const components = entries.map((entry) => {
-    const { problem, needs } = expects(entry.file, new Set());
+    const { problem, needs } = expects(entry.symbol.declarations?.[0].getSourceFile().fileName ?? entry.file);
     const { own, inherited } = propsOf(ts, checker, entry.type);
     const names = own.map((prop) => prop.split(":")[0]);
     /** @type {Component} */
