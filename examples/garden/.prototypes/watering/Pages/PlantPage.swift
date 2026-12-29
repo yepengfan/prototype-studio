@@ -22,6 +22,11 @@ struct PlantPage: View {
                 }
                 Section {
                     Button("Remind me later", systemImage: "bell") { asking = true }
+                        .confirmationDialog("When should we remind you?", isPresented: $asking, titleVisibility: .visible) {
+                            ForEach(["this evening", "tomorrow morning", "in two days"], id: \.self) { time in
+                                Button(time.prefix(1).uppercased() + time.dropFirst()) { reminder = time }
+                            }
+                        }
                 } footer: {
                     if let reminder { Text("We will remind you \(reminder).") }
                 }
@@ -32,11 +37,6 @@ struct PlantPage: View {
                     .padding(.horizontal)
                     .padding(.vertical, 8)
                     .background(.bar)
-            }
-            .confirmationDialog("When should we remind you?", isPresented: $asking, titleVisibility: .visible) {
-                ForEach(["this evening", "tomorrow morning", "in two days"], id: \.self) { time in
-                    Button(time.prefix(1).uppercased() + time.dropFirst()) { reminder = time }
-                }
             }
             .navigationTitle(plant.name)
             .navigationBarTitleDisplayMode(.inline)

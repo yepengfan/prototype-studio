@@ -23,7 +23,7 @@ npx -y skills add yepengfan/prototype-studio#latest --skill design-prototype -a 
 | To make prototypes for | you also need |
 |---|---|
 | Web, mobile (React Native) | Chrome, Edge or a browser the skill tells you to install |
-| iPhone (SwiftUI) | a Mac with Xcode 26 or newer and its iOS simulator; up to 7 GB. No Apple account |
+| iPhone (SwiftUI) | a Mac with Xcode 26 or newer and its iOS simulator; about 5 GB. No Apple account |
 
 Or paste this to your agent:
 

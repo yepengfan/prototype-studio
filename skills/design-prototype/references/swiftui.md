@@ -35,7 +35,7 @@ struct OrdersPage: View {
 }
 ```
 
-- Put `.prototypePage` on the outermost view of the page, inside the `NavigationStack`. Sheets, alerts and menus are states of the page below them, not pages.
+- Put `.prototypePage` on the outermost view of the page, inside the `NavigationStack`. Sheets, alerts and menus are states of the page below them, not pages. Put `.confirmationDialog` and `.popover` on the button that opens them: iOS draws them next to that view.
 - Every page can be reached by tapping. For a state that is hard to reach, such as an empty list, read `Prototype.state`: `var orders = Prototype.state == "empty" ? [] : samples`. The walk sets it with `walk.restart(state: "empty")`.
 - Share changing data with one `@Observable` class, created in `Flow` and passed with `.environment(...)`. Fix all dates; `Date.now` makes every screenshot different.
 - Animations are switched off during the walk. Do not wait for them, and do not load anything from the network.
@@ -114,4 +114,4 @@ Not supported: views in an app or extension target (it has its own `@main`), vie
 
 ## Storage
 
-One simulator, called "design-prototype (skill)", and the build files of the last three prototypes: together up to 7 GB, outside the project. Most of it is what Apple puts into every simulator that has been used. `storage` shows the space, `storage --clean` removes both. No other simulator is touched.
+One simulator, called "design-prototype (skill)", and the build files of the last three prototypes: together about 5 GB, outside the project. Most of it is what Apple puts into every simulator that has been used. `storage` shows the space, `storage --clean` removes both. No other simulator is touched.

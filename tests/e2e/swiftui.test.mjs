@@ -123,12 +123,20 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     for (const [set, { screens }] of Object.entries(sets)) {
       for (const image of ["plants", "plants--empty", "plants--no-match", "plant", "plant--remind", "plant--watered", "log", "log--error"]) assert.ok(screens.some((/** @type {any} */ s) => s.image === image), `${set} lacks ${image}`);
       for (const { image } of screens) assert.ok(fs.existsSync(file(`screens/${set}/${image}.png`)));
+      // The walk comes by the list three times and by the plant twice: one screen each, with every way on.
+      const ways = (/** @type {string} */ image) => screens.find((/** @type {any} */ s) => s.image === image).actions.map((/** @type {any} */ a) => a.label);
+      assert.deepEqual(ways("plants"), ["Monstera", "Name or place"], set);
+      assert.deepEqual(ways("plant"), ["Log watering", set === "large" ? "up" : "Remind me later"], set);
     }
     if (shots) fs.cpSync(file("screens"), path.join(shots, "watering"), { recursive: true });
     assert.deepEqual(project_(), untouched, "the project's own files changed");
     const mine = simulator(name);
     assert.equal(mine.length, 1);
     assert.match(mine[0], /\(Shutdown\)/);
+    // iOS adds about 160 MB of lock screen pictures at every start.
+    const data = path.join(os.homedir(), "Library/Developer/CoreSimulator/Devices", /\(([\dA-F-]{36})\)/.exec(mine[0])?.[1] ?? "", "data/Library/Application Support");
+    assert.ok(fs.existsSync(data));
+    assert.equal(fs.existsSync(path.join(data, "PRBPosterExtensionDataStore")), false, "the simulator grows with every check");
     assert.deepEqual(simulator(bystander), other);
   });
 

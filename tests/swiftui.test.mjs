@@ -35,13 +35,13 @@ test("a walk becomes a clickable graph in which equal screens are one", (t) => {
   const { project } = makeWorkspace(t);
   const [from, to] = [path.join(project, "from"), path.join(project, "to")];
   fs.mkdirSync(from);
-  // The pictures: list, item, list again after going back, and a moment in between.
-  ["list", "item", "list", "typing"].forEach((look, i) => fs.writeFileSync(path.join(from, `00${i}.png`), look));
+  // The pictures: list, item, and a moment in between. Going back shows the list again.
+  ["list", "item", "", "typing"].forEach((look, i) => look && fs.writeFileSync(path.join(from, `00${i}.png`), look));
   const tap = (/** @type {string} */ label) => ({ kind: /** @type {const} */ ("tap"), label, frame: /** @type {[number, number, number, number]} */ ([0, 0, 10, 10]) });
   const { screens } = publish({ size: [402, 874], brightness: 1, screens: [
     { shot: "000.png", page: "list", named: true, starts: true, key: "0", action: tap("Item") },
     { shot: "001.png", page: "item", named: true, key: "1", action: tap("Back") },
-    { shot: "002.png", page: "list", key: "2", action: { kind: "type", label: "abc" } },
+    { shot: "000.png", page: "list", key: "2", action: { kind: "type", label: "abc" } },
     { shot: "003.png", page: "list", key: "3" },
   ] }, from, to);
   assert.deepEqual(screens.map((s) => [s.image, s.keys, s.actions.map((a) => [a.label, a.to])]), [

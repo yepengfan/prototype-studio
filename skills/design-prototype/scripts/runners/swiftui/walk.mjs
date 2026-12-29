@@ -136,23 +136,23 @@ function unreached(/** @type {Prototype} */ info, /** @type {Map<SetName, Record
 }
 
 /**
- * Copy the pictures and link the screens. Moments that look exactly the same
- * become one screen, so it can be left by every control the walk used there.
+ * Copy the pictures and link the screens. Moments that look the same share a
+ * picture and become one screen, so it can be left by every control the walk used there.
  * Exported for the tests.
  */
 export function publish(/** @type {Recording} */ recording, /** @type {string} */ from, /** @type {string} */ to) {
   /** @type {Screen[]} */
   const screens = [];
   const canonical = new Set(named(recording));
-  const steps = recording.screens.map((step) => {
+  const steps = recording.screens.map((step, i) => {
     const picture = fs.readFileSync(path.join(from, step.shot));
-    return { step, picture, look: `${step.page}/${picture.toString("base64")}`, name: canonical.has(step) ? (step.state ? `${step.page}--${step.state}` : step.page) : undefined };
+    return { step, i, picture, look: `${step.page}/${picture.toString("base64")}`, name: canonical.has(step) ? (step.state ? `${step.page}--${step.state}` : step.page) : undefined };
   });
   /** @type {Map<string, string>} */
   const images = new Map();
   for (const { look, name } of steps) if (name && !images.has(look)) images.set(look, name);
-  const index = steps.map(({ step, picture, look, name }) => {
-    const image = name ?? images.get(look) ?? `steps/${step.shot.replace(".png", "")}`;
+  const index = steps.map(({ step, i, picture, look, name }) => {
+    const image = name ?? images.get(look) ?? `steps/${String(i).padStart(3, "0")}`;
     if (!images.has(look)) images.set(look, image);
     let at = screens.findIndex((s) => s.image === image);
     if (at < 0) {

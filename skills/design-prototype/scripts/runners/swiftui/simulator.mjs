@@ -1,6 +1,7 @@
 // The one simulator this skill owns. It is found by its name; no other
 // simulator is ever used, changed, started or stopped.
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { UserError } from "../../lib/workspace.mjs";
@@ -10,6 +11,10 @@ export const NAME = process.env.PROTO_SIMULATOR_NAME ?? "design-prototype (skill
 const INSTALL = "Open Xcode > Settings > Components and install iOS, or run: xcodebuild -downloadPlatform iOS\nIt is several gigabytes, so ask the user first.";
 
 const simctl = (/** @type {string[]} */ ...args) => must("xcrun", ["simctl", ...args]);
+
+const folder = (/** @type {string} */ udid) => path.join(os.homedir(), "Library/Developer/CoreSimulator/Devices", udid);
+/** Pictures of every built-in lock screen: iOS draws them again at each start and never deletes the old ones, about 160 MB each time. */
+const LOCK_SCREENS = "data/Library/Application Support/PRBPosterExtensionDataStore";
 
 /** @typedef {{ version: string, identifier: string, root: string, device: string }} Runtime */
 /** @type {Promise<Runtime> | undefined} */
@@ -68,7 +73,10 @@ async function ensure() {
 export const withSimulator = (action) =>
   withLock("simulator", "Another check is using the simulator. Waiting for it to finish ...", async () => {
     const udid = await ensure();
-    const stop = () => void spawnSync("xcrun", ["simctl", "shutdown", udid], { stdio: "ignore" });
+    const stop = () => {
+      spawnSync("xcrun", ["simctl", "shutdown", udid], { stdio: "ignore" });
+      fs.rmSync(path.join(folder(udid), LOCK_SCREENS), { recursive: true, force: true, maxRetries: 3 });
+    };
     const start = async () => {
       // Still running means an earlier check was killed; start clean.
       stop();
@@ -87,7 +95,7 @@ export const withSimulator = (action) =>
 
 export async function simulatorUse() {
   const list = await own();
-  return { count: list.length, size: list.reduce((sum, d) => sum + megabytes(path.join(os.homedir(), "Library/Developer/CoreSimulator/Devices", d.udid)), 0) };
+  return { count: list.length, size: list.reduce((sum, d) => sum + megabytes(folder(d.udid)), 0) };
 }
 
 export const removeSimulator = () =>

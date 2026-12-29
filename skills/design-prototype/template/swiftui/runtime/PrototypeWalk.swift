@@ -1,5 +1,6 @@
 // Part of the design-prototype skill. Drives the app like a user and records,
 // for every step, the screen, the control that was used and where it led.
+import Accelerate
 import XCTest
 
 struct WalkError: Error {
@@ -246,7 +247,7 @@ final class Walk {
 
     // MARK: - Recording
 
-    private struct Screen { var shot: String; var page: String; var state: String?; var named = false; var starts = false; var key: String; var action: [String: Any]? }
+    private struct Screen { var shot: String; var page: String; var state: String?; var named = false; var starts = false; var key: String; var action: [String: Any]?; var pixels: [UInt8] = [] }
     private var screens: [Screen] = []
     private var current = ""
     private var steps = 0
@@ -298,7 +299,7 @@ final class Walk {
         let picture = settle()
         let shown = marked()
         if let page = shown.first, !shown.contains(current) { current = page }
-        screens.append(Screen(shot: String(format: "%03d.png", screens.count), page: current, starts: starts, key: key ?? "\(steps)"))
+        screens.append(Screen(shot: "", page: current, starts: starts, key: key ?? "\(steps)"))
         save(picture)
         if screens.count == 1 { brightness = Double(Self.gray(picture, 1, 1)[0]) / 255 }
     }
@@ -315,14 +316,25 @@ final class Walk {
         return true
     }
 
-    /// At half size: sharp enough to review, a quarter of the space.
+    /// At half size: sharp enough to review, a quarter of the space. A screen that looks
+    /// like an earlier one uses its picture, so the reviewer can go on from there both ways.
     private func save(_ picture: CGImage?) {
-        guard let image = picture, let last = screens.last else { return }
+        guard let image = picture, !screens.isEmpty else { return }
         let (width, height) = (image.width / 2, image.height / 2)
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return }
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        try? context.makeImage().flatMap { UIImage(cgImage: $0).pngData() }?.write(to: folder.appending(path: last.shot))
+        guard let data = context.data else { return }
+        let last = screens.count - 1
+        // Without the bottom edge, where the system shows and hides its home indicator.
+        let pixels = [UInt8](UnsafeRawBufferPointer(start: data, count: height * 98 / 100 * width * 4))
+        screens[last].pixels = pixels
+        if let earlier = screens.dropLast().first(where: { Self.alike($0.pixels, pixels) }) {
+            screens[last].shot = earlier.shot
+            return
+        }
+        screens[last].shot = String(format: "%03d.png", last)
+        try? context.makeImage().flatMap { UIImage(cgImage: $0).pngData() }?.write(to: folder.appending(path: screens[last].shot))
     }
 
     func save(_ error: WalkError?) {
@@ -380,6 +392,18 @@ final class Walk {
 
     /// Leaves out the bottom edge, where the system shows and hides its home indicator.
     private func same(_ a: [UInt8], _ b: [UInt8]) -> Bool { !zip(a, b).dropLast(48 * 4).contains { abs(Int($0) - Int($1)) > 6 } }
+
+    /// No pixel differs visibly. Glass effects never come out exactly the same twice.
+    private static func alike(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+        guard a.count == b.count, !a.isEmpty else { return false }
+        let count = vDSP_Length(a.count)
+        var (x, y) = ([Float](repeating: 0, count: a.count), [Float](repeating: 0, count: a.count))
+        vDSP_vfltu8(a, 1, &x, 1, count)
+        vDSP_vfltu8(b, 1, &y, 1, count)
+        var most: Float = 0
+        vDSP_maxmgv(vDSP.subtract(x, y), 1, &most, count)
+        return most <= 8
+    }
 
     private func thumbnail() -> [UInt8] { Self.gray(XCUIScreen.main.screenshot().image.cgImage, 48, 104) }
 
