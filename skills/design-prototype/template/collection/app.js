@@ -273,7 +273,10 @@ function createReview(current, currentPage) {
     const p = current();
     if (p.history.length !== messageAt) message = "";
     const comment = (c) => h("li", {}, h("span", { className: "where" }, c.page ? pageTitle(p, c.page) : t.wholeFlow), h("p", {}, c.text));
-    if (draft.page && !p.pages.some((x) => x.id === draft.page)) draft.page = "";
+    // The agent may have removed a page since these were written; keep the text, drop the target.
+    const exists = (id) => p.pages.some((x) => x.id === id);
+    if (!exists(draft.page)) draft.page = "";
+    for (const c of draft.comments) if (!exists(c.page)) c.page = null;
     const select = h("select", { id: "target", onchange: () => ((draft.page = select.value), saveDraft()) },
       h("option", { value: "" }, t.wholeFlow), p.pages.map((x) => h("option", { value: x.id }, x.title)));
     select.value = draft.page;

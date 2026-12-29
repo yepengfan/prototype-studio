@@ -9,6 +9,7 @@ import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { markChecked, workspaceAt } from "../../skills/design-prototype/scripts/lib/workspace.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const cli = path.join(repo, "skills/design-prototype/scripts/proto.mjs");
@@ -308,6 +309,22 @@ describe("design-prototype", { concurrency: true }, () => {
         assert.ok(attempt);
         assert.equal(fs.existsSync(path.join(project, ".prototypes/reviews/restock.json")), false);
         assert.deepEqual(problems.filter((text) => !text.includes("403")), []);
+
+        // A queued comment on a page the agent then removes must still be sendable.
+        await page.getByLabel("意见针对").selectOption("sent");
+        await page.getByLabel("意见", { exact: true }).fill("[测试数据] 这一页的意见不能丢");
+        await page.getByRole("button", { name: "+ 再加一条" }).click();
+        const trimmed = JSON.parse(read("restock/prototype.json"));
+        trimmed.pages = trimmed.pages.filter((/** @type {any} */ p) => p.id !== "sent");
+        trimmed.flow = trimmed.flow.filter((/** @type {any} */ f) => f.from !== "sent" && f.to !== "sent");
+        write("restock/prototype.json", JSON.stringify(trimmed));
+        markChecked(workspaceAt(project), "restock");
+        await page.getByRole("button", { name: "需要修改" }).click();
+        await page.getByText("原型刚刚更新过").waitFor();
+        await page.getByRole("button", { name: "已提交" }).waitFor({ state: "detached" });
+        await page.getByRole("button", { name: "需要修改" }).click();
+        await page.locator(".badge.changes").waitFor();
+        assert.deepEqual(JSON.parse(read("reviews/restock.json")).history[0].comments, [{ page: null, text: "[测试数据] 这一页的意见不能丢" }]);
       } finally {
         await browser.close();
       }
