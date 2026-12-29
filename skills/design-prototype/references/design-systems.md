@@ -1,24 +1,35 @@
 # Design systems
 
-A design system is a folder, `.prototypes/systems/<id>/`, holding `system.json` and `setup.tsx`. The commands create both; edit them when a system needs more.
+A design system is a folder, `.prototypes/systems/<id>/`, holding `system.json` and a setup file (`setup.tsx`, or `Setup.swift` for SwiftUI). The commands create both; edit them when a system needs more.
 
 | Command | Platform | Source of truth |
 |---|---|---|
 | `add-system shadcn` | web | All shadcn/ui components, added by the official CLI (Base UI variant, Tailwind 4) |
 | `add-system paper` | mobile | `react-native-paper`, rendered with `react-native-web` |
-| `add-system project --platform web --dir src/components` | web or mobile | The project's own files, read in place and never copied |
+| `add-system apple` | swiftui | Apple's components, read from the installed Xcode |
+| `find --platform web\|mobile\|swiftui` | that platform | The project's own components, read in place and never copied |
 | `add-system npm --platform web --package <name> [--with <peer> ...]` | web or mobile | The package's type declarations |
 
-Public systems are installed into `.prototypes/node_modules`, not into the project.
+Public npm systems are installed into `.prototypes/node_modules`, not into the project.
 
 ## The project's own components
 
+1. **Find.** `find --platform <platform>` looks for folders named `components`, `ui` or `design-system`, or for local Swift packages, and sets up the system `project`. Repeat `--dir <folder>` to name the folders yourself: those with reusable components, not the whole app. It prints what can be used with its parameters, and what cannot with the reason: not public, needs the app's data, network or login, needs a framework's server.
+2. **Confirm once.** Show the user this list and let them choose. `confirm project ActionButton Panel` or `confirm project --all` saves the choice in `.prototypes/systems/project/choice.json`; commit it. The check then refuses the others.
+3. **Use** the project's own first. On SwiftUI, Apple's components fill the gaps. On web and mobile, the user can choose a public library for that: set it up, then `confirm project --library shadcn`. Its components are imported from `@library/...`, as `components project` shows. Whatever neither has goes under `missing`.
+
+The parameters are read from the source every time. After a change in the project, `find project`, `components project` and `check` report components that are new, which need the user's yes, and chosen ones that are gone. `confirm project NewOne` adds one, `--remove OldOne` takes one away, `--none` leaves all new ones out.
+
+The reasons are found by reading the code, so they can be wrong. On web and mobile a flagged component can still be chosen by name if the user wants it. A project set up before version 0.2.0 keeps working without a choice: every component may be used until the user makes one.
+
+For SwiftUI, see [swiftui.md](swiftui.md). For web and mobile:
+
 - Install the project's dependencies first. Its components run on its own React (18 or newer).
-- Repeat `--dir` for several folders. Name the folder of reusable components, not the whole app.
-- The global stylesheet is found automatically in the usual places. If the preview looks unstyled, pass `--style <file>`.
+- The global stylesheet is found automatically in the usual places. If the preview looks unstyled, pass `--style <file>` to the first `find`, or add it to `styles` in `system.json`.
 - Path aliases come from `tsconfig.json` or `jsconfig.json`. If aliases exist only in the bundler config, add them to `paths` in `system.json`, relative to that file: `"paths": { "@/*": ["../../../src/*"] }`.
 - Tailwind 3 and 4, CSS modules and PostCSS work. Sass works if `sass` is installed in the project.
 - Components that need a provider (theme, router, translations): add it in `setup.tsx`. Components that fetch data or depend on a framework server will not work alone; choose the presentational ones.
+- A library that needs Tailwind 4, such as shadcn/ui, cannot fill the gaps of a project on Tailwind 3.
 
 ## Another npm library
 
@@ -36,7 +47,9 @@ Then open `system.json` and `setup.tsx`: add the library's stylesheet to `styles
 - `allow`: other imports a prototype may use, such as an icon package.
 - `styles`: stylesheets loaded before the prototype.
 - `paths`, `tsconfig`: import aliases.
-- `setup`: module exporting `Provider`, wrapped around every page.
+- `setup`: module exporting `Provider`, wrapped around every page. For SwiftUI, a file with `struct Setup`.
+- `library`: the public system that fills the gaps of the project's own.
+- `confirm`, `discovered`: written by `find`; leave them alone.
 
 ## Notes on specific systems
 

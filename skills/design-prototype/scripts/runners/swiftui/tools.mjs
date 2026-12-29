@@ -1,0 +1,117 @@
+// Running Xcode's command line tools, and the folder on this Mac that all
+// projects share: one simulator, a few build caches and the locks around them.
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { UserError } from "../../lib/workspace.mjs";
+
+export const HOME = process.env.PROTO_SWIFTUI_HOME ?? path.join(os.homedir(), "Library/Caches/design-prototype");
+
+/** @type {Set<import("node:child_process").ChildProcess>} */
+const children = new Set();
+/** @type {Set<() => void>} */
+const cleanups = new Set();
+
+/** Undo something if this process is stopped halfway, for example by an agent's time limit. */
+export async function withCleanup(/** @type {() => void} */ undo, /** @type {() => Promise<any>} */ action) {
+  if (!process.listenerCount("SIGTERM"))
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+      process.on(signal, () => {
+        for (const child of children) child.kill("SIGKILL");
+        for (const cleanup of cleanups) cleanup();
+        process.exit(130);
+      });
+  cleanups.add(undo);
+  try {
+    return await action();
+  } finally {
+    cleanups.delete(undo);
+  }
+}
+
+/**
+ * Run a tool and collect its output. Never throws on a failing exit code.
+ * @param {string} command @param {string[]} args
+ * @param {{ env?: Record<string, string>, cwd?: string, timeout?: number }} [options]
+ * @returns {Promise<{ code: number | null, out: string }>}
+ */
+export function run(command, args, { env = {}, cwd, timeout } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { cwd, timeout, killSignal: "SIGKILL", env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    children.add(child);
+    let out = "";
+    const collect = (/** @type {Buffer} */ chunk) => void (out += chunk);
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    child.on("error", (error) => resolve({ code: null, out: error.message }));
+    child.on("close", (code) => {
+      children.delete(child);
+      resolve({ code, out });
+    });
+  });
+}
+
+/** Run a tool that should not fail. */
+export async function must(/** @type {string} */ command, /** @type {string[]} */ args, options = {}) {
+  const { code, out } = await run(command, args, options);
+  if (code !== 0) throw new UserError(`"${command} ${args.join(" ")}" failed:\n${out.trim().slice(-2000)}`);
+  return out;
+}
+
+/** @type {string | null | undefined} */
+let reason;
+/** Why SwiftUI cannot be used on this machine, or null. */
+export function unavailable() {
+  if (reason !== undefined) return reason;
+  const hint = "Web and mobile prototypes work without it.";
+  if (process.platform !== "darwin") reason = `SwiftUI prototypes need a Mac with Xcode; this is not a Mac. ${hint}`;
+  else {
+    const { status, stderr, error } = spawnSync("xcodebuild", ["-version"], { encoding: "utf8" });
+    const why = (error?.message ?? stderr ?? "").trim().split("\n")[0];
+    reason = status === 0 ? null : `SwiftUI prototypes need Xcode, and it does not run here (${why}). Install Xcode from the App Store, open it once, and try again. ${hint}`;
+  }
+  return reason;
+}
+
+export function requireXcode() {
+  const why = unavailable();
+  if (why) throw new UserError(why);
+}
+
+/**
+ * Hold a lock that every process on this Mac respects. The system releases it
+ * when this process ends in any way, so a crash cannot block later checks.
+ * @template T
+ * @param {string} name @param {string} waiting  Shown when someone else holds it.
+ * @param {() => Promise<T>} action
+ * @returns {Promise<T>}
+ */
+export async function withLock(name, waiting, action) {
+  const held = (await tryLock(name)) ?? (console.error(waiting), await tryLock(name, true));
+  if (!held) throw new UserError(`Could not take the lock ${name} in ${HOME}/locks.`);
+  try {
+    return await action();
+  } finally {
+    held();
+  }
+}
+
+/** @returns {Promise<(() => void) | null>} the function that releases it, or null when it is taken */
+export function tryLock(/** @type {string} */ name, wait = false) {
+  const file = path.join(HOME, "locks", name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  return new Promise((resolve) => {
+    // cat ends when its input closes, which also happens when this process dies.
+    const child = spawn("/usr/bin/lockf", ["-k", "-s", ...(wait ? [] : ["-t", "0"]), file, "sh", "-c", "echo held; exec cat"], { stdio: ["pipe", "pipe", "ignore"], detached: true });
+    child.stdout.once("data", () => resolve(() => void child.stdin.end()));
+    child.on("close", () => resolve(null));
+    child.on("error", () => resolve(null));
+  });
+}
+
+/** Size of files and folders on disk, in megabytes. */
+export function megabytes(/** @type {string} */ file) {
+  if (!fs.existsSync(file)) return 0;
+  return Math.round(Number(spawnSync("du", ["-sk", file], { encoding: "utf8" }).stdout?.split("\t")[0] ?? 0) / 1024);
+}

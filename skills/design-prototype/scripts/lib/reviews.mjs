@@ -7,7 +7,7 @@ import { UserError, WORKSPACE_DIR, assertId, readPrototype, revisionOf, writeJso
 
 /**
  * @typedef {import("./workspace.mjs").Workspace} Workspace
- * @typedef {{ page: string | null, text: string }} Comment
+ * @typedef {{ page: string | null, state?: string, text: string }} Comment
  * @typedef {{ type: "review", at: string, revision: string, verdict: "approved" | "changes", comments: Comment[] }} Review
  * @typedef {{ type: "revision", at: string, revision: string, note: string }} Revision
  * @typedef {"pending" | "changes" | "approved"} Status
@@ -47,13 +47,15 @@ export function addReview(/** @type {Workspace} */ ws, /** @type {string} */ id,
   const current = revisionOf(ws, id);
   if (revision !== current) throw new UserError("STALE");
   if (!Array.isArray(input.comments) || input.comments.length > 100) throw new UserError("Comments must be a list.");
-  const pages = new Set(info.pages.map((page) => page.id));
+  const pages = new Map(info.pages.map((page) => [page.id, new Set(page.states?.map((state) => state.id))]));
   const comments = input.comments.map((/** @type {any} */ comment) => {
     const page = comment?.page ?? null;
     const text = typeof comment?.text === "string" ? comment.text.trim() : "";
+    const state = comment?.state;
     if (page !== null && !pages.has(page)) throw new UserError("Comment refers to an unknown page.");
+    if (state !== undefined && !pages.get(page)?.has(state)) throw new UserError("Comment refers to an unknown state.");
     if (!text || text.length > 5000) throw new UserError("Each comment needs 1 to 5000 characters.");
-    return { page, text };
+    return { page, ...(state ? { state } : {}), text };
   });
   if (verdict === "changes" && comments.length === 0) throw new UserError("Say what should change.");
   append(ws, id, { type: "review", at: new Date().toISOString(), revision: current, verdict, comments });

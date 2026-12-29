@@ -1,0 +1,22 @@
+/** Create an element. Text always goes through text nodes, never through HTML. */
+export function h(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key in node && key !== "list") node[key] = value;
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  return fill(node, ...children);
+}
+
+/** Replace a node's children, skipping the empty results of conditions. */
+export function fill(node, ...children) {
+  node.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return node;
+}
+
+/** One choice of a group of buttons. */
+export const option = (label, on, pick) => h("button", { "aria-pressed": String(on), onclick: pick }, label);
+
+export const screenUrl = (p, size, name) => `/screens/${p.id}/${size}/${name.split("/").map(encodeURIComponent).join("/")}.png?v=${p.revision}`;

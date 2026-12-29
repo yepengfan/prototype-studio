@@ -42,8 +42,8 @@ before(async () => {
     git("add", "-A");
     git("-c", "user.name=test", "-c", "user.email=test@localhost", "commit", "-qm", "start");
   }
-  for (const args of [["shadcn"], ["paper"], ["project", "--platform", "web", "--dir", "src/components"]]) {
-    const { code, out } = await proto("add-system", ...args);
+  for (const args of [["add-system", "shadcn"], ["add-system", "paper"], ["find", "--platform", "web"], ["confirm", "project", "--all"]]) {
+    const { code, out } = await proto(...args);
     assert.equal(code, 0, out);
   }
 });
@@ -154,7 +154,51 @@ describe("design-prototype", { concurrency: true }, () => {
       const { code, out } = await proto("create", "wrong", "--platform", "mobile", "--system", "shadcn");
       assert.equal(code, 2);
       assert.match(out, /does not fit platform "mobile"/);
-      assert.match((await proto("create", "wrong", "--platform", "swiftui", "--system", "shadcn")).out, /not supported yet/);
+      assert.match((await proto("create", "wrong", "--platform", "swiftui", "--system", "shadcn")).out, /does not fit platform "swiftui"/);
+    });
+  });
+
+  // On a copy of the project's system, because the other groups use the real one.
+  describe("the project's own components, chosen by the user", { concurrency: 1 }, () => {
+    const page = (/** @type {string} */ body) => `import { ActionButton, Panel, StockTag } from "~/components";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@library/components/ui/select";
+import { Switch } from "@library/components/ui/switch";
+export const Home = () => <Panel title="Restock">${body}</Panel>;`;
+    const rest = `<Select defaultValue="a"><SelectTrigger aria-label="Supplier"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="a">Harbour Foods</SelectItem></SelectContent></Select><Switch aria-label="Urgent" /><ActionButton>Order</ActionButton>`;
+    before(() => {
+      const { discovered: _discovered, ...system } = JSON.parse(read("systems/project/system.json"));
+      write("systems/own/system.json", JSON.stringify({ ...system, id: "own" }));
+      write("systems/own/setup.tsx", read("systems/project/setup.tsx"));
+      write("mixed/prototype.json", JSON.stringify({ id: "mixed", name: "Mixed", platform: "web", system: "own", pages: [{ id: "home", title: "Home" }], flow: [], missing: [] }));
+      write("mixed/flow.tsx", 'import { defineFlow } from "@prototype/runtime";\nimport { Home } from "./home";\nexport default defineFlow({ start: "home", pages: { home: Home } });\n');
+      write("mixed/walk.mjs", 'export default async ({ page }) => {\n  await page.getByRole("button", { name: "Order" }).waitFor();\n};\n');
+    });
+    after(() => {
+      for (const dir of ["mixed", "systems/own"]) fs.rmSync(path.join(project, ".prototypes", dir), { recursive: true, force: true });
+    });
+
+    test("found with their parameters, and refused until the user chose", async () => {
+      const { out } = await proto("find", "own");
+      assert.match(out, /ActionButton {2}children\?, tone\?/);
+      assert.match(out, /Show the user this list/);
+      const early = await proto("create", "early", "--platform", "web", "--system", "own");
+      assert.equal(early.code, 2);
+      assert.match(early.out, /has not chosen/);
+      assert.match((await proto("confirm", "own", "ActionButton", "Panel")).out, /may use 2: ActionButton, Panel/);
+    });
+
+    test("the project's own first, then the chosen library, and nothing else", async () => {
+      assert.match((await proto("confirm", "own", "--library", "paper")).out, /must be a public library for web/);
+      assert.equal((await proto("confirm", "own", "--library", "shadcn")).code, 0);
+      assert.match((await proto("components", "own")).out, /"~\/components": ActionButton, Panel\n[\s\S]*"@library\/components\/ui\/select": Select,/);
+      write("mixed/home.tsx", page(`<StockTag level="low">Low</StockTag>${rest}`));
+      const refused = await proto("check", "mixed", "--static");
+      assert.equal(refused.code, 1, refused.out);
+      assert.match(refused.out, /not-chosen: The user did not choose the project's "StockTag"/);
+      write("mixed/home.tsx", page(rest).replace(", StockTag", ""));
+      const { code, out } = await proto("check", "mixed");
+      assert.equal(code, 0, out);
+      if (shots) fs.cpSync(path.join(project, ".prototypes/mixed/screens"), path.join(shots, "mixed"), { recursive: true });
     });
   });
 

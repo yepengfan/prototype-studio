@@ -62,6 +62,14 @@ test("a full review round keeps every comment", (t) => {
   assert.equal(status(), "pending");
 });
 
+test("a comment can be about one state of a page", (t) => {
+  const ws = makeWorkspace(t, { pages: [{ id: "home", title: "Home", states: [{ id: "empty", title: "Empty" }] }, { id: "detail", title: "Detail" }] });
+  const send = (/** @type {any} */ comment) => addReview(ws, "demo", { verdict: "changes", revision: revisionOf(ws, "demo"), comments: [comment] });
+  assert.throws(() => send({ page: "detail", state: "empty", text: "x" }), /state/);
+  send({ page: "home", state: "empty", text: "Say what to do next" });
+  assert.deepEqual(readHistory(ws, "demo").flatMap((e) => (e.type === "review" ? e.comments : [])), [{ page: "home", state: "empty", text: "Say what to do next" }]);
+});
+
 test("comments survive deleting and regenerating the prototype", (t) => {
   const ws = makeWorkspace(t);
   addReview(ws, "demo", { verdict: "changes", revision: revisionOf(ws, "demo"), comments: [{ page: null, text: "Keep me" }] });
@@ -82,10 +90,11 @@ test("a damaged review file is reported, never overwritten", (t) => {
 });
 
 test("unsupported platforms are refused, not imitated", () => {
-  assert.throws(() => runnerFor("swiftui"), /not supported yet/);
   assert.throws(() => runnerFor("Compose"), /not supported yet/);
   assert.throws(() => runnerFor("desktop"), /Unknown platform/);
   assert.ok(runnerFor("web") === runnerFor("mobile"));
+  assert.ok(runnerFor("web").preview, "web pages are previewed live");
+  assert.equal(runnerFor("swiftui").preview, undefined, "SwiftUI is reviewed through screenshots");
 });
 
 test("project aliases are read through references, extends and comments", (t) => {
@@ -112,14 +121,15 @@ test("the runtime alias is always present", (t) => {
   assert.ok(aliases(ws, { id: "none", name: "", platform: "web", kind: "public", sources: [], allow: [], paths: {}, styles: [] })["@prototype/runtime"]);
 });
 
-test("the project's own components are recommended first", (t) => {
+test("the project's own components are recommended first", async (t) => {
   const ws = makeWorkspace(t);
   fs.writeFileSync(path.join(ws.project, "package.json"), JSON.stringify({ dependencies: { react: "19", antd: "5" } }));
   fs.mkdirSync(path.join(ws.project, "src/components"), { recursive: true });
   fs.writeFileSync(path.join(ws.project, "src/components/button.tsx"), "");
-  const options = discoverSystems(ws);
+  const options = await discoverSystems(ws);
   assert.deepEqual(options.filter((o) => o.recommended).map((o) => o.platform), ["web", "mobile"]);
-  assert.match(options.find((o) => o.recommended)?.command ?? "", /add-system project --platform web --dir src\/components/);
+  assert.match(options.find((o) => o.recommended)?.command ?? "", /find --platform web/);
+  assert.match(options.find((o) => o.recommended)?.note ?? "", /1 component files in src\/components$/);
   assert.ok(options.some((o) => o.command.includes("--package antd")));
 });
 

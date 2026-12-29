@@ -1,4 +1,6 @@
-# Writing a prototype
+# Writing a web or mobile prototype
+
+For SwiftUI, read [swiftui.md](swiftui.md) instead.
 
 ```
 .prototypes/<id>/

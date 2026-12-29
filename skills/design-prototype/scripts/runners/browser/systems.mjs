@@ -2,7 +2,8 @@
 // that says where the real components are and how to load their styles.
 import fs from "node:fs";
 import path from "node:path";
-import { UserError, isInside, listFiles, listSystems, systemDir, toPosix, writeJson } from "../../lib/workspace.mjs";
+import { UserError, isInside, listFiles, listSystems, readSystem, systemDir, toPosix, writeJson } from "../../lib/workspace.mjs";
+import { tailwindVersion } from "./build.mjs";
 import { npmInstall, packageDir, prepare, run } from "./tooling.mjs";
 import { hostTsconfig } from "./resolve.mjs";
 
@@ -50,18 +51,22 @@ function componentFolders(/** @type {Workspace} */ ws) {
     }
   };
   visit(ws.project, 0);
-  return found.sort((a, b) => b.count - a.count).slice(0, 6);
+  return found.sort((a, b) => b.count - a.count);
 }
 
-export function discoverSystems(/** @type {Workspace} */ ws) {
+/** `src/components` already covers `src/components/ui`. */
+const outermost = (/** @type {{ dir: string, count: number }[]} */ folders) => folders.filter((f) => !folders.some((o) => o !== f && f.dir.startsWith(`${o.dir}/`)));
+
+export async function discoverSystems(/** @type {Workspace} */ ws) {
+  const own = listSystems(ws).filter((s) => s.platform in LIBRARIES);
   /** @type {import("../index.mjs").SystemOption[]} */
-  const options = listSystems(ws).map((s) => ({ label: `${s.name} (already set up as "${s.id}")`, platform: s.platform, command: `create <id> --system ${s.id}` }));
-  const ready = new Set(listSystems(ws).map((s) => s.id));
+  const options = own.map((s) => ({ label: `${s.name} (already set up as "${s.id}")`, platform: s.platform, command: `create <id> --system ${s.id}` }));
+  const ready = new Set(own.map((s) => s.id));
   const dependencies = hostDependencies(ws);
   const hostPlatform = "react-native" in dependencies ? "mobile" : "web";
-  if ("react" in dependencies && !ready.has("project"))
-    for (const { dir, count } of componentFolders(ws))
-      options.push({ label: `This project's components in ${dir}`, platform: hostPlatform, command: `add-system project --platform ${hostPlatform} --dir ${dir}`, note: `${count} component files` });
+  const folders = "react" in dependencies && !own.some((s) => s.kind === "project") ? outermost(componentFolders(ws)) : [];
+  if (folders.length)
+    options.push({ label: "This project's components, then a public library", platform: hostPlatform, command: `find --platform ${hostPlatform}`, note: folders.map((f) => `${f.count} component files in ${f.dir}`).join(", ") });
   for (const [platform, names] of Object.entries(LIBRARIES))
     for (const name of names)
       if (name in dependencies && name !== "react-native-paper")
@@ -78,12 +83,12 @@ export function discoverSystems(/** @type {Workspace} */ ws) {
   return options;
 }
 
-/** @returns {string} the id of the new system */
-export function addSystem(/** @type {Workspace} */ ws, /** @type {string} */ kind, /** @type {Record<string, any>} */ options) {
+/** @returns {Promise<string>} the id of the new system */
+export async function addSystem(/** @type {Workspace} */ ws, /** @type {string} */ kind, /** @type {Record<string, any>} */ options) {
   const add = { shadcn: addShadcn, paper: addPaper, project: addProject, npm: addPackage }[kind];
   if (!add) throw new UserError(`Unknown design system "${kind}". Use shadcn, paper, project or npm; run "systems" to see what fits.`);
-  const id = kind === "npm" ? packageId(options.package) : kind;
-  if (fs.existsSync(path.join(systemDir(ws, id), "system.json"))) return id;
+  const id = options.id ?? (kind === "npm" ? packageId(options.package) : kind);
+  if (fs.existsSync(path.join(systemDir(ws, id), "system.json")) && !options.refresh) return id;
   const fixed = { shadcn: "web", paper: "mobile" }[kind];
   if (fixed && options.platform && options.platform !== fixed)
     throw new UserError(`${kind} is a ${fixed} design system; it does not fit platform "${options.platform}". Tell the user and let them choose again.`);
@@ -194,8 +199,10 @@ function addPackage(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @
 /** Components that already live in the host project. They are read in place, never copied. */
 function addProject(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @type {Record<string, any>} */ options) {
   if (options.platform !== "web" && options.platform !== "mobile") throw new UserError("Say which platform the components are for: --platform web or --platform mobile");
-  if (!options.dir?.length) throw new UserError('Name the component folder: add-system project --platform web --dir src/components (run "systems" for candidates)');
-  const dirs = options.dir.map((/** @type {string} */ dir) => {
+  const known = fs.existsSync(path.join(systemDir(ws, id), "system.json")) ? readSystem(ws, id) : null;
+  const named = options.dir ?? outermost(componentFolders(ws)).map((f) => f.dir);
+  if (!named.length) throw new UserError(`No folder named components, ui or design-system with components in it. Name the folder of reusable components: find --platform ${options.platform} --dir <folder> [--dir ...]`);
+  const dirs = named.map((/** @type {string} */ dir) => {
     const full = path.resolve(ws.project, dir);
     if (!isInside(ws.project, full) || !fs.existsSync(full)) throw new UserError(`No such folder in this project: ${dir}`);
     return full;
@@ -205,6 +212,9 @@ function addProject(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @
 
   const here = systemDir(ws, id);
   const relative = (/** @type {string} */ file) => toPosix(path.relative(here, file));
+  const sources = dirs.map((/** @type {string} */ dir) => ({ dir: relative(dir) }));
+  // Someone may have edited the rest by hand.
+  if (known) return writeJson(path.join(here, "system.json"), { ...known, sources, discovered: options.dir ? undefined : true });
   const { file: tsconfig, paths } = hostTsconfig(ws.project);
   const covered = dirs.every((/** @type {string} */ dir) => Object.values(paths).flat().some((target) => isInside(target.replace(/\*.*$/, ""), dir)));
   const styles = options.style?.length ? options.style.map((/** @type {string} */ s) => path.resolve(ws.project, s)) : globalStyles(ws.project);
@@ -213,12 +223,22 @@ function addProject(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @
     name: options.name ?? `${path.basename(ws.project)} components`,
     platform: options.platform,
     kind: "project",
-    sources: dirs.map((/** @type {string} */ dir) => ({ dir: relative(dir) })),
+    sources,
+    confirm: true,
+    ...(options.dir ? {} : { discovered: true }),
     allow: Object.keys(hostDependencies(ws)).filter((name) => ICONS.includes(name)),
     paths: covered ? {} : { "@host/*": [relative(path.join(ws.project, "*"))] },
     ...(tsconfig ? { tsconfig: relative(tsconfig) } : {}),
     styles: styles.map(relative),
   });
+}
+
+/** Let a public system fill the gaps of the project's own. */
+export async function setLibrary(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @type {string} */ libraryId) {
+  const [system, library] = [readSystem(ws, id), readSystem(ws, libraryId)];
+  if (library.kind !== "public" || library.platform !== system.platform) throw new UserError(`"${libraryId}" cannot fill the gaps of "${id}": it must be a public library for ${system.platform}.`);
+  if (tailwindVersion(ws, system) === 3 && tailwindVersion(ws, library) === 4) throw new UserError(`${library.name} needs Tailwind 4 and this project uses Tailwind 3, so they cannot share a page. List what is missing in prototype.json instead, or pick a library without Tailwind.`);
+  writeJson(path.join(systemDir(ws, id), "system.json"), { ...system, library: libraryId });
 }
 
 /** The stylesheet the app loads globally: tokens, resets and fonts. */

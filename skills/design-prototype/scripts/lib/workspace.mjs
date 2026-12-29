@@ -20,15 +20,17 @@ export class UserError extends Error {}
  * @typedef {{
  *   id: string, name: string, description?: string, platform: string, system: string,
  *   pages: Page[], flow: { from: string, to: string, action: string }[],
- *   missing: { name: string, note: string }[],
+ *   missing: { name: string, note: string }[], locale?: string,
  *   checked?: { at: string, revision: string }
  * }} Prototype
  * @typedef {{
  *   id: string, name: string, platform: string, kind: "public" | "project",
  *   sources: ({ dir: string } | { package: string })[],
  *   allow: string[], paths: Record<string, string[]>, tsconfig?: string,
- *   styles: string[], setup?: string
- * }} System
+ *   styles: string[], setup?: string,
+ *   confirm?: boolean, library?: string, discovered?: boolean
+ * }} System  `confirm`: the user must choose its components first. `library`: the
+ *   public system that fills its gaps. `discovered`: its sources were found, not named.
  */
 
 /** SKILL.md holds the only copy of the version; releases are tagged from it. */
@@ -98,6 +100,13 @@ export function listFiles(/** @type {string} */ dir) {
   return files.sort();
 }
 
+/** The folder itself, and what git should not keep. */
+export function prepareWorkspace(/** @type {Workspace} */ ws) {
+  fs.mkdirSync(ws.dir, { recursive: true });
+  const ignore = path.join(ws.dir, ".gitignore");
+  if (!fs.existsSync(ignore)) fs.copyFileSync(path.join(TEMPLATE_DIR, "workspace", "gitignore"), ignore);
+}
+
 // ---- Prototypes ----
 
 export const prototypeDir = (/** @type {Workspace} */ ws, /** @type {string} */ id) => path.join(ws.dir, assertId(id));
@@ -135,6 +144,7 @@ export function infoProblems(/** @type {any} */ info, /** @type {string} */ id) 
     for (const state of Array.isArray(page?.states) ? page.states : [])
       need(ID.test(state?.id ?? "") && isText(state?.title), `page "${page?.id}": each state needs an "id" and a "title"`);
   }
+  need(info.locale === undefined || /^[a-z]{2,3}(-[A-Z][a-z]{3})?_[A-Z]{2}$/.test(info.locale), `"locale" must look like en_US or zh-Hans_CN`);
   for (const step of Array.isArray(info.flow) ? info.flow : [])
     need(seen.has(step?.from) && seen.has(step?.to) && isText(step?.action), `flow step ${JSON.stringify(step)} must link two listed pages and name the action`);
   for (const gap of Array.isArray(info.missing) ? info.missing : [])

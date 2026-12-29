@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { TEMPLATE_DIR, UserError, listFiles, writeJson } from "../../lib/workspace.mjs";
+import { TEMPLATE_DIR, UserError, listFiles, prepareWorkspace, writeJson } from "../../lib/workspace.mjs";
 
 /**
  * @typedef {import("../../lib/workspace.mjs").Workspace} Workspace
@@ -25,9 +25,7 @@ export const npmInstall = (/** @type {Workspace} */ ws, /** @type {string[]} */ 
 
 /** Create the workspace, refresh the runtime files and install dependencies if needed. */
 export function prepare(/** @type {Workspace} */ ws) {
-  fs.mkdirSync(ws.dir, { recursive: true });
-  const ignore = path.join(ws.dir, ".gitignore");
-  if (!fs.existsSync(ignore)) fs.copyFileSync(path.join(TEMPLATE, "gitignore"), ignore);
+  prepareWorkspace(ws);
 
   for (const source of listFiles(path.join(TEMPLATE, "runtime"))) {
     const target = path.join(ws.dir, "runtime", path.basename(source));

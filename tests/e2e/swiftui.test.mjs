@@ -1,0 +1,124 @@
+// The SwiftUI example with real Xcode and a real simulator, on a throwaway copy.
+// It uses a simulator and build folder of its own, and removes them.
+import assert from "node:assert/strict";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { listFiles } from "../../skills/design-prototype/scripts/lib/workspace.mjs";
+
+const repo = fileURLToPath(new URL("../../", import.meta.url));
+const cli = path.join(repo, "skills/design-prototype/scripts/proto.mjs");
+const xcode = process.platform === "darwin" && spawnSync("xcodebuild", ["-version"]).status === 0;
+const shots = process.env.PROTO_E2E_SHOTS;
+
+describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }, () => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "proto-swiftui-"));
+  const project = path.join(root, "garden");
+  const name = `design-prototype (test ${process.pid})`;
+  const env = { ...process.env, PROTO_SWIFTUI_HOME: path.join(root, "home"), PROTO_SIMULATOR_NAME: name };
+  const file = (/** @type {string} */ at) => path.join(project, ".prototypes/watering", at);
+  /** @param {string[]} args @returns {Promise<{ code: number, out: string }>} */
+  const proto = (...args) => new Promise((resolve) => execFile(process.execPath, [cli, ...args, "--project", project], { env, maxBuffer: 1e8 }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, out: stdout + stderr })));
+  /** Run with some text of a file replaced, and put it back. */
+  const changed = async (/** @type {string} */ at, /** @type {string} */ from, /** @type {string} */ to, /** @type {string[]} */ ...args) => {
+    const text = fs.readFileSync(file(at), "utf8");
+    assert.ok(text.includes(from), `${at} has no ${from}`);
+    fs.writeFileSync(file(at), text.replace(from, to));
+    try {
+      return await proto(...args);
+    } finally {
+      fs.writeFileSync(file(at), text);
+    }
+  };
+  /** Everything in the project outside .prototypes, as content hashes. */
+  const project_ = () => listFiles(project).filter((f) => !f.includes("/.prototypes/")).map((f) => `${path.relative(project, f)} ${createHash("sha256").update(fs.readFileSync(f)).digest("hex")}`).sort();
+  /** Other work on this Mac may change its own simulators meanwhile, so only look at these two. */
+  const bystander = `${name} bystander`;
+  const simulators = () => execFileSync("xcrun", ["simctl", "list", "devices"], { encoding: "utf8" }).split("\n").map((line) => line.trim());
+  const simulator = (/** @type {string} */ called) => simulators().filter((line) => line.startsWith(`${called} (`) && !line.startsWith(`${called} bystander`));
+  /** @type {string[]} */
+  let untouched;
+  /** @type {string[]} */
+  let other;
+
+  before(() => {
+    for (const source of execFileSync("git", ["ls-files", "-co", "--exclude-standard", "examples/garden"], { cwd: repo, encoding: "utf8" }).trim().split("\n")) {
+      const target = path.join(project, path.relative("examples/garden", source));
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.copyFileSync(path.join(repo, source), target);
+    }
+    untouched = project_();
+    const { devicetypes } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devicetypes", "-j"], { encoding: "utf8" }));
+    const model = (/** @type {any} */ d) => Number(/^iPhone (\d+) Pro$/.exec(d.name)?.[1] ?? 0);
+    const phone = devicetypes.reduce((/** @type {any} */ a, /** @type {any} */ b) => (model(b) > model(a) ? b : a));
+    execFileSync("xcrun", ["simctl", "create", bystander, phone.identifier]);
+    other = simulator(bystander);
+    assert.equal(other.length, 1);
+  });
+  after(async () => {
+    await proto("storage", "--clean");
+    spawnSync("xcrun", ["simctl", "delete", bystander]);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  test("the package's components are found, with the reason when one cannot be used", async () => {
+    const { code, out } = await proto("find", "project");
+    assert.equal(code, 0, out);
+    assert.match(out, /\[chosen\] +PlantRow/);
+    assert.match(out, /Cannot be used on their own[\s\S]*not public: PlantPicture/);
+    assert.match(out, /WeatherCard/);
+  });
+
+  test("Apple's components come from this SDK, short unless asked", async () => {
+    const { out } = await proto("components", "project", "Picker", "sheet", "PlantRow", "FancyTimeline");
+    assert.match(out, /Picker {2}\(Apple\)/);
+    assert.match(out, /more forms: add --all/);
+    assert.match(out, /\.sheet {2}\(Apple\)/);
+    assert.match(out, /FancyTimeline: NOT IN THIS SYSTEM/);
+  });
+
+  test("made-up names fail with file and line", async () => {
+    const component = await changed("Pages/PlantPage.swift", "MoistureGauge(level: plant.moisture)", "MoistureRing(level: plant.moisture)", "check", "watering", "--static");
+    assert.equal(component.code, 1, component.out);
+    assert.match(component.out, /watering\/Pages\/PlantPage\.swift:16 {2}compiler: cannot find 'MoistureRing' in scope.*MoistureGauge/);
+    const icon = await changed("Pages/PlantPage.swift", '"bell"', '"bell.sparkly"', "check", "watering", "--static");
+    assert.equal(icon.code, 1, icon.out);
+    assert.match(icon.out, /PlantPage\.swift:24 {2}unknown-icon: There is no SF Symbol "bell\.sparkly"/);
+  });
+
+  test("a drawing that only looks like a button fails the walk, and nothing is published", async () => {
+    const { code, out } = await changed("Pages/PlantPage.swift", 'Button("Remind me later", systemImage: "bell") { asking = true }', 'Text("Remind me later").onTapGesture { asking = true }', "check", "watering", "--light");
+    assert.equal(code, 1, out);
+    assert.match(out, /Walk\.swift:\d+ {2}walk: \[light\] "Remind me later" is on the screen, but it is not a real control/);
+    assert.equal(fs.existsSync(file("screens")), false);
+  });
+
+  test("the full check covers light, dark and larger text, and leaves the project and other simulators alone", async () => {
+    const { code, out } = await proto("check", "watering");
+    assert.equal(code, 0, out);
+    assert.match(out, /"watering" is in the collection \(pending\)/);
+    const { sets } = JSON.parse(fs.readFileSync(file("screens/walk.json"), "utf8"));
+    assert.deepEqual(Object.keys(sets), ["light", "dark", "large"]);
+    for (const [set, { screens }] of Object.entries(sets)) {
+      for (const image of ["plants", "plants--empty", "plants--no-match", "plant", "plant--remind", "plant--watered", "log", "log--error"]) assert.ok(screens.some((/** @type {any} */ s) => s.image === image), `${set} lacks ${image}`);
+      for (const { image } of screens) assert.ok(fs.existsSync(file(`screens/${set}/${image}.png`)));
+    }
+    if (shots) fs.cpSync(file("screens"), path.join(shots, "watering"), { recursive: true });
+    assert.deepEqual(project_(), untouched, "the project's own files changed");
+    const mine = simulator(name);
+    assert.equal(mine.length, 1);
+    assert.match(mine[0], /\(Shutdown\)/);
+    assert.deepEqual(simulator(bystander), other);
+  });
+
+  test("storage shows what is used and removes it", async () => {
+    assert.match((await proto("storage")).out, /MB|GB/);
+    assert.equal((await proto("storage", "--clean")).code, 0);
+    assert.deepEqual([simulator(name), simulator(bystander)], [[], other]);
+    assert.ok(fs.existsSync(file("screens/walk.json")), "screenshots stay");
+  });
+});

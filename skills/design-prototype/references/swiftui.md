@@ -1,0 +1,117 @@
+# SwiftUI prototypes for iPhone
+
+Needs a Mac with Xcode and its iOS simulator. No Apple account, no signing, and Xcode is never opened. The commands say so if something is missing. Reviewing needs neither.
+
+```
+.prototypes/<id>/
+  prototype.json   what it is: shown on the card, drives the check
+  Flow.swift       struct Flow: the first page and the navigation
+  Data.swift       demo data for all pages
+  Pages/*.swift    the pages
+  Walk.swift       taps through the flow like a user
+  screens/         written by check, never by hand
+.prototypes/systems/<system>/Setup.swift   wraps every page: tint, theme, demo models
+```
+
+Write only these. The skill makes the Xcode project itself, in `.prototypes/.cache`. More Swift files are fine anywhere in the folder; pictures go into an `Assets.xcassets`. `import SwiftUI`, Apple's frameworks and, with the project's own components, the package named in `components <system>`.
+
+## prototype.json
+
+As for web, with `"platform": "swiftui"`. Leave out `params`. Optional: `"locale": "zh-Hans_CN"` sets the language of system texts such as Cancel, and of dates; the default is `en_US`. Write the prototype's own text in the user's language yourself.
+
+## Pages
+
+```swift
+struct OrdersPage: View {
+    @Environment(Shop.self) private var shop
+
+    var body: some View {
+        List(shop.orders) { order in
+            NavigationLink(order.title, value: order)
+        }
+        .navigationTitle("Orders")
+        .prototypePage("orders")       // the id from prototype.json; every page needs it
+    }
+}
+```
+
+- Put `.prototypePage` on the outermost view of the page, inside the `NavigationStack`. Sheets, alerts and menus are states of the page below them, not pages.
+- Every page can be reached by tapping. For a state that is hard to reach, such as an empty list, read `Prototype.state`: `var orders = Prototype.state == "empty" ? [] : samples`. The walk sets it with `walk.restart(state: "empty")`.
+- Share changing data with one `@Observable` class, created in `Flow` and passed with `.environment(...)`. Fix all dates; `Date.now` makes every screenshot different.
+- Animations are switched off during the walk. Do not wait for them, and do not load anything from the network.
+- Use real controls. `components <system>` lists them, `components <system> List sheet buttonStyle` shows parameters and ready-made values. Icons are SF Symbols: `Image(systemName:)`.
+- Use system colours and text styles (`.primary`, `Color(.systemBackground)`, `.font(.headline)`), so dark mode and larger text work. Do not give text a fixed height.
+
+## Walk.swift
+
+The reviewer sees the screenshots of the walk and can click **exactly what the walk tapped**. So tap every control that matters, and go back at the end of the main path. The same steps run three times: light, dark, and a larger text size.
+
+```swift
+import XCTest
+
+@MainActor
+func walk(_ walk: Walk) throws {
+    try walk.page("orders")                          // the app starts on the first page
+    try walk.tap("SO-1042")
+    try walk.page("order")
+    try walk.tap("Choose a date")
+    try walk.state("order", "date")                  // an open sheet is a state
+    try walk.tap("Done")
+    try walk.type("Kim Lee", into: "Full name")
+    try walk.tap("Save")
+    try walk.see("Saved")
+    try walk.back()
+
+    try walk.restart(state: "empty")                 // a second path, from a fresh start
+    try walk.state("orders", "empty")
+}
+```
+
+| | |
+|---|---|
+| `page("id")` | Wait for the page and take its screenshot. Needed once for every page |
+| `state("page", "state")` | Take the screenshot of a state. Needed once for every state in `prototype.json` |
+| `tap("Save")` | Tap a control by its text, label or identifier. The start of the text is enough: `"Morning Flow"` finds a row that reads "Morning Flow, 45 min" |
+| `tap(walk.app.buttons["x"].firstMatch)` | Tap any element from XCUITest |
+| `back()` | The back button |
+| `type("text", into: "Placeholder")` | Taps the field and types. `replacing: true` empties it first, `submit: true` presses Return |
+| `swipe(.up)` | `.up` shows what is further down. Seldom needed: `tap` and `see` scroll down by themselves |
+| `slide("Volume", to: 0.7)` | Move a slider |
+| `see("text")`, `gone("text")` | Wait for a text to appear or disappear. Use one after a tap that changes the same page |
+| `restart()`, `restart(state: "id")` | Start again from the first page |
+| `other("Pick 10:30") { app in ... }` | Anything else; the text tells the reviewer what happens |
+| `walk.set` | `"light"`, `"dark"` or `"large"`, if a set really needs other steps |
+
+- When a page has several ways on, take the main one first, then `restart()` and take the other. Screens that look the same become one, on which both can be clicked.
+- After `restart(state:)` record the state directly; `page(...)` is for the page as it normally opens.
+- When a control is not found, the error lists the controls that are on the screen. Copy the name from there.
+- When a name fits several controls, use a longer text, or give the view `.accessibilityIdentifier("delete-1042")` and tap that.
+- "Not a real control" means a tap gesture or a drawing. Use `Button`, `NavigationLink` or `Toggle`.
+
+## Checking
+
+```sh
+check <id> --static    # compiler, icons, project components: a few seconds
+check <id> --light     # plus the walk in light mode: about a minute
+check <id>             # all three sets: about two minutes. Only this puts it in the collection
+```
+
+Work with `--light`, then finish with the full check. **Allow 10 minutes for the command**, or run it in the background: the first one creates a simulator, and checks from other projects wait their turn. If your tool stops it halfway, just run it again.
+
+Errors: compiler errors with file and line; icons, colours and images that do not exist; project components the user did not choose; pages and states the walk never recorded; tapped elements that are not real controls; dark mode that stays light. `handmade` warnings point at gestures and drawings. Look at each one: a coloured shape as a background is fine, a drawn button is not. A drawing that also claims to be a button for accessibility is not recognised.
+
+A passing walk does not mean the screens look right. Open all of them, the larger text above all: cut-off or overlapping text, controls that cover each other, empty spaces where a picture should be.
+
+## The project's own components
+
+They must be `public`, with a `public init`, in a **local Swift package** inside the project. The package is built where it is; nothing is copied or changed. `find` lists what can be used and gives the reason for everything else.
+
+Not supported: views in an app or extension target (it has its own `@main`), views that are not public, packages that depend on something that must be downloaded, packages with build plug-ins or macros. Tell the user which of these applies. Do not copy the component's code into the prototype, and do not change the project; list it under `missing` or use Apple's.
+
+- `components <system> PlantRow` shows its parameters and how to create the types they need. Make the values in `Data.swift`.
+- "needs X in the environment": create it in `systems/<system>/Setup.swift`, with `.environment(...)`. All prototypes of that system share this file.
+- A component that uses the network, the calendar or a login by itself will show its empty or failed look. Prefer one that takes its data as parameters.
+
+## Storage
+
+One simulator, called "design-prototype (skill)", and the build files of the last three prototypes: together up to 7 GB, outside the project. Most of it is what Apple puts into every simulator that has been used. `storage` shows the space, `storage --clean` removes both. No other simulator is touched.

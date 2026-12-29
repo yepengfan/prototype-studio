@@ -1,3 +1,5 @@
+import { createClicks } from "./clicks.js";
+import { fill, h, option, screenUrl } from "./dom.js";
 import { locale, t } from "./strings.js";
 
 document.documentElement.lang = locale;
@@ -7,27 +9,8 @@ const SIZES = {
   mobile: [["phone", 390, 844], ["phone-small", 360, 640], ["phone-large", 430, 932]],
 };
 
-/** Create an element. Text always goes through text nodes, never through HTML. */
-function h(tag, props, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props ?? {})) {
-    if (value === null || value === undefined || value === false) continue;
-    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-    else if (key in node && key !== "list") node[key] = value;
-    else node.setAttribute(key, value === true ? "" : value);
-  }
-  return fill(node, ...children);
-}
-
-/** Replace a node's children, skipping the empty results of conditions. */
-function fill(node, ...children) {
-  node.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
-  return node;
-}
-
 const time = (iso) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 const badge = (status) => h("span", { className: `badge ${status}` }, t.status[status]);
-const screenUrl = (p, size, name) => `/screens/${p.id}/${size}/${encodeURIComponent(name)}.png?v=${p.revision}`;
 
 let data;
 let filter = "all";
@@ -77,10 +60,10 @@ function renderList() {
 }
 
 function card(p) {
-  const size = p.platform === "mobile" ? "phone" : "desktop";
+  const size = p.walk ? "light" : p.platform === "mobile" ? "phone" : "desktop";
   const cover = p.screens[size]?.find((name) => name === p.pages[0].id) ?? p.screens[size]?.[0];
   return h("a", { className: "card", href: `#/p/${p.id}` },
-    h("div", { className: `cover ${p.platform}` }, cover ? h("img", { src: screenUrl(p, size, cover), alt: t.screenshotAlt(p.name, t.sizes[size]) }) : h("span", { className: "muted" }, t.noScreenshot)),
+    h("div", { className: `cover ${p.platform === "web" ? "web" : "mobile"}` }, cover ? h("img", { src: screenUrl(p, size, cover), alt: t.screenshotAlt(p.name, t.sizes[size] ?? t.sets[size]) }) : h("span", { className: "muted" }, t.noScreenshot)),
     h("div", { className: "card-body" }, h("div", { className: "card-title" }, h("h2", {}, p.name), badge(p.status)), facts(p)));
 }
 
@@ -97,40 +80,27 @@ const facts = (p) =>
 function createDetail(initial) {
   let p = initial;
   let page = p.pages[0].id;
+  /** "" is the page as it opens; null is a moment between two named screens. */
   let state = "";
-  let mode = "live";
-  // A desktop page shrunk onto a phone is unreadable, so start with the phone size there.
-  let size = SIZES[p.platform].find(([name]) => window.innerWidth > 600 || name === "phone");
-  const origin = new URL(data.previewUrl).origin;
   document.title = `${p.name} - ${t.title}`;
 
-  const address = () => {
-    const item = p.pages.find((x) => x.id === page);
-    const query = new URLSearchParams({ ...item?.params, ...(state ? { state } : {}) }).toString();
-    return `${data.previewUrl}${p.id}/index.html?v=${p.revision}#/${page}${query ? `?${query}` : ""}`;
-  };
-
-  const frame = h("iframe", { title: p.name, src: address() });
-  const shot = h("img", {});
-  const noShot = h("p", { className: "muted" }, t.noScreenAtSize);
-  const device = h("div", { className: "device" });
-  const stage = h("div", { className: "stage" }, device);
-  const alone = h("a", { className: "alone", target: "_blank", rel: "noreferrer" }, t.openAlone);
-  const pageBar = h("div", { className: "tabs", role: "group", "aria-label": t.pages });
   const stateBar = h("div", { className: "states", role: "group", "aria-label": t.states });
-  const modeBar = h("div", { className: "segmented", role: "group", "aria-label": t.mode });
-  const sizeBar = h("div", { className: "segmented", role: "group", "aria-label": t.size });
+  const pageBar = h("div", { className: "tabs", role: "group", "aria-label": t.pages });
   const heading = h("div", { className: "detail-title" });
   const about = h("div", {});
-  const panel = createReview(() => p, () => page);
-
-  const option = (label, on, pick) => h("button", { "aria-pressed": String(on), onclick: pick }, label);
+  const moved = (nextPage, nextState) => {
+    [page, state] = [nextPage, nextState];
+    draw();
+    panel.draw();
+  };
+  const viewer = p.live ? createLive(() => p, () => ({ page, state }), moved) : createRecorded(() => p, moved);
+  const panel = createReview(() => p, () => ({ page, state }));
 
   function open(nextPage, nextState = "") {
-    page = nextPage;
-    state = nextState;
-    frame.src = address(); // Only the hash changes, so the mock data survives.
+    [page, state] = [nextPage, nextState];
+    viewer.open(page, state);
     draw();
+    panel.draw();
   }
 
   function draw() {
@@ -138,8 +108,85 @@ function createDetail(initial) {
     const states = p.pages.find((x) => x.id === page)?.states ?? [];
     stateBar.hidden = states.length === 0;
     fill(stateBar, h("span", { className: "muted" }, t.states), ...[{ id: "", title: t.defaultState }, ...states].map((s) => option(s.title, s.id === state, () => open(page, s.id))));
-    fill(modeBar, ...["live", "screenshots"].map((m) => option(t[m], m === mode, () => ((mode = m), draw()))));
-    fill(sizeBar, ...SIZES[p.platform].map((s) => option(t.sizes[s[0]], s === size, () => ((size = s), draw()))));
+    viewer.draw();
+    layout();
+  }
+
+  /** Show the chosen size in full, scaled down when the window is smaller. */
+  function layout() {
+    const room = viewer.stage.clientWidth;
+    if (room) viewer.layout(room, window.innerHeight - 220);
+  }
+
+  function info() {
+    fill(heading, h("h1", {}, p.name), badge(p.status));
+    fill(about,
+      facts(p),
+      p.description && h("p", { className: "description" }, p.description),
+      p.missing.length > 0 && h("section", {}, h("h3", {}, t.missing), h("ul", { className: "plain" }, p.missing.map((m) => h("li", {}, h("strong", {}, m.name), h("span", {}, m.note))))),
+      p.flow.length > 0 && h("section", {}, h("h3", {}, t.flow), h("ol", { className: "plain" }, p.flow.map((f) => h("li", {}, h("strong", {}, `${pageTitle(p, f.from)} → ${pageTitle(p, f.to)}`), h("span", {}, f.action))))),
+    );
+  }
+
+  const root = h("div", { className: "detail" },
+    h("header", { className: "detail-head" }, h("a", { className: "back", href: "#/" }, `← ${t.back}`), heading),
+    h("div", { className: "columns" },
+      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, viewer.controls), stateBar, viewer.stage, viewer.next),
+      h("aside", { className: "side" }, panel.root, h("section", { className: "box" }, h("h2", {}, t.about), about))));
+  info();
+  if (p.walk) viewer.open(page, state);
+  draw();
+
+  return {
+    id: p.id,
+    root,
+    layout,
+    update(next) {
+      const changed = next.revision !== p.revision;
+      p = next;
+      const current = p.pages.find((x) => x.id === page);
+      if (!current) [page, state] = [p.pages[0].id, ""];
+      else if (state && !current.states?.some((x) => x.id === state)) state = "";
+      if (changed) viewer.update(page, state);
+      info();
+      draw();
+      panel.draw();
+    },
+  };
+}
+
+/** A running prototype in a frame, next to its screenshots. */
+function createLive(current, where, moved) {
+  let mode = "live";
+  // A desktop page shrunk onto a phone is unreadable, so start with the phone size there.
+  let size = SIZES[current().platform].find(([name]) => window.innerWidth > 600 || name === "phone");
+  const origin = new URL(data.previewUrl).origin;
+
+  const address = () => {
+    const p = current();
+    const { page, state } = where();
+    const item = p.pages.find((x) => x.id === page);
+    const query = new URLSearchParams({ ...item?.params, ...(state ? { state } : {}) }).toString();
+    return `${data.previewUrl}${p.id}/index.html?v=${p.revision}#/${page}${query ? `?${query}` : ""}`;
+  };
+
+  const frame = h("iframe", { title: current().name, src: address() });
+  const shot = h("img", {});
+  const noShot = h("p", { className: "muted" }, t.noScreenAtSize);
+  const device = h("div", { className: "device" }, frame, shot, noShot);
+  const alone = h("a", { className: "alone", target: "_blank", rel: "noreferrer" }, t.openAlone);
+  const modeBar = h("div", { className: "segmented", role: "group", "aria-label": t.mode });
+  const sizeBar = h("div", { className: "segmented", role: "group", "aria-label": t.size });
+  const redraw = () => {
+    draw();
+    detail.layout();
+  };
+
+  function draw() {
+    const p = current();
+    const { page, state } = where();
+    fill(modeBar, ...["live", "screenshots"].map((m) => option(t[m], m === mode, () => ((mode = m), redraw()))));
+    fill(sizeBar, ...SIZES[p.platform].map((s) => option(t.sizes[s[0]], s === size, () => ((size = s), redraw()))));
     alone.href = address();
     alone.hidden = mode !== "live";
 
@@ -153,83 +200,70 @@ function createDetail(initial) {
     frame.hidden = mode !== "live";
     shot.hidden = mode === "live" || !has;
     noShot.hidden = mode === "live" || has;
-    layout();
-  }
-
-  /** Show the chosen size in full, scaled down when the window is smaller. */
-  function layout() {
-    const [, width, height] = size;
-    const room = stage.clientWidth;
-    if (!room) return;
-    const scale = Math.min(1, room / width, Math.max(480, window.innerHeight - 220) / height);
-    device.style.width = `${width * scale}px`;
-    device.classList.toggle("scrolls", mode === "screenshots");
-    device.style.height = `${height * scale}px`;
-    frame.style.cssText = `width:${width}px;height:${height}px;transform:scale(${scale})`;
-  }
-
-  function info() {
-    fill(heading, h("h1", {}, p.name), badge(p.status));
-    fill(about,
-      facts(p),
-      p.description && h("p", { className: "description" }, p.description),
-      p.missing.length > 0 && h("section", {}, h("h3", {}, t.missing), h("ul", { className: "plain" }, p.missing.map((m) => h("li", {}, h("strong", {}, m.name), h("span", {}, m.note))))),
-      p.flow.length > 0 && h("section", {}, h("h3", {}, t.flow), h("ol", { className: "plain" }, p.flow.map((f) => h("li", {}, h("strong", {}, `${pageTitle(p, f.from)} → ${pageTitle(p, f.to)}`), h("span", {}, f.action))))),
-    );
   }
 
   window.addEventListener("message", (event) => {
+    const p = current();
     if (detail?.id !== p.id || event.origin !== origin || event.source !== frame.contentWindow || event.data?.type !== "prototype:page") return;
-    if (event.data.page === page || !p.pages.some((x) => x.id === event.data.page)) return;
-    page = event.data.page;
-    state = "";
-    draw();
-    panel.draw();
+    if (event.data.page === where().page || !p.pages.some((x) => x.id === event.data.page)) return;
+    moved(event.data.page, "");
   });
 
-  device.append(frame, shot, noShot);
-  const root = h("div", { className: "detail" },
-    h("header", { className: "detail-head" }, h("a", { className: "back", href: "#/" }, `← ${t.back}`), heading),
-    h("div", { className: "columns" },
-      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, modeBar, sizeBar, alone), stateBar, stage),
-      h("aside", { className: "side" }, panel.root, h("section", { className: "box" }, h("h2", {}, t.about), about))));
-  info();
-  draw();
-
   return {
-    id: p.id,
-    root,
-    layout,
-    update(next) {
-      const changed = next.revision !== p.revision;
-      p = next;
-      if (!p.pages.some((x) => x.id === page)) [page, state] = [p.pages[0].id, ""];
-      if (changed) frame.src = address();
-      info();
-      draw();
-      panel.draw();
+    stage: h("div", { className: "stage" }, device),
+    controls: [modeBar, sizeBar, alone],
+    draw,
+    open: () => void (frame.src = address()), // Only the hash changes, so the mock data survives.
+    update: () => void (frame.src = address()),
+    layout(room, tall) {
+      const [, width, height] = size;
+      const scale = Math.min(1, room / width, Math.max(480, tall) / height);
+      device.style.width = `${width * scale}px`;
+      device.classList.toggle("scrolls", mode === "screenshots");
+      device.style.height = `${height * scale}px`;
+      frame.style.cssText = `width:${width}px;height:${height}px;transform:scale(${scale})`;
     },
   };
 }
 
+/** Clickable screenshots, for a platform that cannot run in this page. */
+function createRecorded(current, moved) {
+  if (!current().walk) return { stage: h("div", { className: "stage" }, h("p", { className: "muted" }, t.noScreenshot)), controls: [], draw() {}, open() {}, update() {}, layout() {} };
+  const clicks = createClicks(current, () => {
+    const { page, state } = clicks.where();
+    moved(page, state);
+  });
+  return { ...clicks, open: clicks.show };
+}
+
 const pageTitle = (p, id) => p.pages.find((x) => x.id === id)?.title ?? id;
+const stateTitle = (p, page, id) => p.pages.find((x) => x.id === page)?.states?.find((x) => x.id === id)?.title ?? id;
+/** What a comment is about, in words. */
+const target = (p, { page, state }) => (!page ? t.wholeFlow : state ? `${pageTitle(p, page)}: ${stateTitle(p, page, state)}` : pageTitle(p, page));
 
 // ---- Review ----
 
-function createReview(current, currentPage) {
+function createReview(current, viewed) {
   const key = `draft:${data.project}:${current().id}`;
   // Drafts survive a reload; losing typed comments is worse than a stale one.
-  let draft = { comments: [], text: "", page: "", ...JSON.parse(localStorage.getItem(key) ?? "{}") };
+  let draft = { comments: [], text: "", page: "", state: "", ...JSON.parse(localStorage.getItem(key) ?? "{}") };
   let message = "";
   let failed = false;
   /** A message belongs to one point in the history; the agent's answer retires it. */
   let messageAt = 0;
   let sending = false;
+  /** With clickable screens a new comment is about the one on show, until the user picks or types. */
+  let picked = false;
+  const follow = () => {
+    if (current().live || picked || draft.text.trim()) return;
+    const { page, state } = viewed();
+    [draft.page, draft.state] = [page, state ?? ""];
+  };
   const saveDraft = () => localStorage.setItem(key, JSON.stringify(draft));
   const root = h("section", { className: "box review" });
   const textarea = h("textarea", { rows: 4, id: "comment", placeholder: t.commentPlaceholder, value: draft.text, oninput: () => ((draft.text = textarea.value), saveDraft()) });
 
-  const pending = () => [...draft.comments, ...(draft.text.trim() ? [{ page: draft.page || null, text: draft.text.trim() }] : [])];
+  const pending = () => [...draft.comments, ...(draft.text.trim() ? [{ page: draft.page || null, ...(draft.state ? { state: draft.state } : {}), text: draft.text.trim() }] : [])];
   const say = (text, bad = false) => {
     message = text;
     failed = bad;
@@ -258,7 +292,8 @@ function createReview(current, currentPage) {
         return load();
       }
       if (!response.ok) return say(t.submitFailed, true);
-      draft = { comments: [], text: "", page: "" };
+      draft = { comments: [], text: "", page: "", state: "" };
+      picked = false;
       textarea.value = "";
       saveDraft();
       data = { ...data, ...(await response.json()) };
@@ -273,14 +308,25 @@ function createReview(current, currentPage) {
   function draw() {
     const p = current();
     if (p.history.length !== messageAt) message = "";
-    const comment = (c) => h("li", {}, h("span", { className: "where" }, c.page ? pageTitle(p, c.page) : t.wholeFlow), h("p", {}, c.text));
+    const comment = (c) => h("li", {}, h("span", { className: "where" }, target(p, c)), h("p", {}, c.text));
     // The agent may have removed a page since these were written; keep the text, drop the target.
-    const exists = (id) => p.pages.some((x) => x.id === id);
-    if (!exists(draft.page)) draft.page = "";
-    for (const c of draft.comments) if (!exists(c.page)) c.page = null;
-    const select = h("select", { id: "target", onchange: () => ((draft.page = select.value), saveDraft()) },
-      h("option", { value: "" }, t.wholeFlow), p.pages.map((x) => h("option", { value: x.id }, x.title)));
-    select.value = draft.page;
+    const keep = (c, none) => {
+      const page = p.pages.find((x) => x.id === c.page);
+      if (!page) c.page = none;
+      if (c.state && !page?.states?.some((x) => x.id === c.state)) delete c.state;
+    };
+    follow();
+    keep(draft, "");
+    for (const c of draft.comments) keep(c, null);
+    const targets = p.pages.flatMap((x) => [{ page: x.id }, ...(x.states ?? []).map((s) => ({ page: x.id, state: s.id }))]);
+    const value = (c) => (c.state ? `${c.page}/${c.state}` : c.page);
+    const select = h("select", { id: "target", onchange: () => {
+      [draft.page, draft.state = ""] = select.value.split("/");
+      picked = true;
+      saveDraft();
+    } },
+      h("option", { value: "" }, t.wholeFlow), targets.map((c) => h("option", { value: value(c) }, target(p, c))));
+    select.value = value(draft);
     const blocked = sending || !p.checked;
     const typing = document.activeElement === textarea;
     fill(root,
@@ -295,7 +341,9 @@ function createReview(current, currentPage) {
       h("div", { className: "field" }, h("label", { htmlFor: "comment" }, t.comment), textarea),
       h("button", { className: "link", onclick: () => {
         if (!draft.text.trim()) return textarea.focus();
-        draft = { comments: pending(), text: "", page: currentPage() };
+        const { page, state } = viewed();
+        draft = { comments: pending(), text: "", page, state: state ?? "" };
+        picked = false;
         textarea.value = "";
         message = "";
         saveDraft();

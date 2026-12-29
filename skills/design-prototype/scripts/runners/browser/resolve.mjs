@@ -1,7 +1,7 @@
 // Path aliases, shared by the checker and the build so both see the same files.
 import fs from "node:fs";
 import path from "node:path";
-import { systemDir } from "../../lib/workspace.mjs";
+import { isInside, readSystem, systemDir } from "../../lib/workspace.mjs";
 
 /**
  * @typedef {import("../../lib/workspace.mjs").Workspace} Workspace
@@ -45,6 +45,9 @@ export function hostTsconfig(/** @type {string} */ project) {
   return { file, paths: file ? aliasesOf(file) : {} };
 }
 
+/** The public system that fills the gaps of the project's own, or null. */
+export const libraryOf = (/** @type {Workspace} */ ws, /** @type {System} */ system) => (system.library ? readSystem(ws, system.library) : null);
+
 /** Every alias a prototype may use, with absolute targets. @returns {Record<string, string[]>} */
 export function aliases(/** @type {Workspace} */ ws, /** @type {System} */ system) {
   const dir = systemDir(ws, system.id);
@@ -52,9 +55,23 @@ export function aliases(/** @type {Workspace} */ ws, /** @type {System} */ syste
   return {
     ...(system.tsconfig ? aliasesOf(path.resolve(dir, system.tsconfig)) : {}),
     ...own,
+    // Under a name of its own: the project probably uses "@/" for itself.
+    ...(system.library ? { "@library/*": [path.join(systemDir(ws, system.library), "*")] } : {}),
     "@prototype/runtime": [path.join(ws.dir, "runtime", "index.tsx")],
   };
 }
+
+/** The aliases that hold inside one file: the library's files keep using the library's own. */
+export function aliasesFor(/** @type {Workspace} */ ws, /** @type {System} */ system, /** @type {string} */ importer) {
+  const library = libraryOf(ws, system);
+  return aliases(ws, library && isInside(systemDir(ws, library.id), importer) ? library : system);
+}
+
+/** Other imports a prototype may use, such as icons. */
+export const allowed = (/** @type {Workspace} */ ws, /** @type {System} */ system) => [...system.allow, ...(libraryOf(ws, system)?.allow ?? []).map((pattern) => pattern.replace(/^@\//, "@library/"))];
+
+/** Stylesheets with absolute paths. The project's come last, so they win. */
+export const stylesOf = (/** @type {Workspace} */ ws, /** @type {System} */ system) => [libraryOf(ws, system), system].flatMap((s) => (s ? s.styles.map((style) => path.resolve(systemDir(ws, s.id), style)) : []));
 
 /** Text matched by `*`, "" for an exact match, or null. */
 export function matchPattern(/** @type {string} */ pattern, /** @type {string} */ text) {
