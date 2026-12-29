@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["skills/design-prototype/scripts", "skills/design-prototype/template/workspace/runtime/*.tsx", "tests", "examples/*.mjs"]
+  "include": ["scripts", "skills/design-prototype/scripts", "skills/design-prototype/template/workspace/runtime/*.tsx", "tests", "examples/*.mjs"]
 }

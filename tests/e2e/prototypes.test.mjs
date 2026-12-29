@@ -206,7 +206,9 @@ describe("design-prototype", { concurrency: true }, () => {
               await target.waitForTimeout(300);
               await target.screenshot({ path: path.join(shots, `collection-${name}.${size}.png`), fullPage: true });
             }
-            assert.ok(await target.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} overflows at ${size}`);
+            // The page lays out again after a resize, so give it a moment.
+            const fits = target.waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth, null, { timeout: 3000 });
+            assert.ok(await fits.then(() => true, () => false), `${name} overflows at ${size}`);
             const cut = await target.locator("button, .badge, .facts dt").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth && node.clientWidth > 0).map((node) => node.textContent));
             assert.deepEqual(cut, [], `${name} cuts off text at ${size}`);
           }

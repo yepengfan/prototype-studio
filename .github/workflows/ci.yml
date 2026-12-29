@@ -9,9 +9,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # A merge must not cancel the release of the one before it.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A new push replaces the run of a pull request. Merges never cancel each other.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -19,6 +19,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # The version check compares with earlier releases.
+      - run: node scripts/release.mjs --check
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -53,22 +56,22 @@ jobs:
           name: screenshots
           path: screenshots
 
-  # Merging a new version is the release; every other merge finds its release already there.
+  # Merging a new version is the release. Any other merge finds nothing to do.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [check, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # One release at a time, and none dropped while it waits.
+    concurrency:
+      group: release
+      queue: max
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - env:
+        with:
+          fetch-depth: 0
+      - run: node scripts/release.mjs
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="v$(node skills/design-prototype/scripts/proto.mjs --version)"
-          if gh release view "$tag" --json url --jq .url; then
-            echo "$tag is already released."
-          else
-            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes
-          fi

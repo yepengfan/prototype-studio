@@ -8,34 +8,26 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { INSTALL, REMOVE, documented } from "../documented.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
-const readme = fs.readFileSync(path.join(repo, "README.md"), "utf8");
 const temporary = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "proto-install-"));
 const project = path.join(temporary, "project");
 const home = path.join(temporary, "home");
 for (const dir of [project, home]) fs.mkdirSync(dir);
 after(() => fs.rmSync(temporary, { recursive: true, force: true }));
 
-/** @param {string} command @param {string[]} args @param {NodeJS.ProcessEnv} [env] */
-function run(command, args, env = {}) {
-  const { status, stdout, stderr } = spawnSync(command, args, { cwd: project, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } });
+/** @param {string} command @param {string[]} args */
+function run(command, args) {
+  const { status, stdout, stderr } = spawnSync(command, args, { cwd: project, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   assert.equal(status, 0, `${command} ${args.join(" ")}\n${stdout}${stderr}`);
   return stdout;
-}
-
-/** Runs a documented `skills` command, away from the real home folder. */
-function documented(/** @type {RegExp} */ pattern) {
-  const line = readme.match(pattern)?.[0];
-  assert.ok(line, `README has no command like ${pattern}`);
-  const [command, ...args] = line.split(" ").map((word) => (word === "yepengfan/prototype-studio" ? process.env.PROTO_INSTALL_SOURCE ?? repo : word));
-  return run(command, args, { HOME: home, DISABLE_TELEMETRY: "1" });
 }
 
 const proto = (/** @type {string[]} */ ...args) => run(process.execPath, [".claude/skills/design-prototype/scripts/proto.mjs", ...args]);
 
 test("the documented command installs a complete, working skill", () => {
-  documented(/^npx -y skills add .*$/m);
+  documented(INSTALL, { cwd: project, home, source: process.env.PROTO_INSTALL_SOURCE ?? repo });
 
   const source = "skills/design-prototype";
   const expected = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "."], { cwd: path.join(repo, source), encoding: "utf8" }).trim().split("\n").sort();
@@ -67,7 +59,7 @@ export const Done = () => <p>Done</p>;
   fs.writeFileSync(path.join(dir, "walk.mjs"), 'export default async function walk({ page, reached }) {\n  await page.getByRole("button", { name: "Continue" }).click();\n  await reached("done");\n}\n');
   assert.match(proto("check", "hello"), /Walkthrough passed[^]*"hello" is in the collection/);
 
-  documented(/npx -y skills remove [^`]*/);
+  documented(REMOVE, { cwd: project, home });
   assert.equal(fs.existsSync(path.join(project, ".agents", source)), false);
   assert.ok(fs.existsSync(path.join(dir, "prototype.json")), "prototypes survive an uninstall");
 });

@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 import { readHistory, resubmit, statusOf } from "./lib/reviews.mjs";
 import { startCollection } from "./lib/server.mjs";
 import {
-  UserError, WORKSPACE_DIR, assertId, findProject, listPrototypeIds, markChecked, prototypeDir, readPrototype, readSystem, revisionOf, workspaceAt, writeJson,
+  UserError, WORKSPACE_DIR, assertId, findProject, listPrototypeIds, markChecked, prototypeDir, readPrototype, readSystem, revisionOf, skillVersion, workspaceAt, writeJson,
 } from "./lib/workspace.mjs";
 import { allRunners, runnerFor } from "./runners/index.mjs";
 
@@ -51,8 +51,7 @@ const [command, ...args] = positionals;
 const ws = workspaceAt(values.project ?? findProject(process.cwd()));
 const serverFile = path.join(ws.cache, "server.json");
 
-// SKILL.md holds the only copy of the version; releases are tagged from it.
-const VERSION = fs.readFileSync(new URL("../SKILL.md", import.meta.url), "utf8").match(/^ {2}version: "([^"]+)"/m)?.[1];
+const VERSION = skillVersion(fileURLToPath(new URL("../", import.meta.url)));
 
 const requireArg = (/** @type {string | undefined} */ value, /** @type {string} */ what) => {
   if (!value) throw new UserError(`Missing ${what}.\n\n${HELP}`);

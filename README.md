@@ -13,12 +13,12 @@ An agent skill that turns a short description into a clickable, multi-page proto
 From the project folder, with Node 22.20 or newer. It asks nothing and works for Claude Code and Codex:
 
 ```sh
-npx -y skills add yepengfan/prototype-studio --skill design-prototype -a claude-code -a codex -y
+npx -y skills add yepengfan/prototype-studio#latest --skill design-prototype -a claude-code -a codex -y
 ```
 
 Or paste this to your agent:
 
-> Run `npx -y skills add yepengfan/prototype-studio --skill design-prototype -a claude-code -a codex -y` in this project. Then read `.agents/skills/design-prototype/SKILL.md` and follow it to prototype: *support finds an order and refunds it. Web, shadcn.*
+> Run `npx -y skills add yepengfan/prototype-studio#latest --skill design-prototype -a claude-code -a codex -y` in this project. Then read `.agents/skills/design-prototype/SKILL.md` and follow it to prototype: *support finds an order and refunds it. Web, shadcn.*
 
 The files go to `.agents/skills/design-prototype`, with a link to them in `.claude/skills`. `skills-lock.json` records the source. A session that was already open may need a restart before it lists the skill.
 
@@ -28,9 +28,9 @@ The files go to `.agents/skills/design-prototype`, with a link to them in `.clau
 | Installed version | `node .agents/skills/design-prototype/scripts/proto.mjs --version` |
 | Uninstall | `npx -y skills remove design-prototype -y` |
 | All your projects | add `-g` to install, update or uninstall; the files go to `~/.agents/skills` and `~/.claude/skills` |
-| One fixed [release](https://github.com/yepengfan/prototype-studio/releases) | install `yepengfan/prototype-studio@v0.1.0` instead; `update` then stays on it, and installing another tag moves it |
+| One fixed version | install `yepengfan/prototype-studio#v0.1.0` instead, with any [release](https://github.com/yepengfan/prototype-studio/releases); `update` leaves it there |
 
-**You get the tip of `main`, not the latest release.** To keep `main` safe to install, CI runs the command above on every pull request and merge, then makes a prototype with the installed copy. Update and uninstall leave your prototypes and review comments in `.prototypes/` alone.
+You get the latest release, and `update` moves you to the newest one. Keep `#latest` as written: without it, or with `@latest`, you get unreleased work. Update and uninstall leave your prototypes and review comments in `.prototypes/` alone.
 
 The [`skills`](https://github.com/vercel-labs/skills) CLI reports installs and updates to skills.sh. Set `DISABLE_TELEMETRY=1` to turn that off.
 
@@ -59,4 +59,4 @@ The skill is in `skills/design-prototype`. Scripts are plain JavaScript with JSD
 
 ## Release
 
-Change `version` in `skills/design-prototype/SKILL.md` in a pull request. When it is merged and CI passes on `main`, the `release` job tags that commit and publishes a GitHub Release with generated notes. If the version already has a release, nothing happens.
+Raise `version` in `skills/design-prototype/SKILL.md` in a pull request and merge it. Once CI passes on `main`, `scripts/release.mjs` tags that commit `vX.Y.Z`, publishes a GitHub Release with generated notes and moves the `latest` tag to it. Merges without a new version release nothing. If a release stops halfway, rerun the job. Never create or move these tags by hand.
