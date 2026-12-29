@@ -52,8 +52,18 @@ export async function findComponents(/** @type {Workspace} */ ws, /** @type {str
     facts.set(file, result);
     const source = program.getSourceFile(file);
     if (!source) return result;
-    // Comments could mention anything.
-    const text = source.text.replace(/\/\*[\s\S]*?\*\/|(?<![:"'\w])\/\/[^\n]*/g, "");
+    const packages = [];
+    for (const statement of source.statements) {
+      // What a file only passes on is not used by its components.
+      if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+      const target = ts.resolveModuleName(statement.moduleSpecifier.text, file, options, host).resolvedModule?.resolvedFileName;
+      if (!target || target.includes("/node_modules/")) continue;
+      const { files, through } = origins(statement, target);
+      result.uses.push(...files.filter((f) => !f.includes("/node_modules/") && /\.[cm]?[jt]sx?$/.test(f)));
+      packages.push(...through);
+    }
+    // Comments could mention anything. What a project file passes on from a package counts as imported here.
+    const text = [source.text.replace(/\/\*[\s\S]*?\*\/|(?<![:"'\w])\/\/[^\n]*/g, ""), ...packages.map((name) => `from "${name}"`)].join("\n");
     for (const [pattern, why] of PROBLEMS) {
       const match = pattern.exec(text);
       if (match) result.problem ??= `${why} (${match[1]})`;
@@ -62,28 +72,40 @@ export async function findComponents(/** @type {Workspace} */ ws, /** @type {str
       const match = pattern.exec(text);
       if (match) result.needs.push(`${what} (${match[1]})`);
     }
-    for (const statement of source.statements) {
-      // What a file only passes on is not used by its components.
-      if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-      const target = ts.resolveModuleName(statement.moduleSpecifier.text, file, options, host).resolvedModule?.resolvedFileName;
-      if (target) result.uses.push(...declaredIn(statement, target).filter((f) => !f.includes("/node_modules/") && /\.[cm]?[jt]sx?$/.test(f)));
-    }
     return result;
   };
-  /** An index file passes on many names: follow only the imported ones, to the files that declare them. */
-  const declaredIn = (/** @type {import("typescript").ImportDeclaration} */ statement, /** @type {string} */ target) => {
+  /**
+   * An index file passes on many names: follow only the imported ones, step by
+   * step, to the files that declare them, and note the modules they come through.
+   */
+  const origins = (/** @type {import("typescript").ImportDeclaration} */ statement, /** @type {string} */ target) => {
+    /** @type {{ files: string[], through: string[] }} */
+    const found = { files: [], through: [] };
     const clause = statement.importClause;
     const bindings = clause?.namedBindings;
     const module = checker.getSymbolAtLocation(statement.moduleSpecifier);
-    if (!clause || !module) return [target];
-    const all = bindings && ts.isNamespaceImport(bindings);
+    if (!clause || !module) return { ...found, files: [target] };
     const names = [...(clause.name ? [clause.name] : []), ...(bindings && ts.isNamedImports(bindings) ? bindings.elements.filter((e) => !e.isTypeOnly).map((e) => e.name) : [])];
-    const symbols = [...names.map((name) => checker.getSymbolAtLocation(name)), ...(all ? checker.getExportsOfModule(module) : [])];
-    return symbols.flatMap((symbol) => {
-      const real = symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-      if (!real?.declarations?.length) return [target];
-      return real.flags & ts.SymbolFlags.Value ? real.declarations.map((d) => d.getSourceFile().fileName) : [];
-    });
+    const everything = bindings && ts.isNamespaceImport(bindings) ? checker.getExportsOfModule(module) : [];
+    for (const start of [...names.map((name) => checker.getSymbolAtLocation(name)), ...everything]) {
+      let symbol = start;
+      while (symbol && symbol.flags & ts.SymbolFlags.Alias) {
+        for (const declaration of symbol.declarations ?? []) {
+          const from = ts.findAncestor(declaration, (node) => ts.isImportDeclaration(node) || ts.isExportDeclaration(node));
+          if (from && (ts.isImportDeclaration(from) || ts.isExportDeclaration(from)) && from.moduleSpecifier && ts.isStringLiteral(from.moduleSpecifier)) found.through.push(from.moduleSpecifier.text);
+        }
+        symbol = checker.getImmediateAliasedSymbol(symbol);
+      }
+      if (!symbol?.declarations?.length) found.files.push(target);
+      else if (symbol.flags & ts.SymbolFlags.Value) {
+        const files = symbol.declarations.map((d) => d.getSourceFile().fileName);
+        found.files.push(...files);
+        // `export * from "package"` leaves no trace on the name itself.
+        if (files.some((f) => f.includes("/node_modules/")))
+          for (const s of program.getSourceFile(target)?.statements ?? []) if (ts.isExportDeclaration(s) && !s.exportClause && s.moduleSpecifier && ts.isStringLiteral(s.moduleSpecifier)) found.through.push(s.moduleSpecifier.text);
+      }
+    }
+    return found;
   };
   /** Follow the project's own imports: a hook two files away needs the login just the same. */
   const expects = (/** @type {string} */ file) => {

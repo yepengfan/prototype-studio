@@ -186,11 +186,27 @@ export const Home = () => <Panel title="Restock">${body}</Panel>;`;
       fs.writeFileSync(path.join(folder, "use-feed.ts"), 'export const useFeed = () => fetch("/api/feed");\n');
       fs.writeFileSync(path.join(folder, "feed.tsx"), 'import { Badge } from ".";\nimport { useFeed } from "./use-feed";\nexport function Feed() {\n  useFeed();\n  return <Badge text="x" />;\n}\n');
       fs.writeFileSync(path.join(folder, "crumbs.tsx"), 'import { Feed } from ".";\nexport const Crumbs = () => <Feed />;\n');
+      // A project file that passes on the framework's own, next to something harmless.
+      const link = path.join(project, "node_modules/next");
+      const router = path.join(project, "node_modules/wouter");
+      for (const [dir, name] of [[link, "link"], [router, "index"]]) {
+        fs.mkdirSync(dir);
+        fs.writeFileSync(path.join(dir, `${name}.d.ts`), "export declare const Link: (props: { href: string }) => null;\nexport default Link;\n");
+      }
+      fs.writeFileSync(path.join(folder, "routes.ts"), 'export { default as Link } from "next/link";\nexport { size } from "./size";\n');
+      fs.writeFileSync(path.join(folder, "size.ts"), "export const size = 4;\n");
+      fs.writeFileSync(path.join(folder, "every.ts"), 'export * from "wouter";\n');
+      fs.writeFileSync(path.join(folder, "nav.tsx"), 'import { Link } from "./routes";\nexport const Nav = () => <Link href="/" />;\n');
+      fs.writeFileSync(path.join(folder, "menu.tsx"), 'import { Link } from "./every";\nexport const Menu = () => <Link href="/" />;\n');
+      fs.writeFileSync(path.join(folder, "gap.tsx"), 'import { size } from "./routes";\nexport const Gap = () => <i style={{ margin: size }} />;\n');
       write("systems/feed/system.json", read("systems/own/system.json").replace('"id":"own"', '"id":"feed"').replace("src/components", "src/feed"));
       const { out } = await proto("find", "feed");
-      fs.rmSync(folder, { recursive: true });
+      for (const dir of [folder, link, router]) fs.rmSync(dir, { recursive: true });
       fs.rmSync(path.join(project, ".prototypes/systems/feed"), { recursive: true });
-      assert.match(out, /Can be used in prototypes: 2\n/, out);
+      assert.match(out, /Can be used in prototypes: 4\n/, out);
+      assert.match(out, /\n {2}needs its framework's server or router \(next\/link\): Nav\n/, out);
+      assert.match(out, /Menu\n +needs a router \(wouter\)/, out);
+      assert.doesNotMatch(out, /(Gap|Title|Badge) .*router/, out);
       assert.match(out, /\n {2}needs the app's data, network or login \(fetch\): Crumbs, Feed\n/);
     });
 
