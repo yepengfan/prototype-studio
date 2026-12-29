@@ -186,6 +186,11 @@ describe("design-prototype", { concurrency: true }, () => {
       const url = (await proto("serve")).out.match(/http:\/\/\S+/)?.[0];
       assert.ok(url);
       assert.equal((await proto("serve")).out.match(/http:\/\/\S+/)?.[0], url, "serve reuses the running server");
+      // After an update, serve replaces a server that still runs the old version.
+      const old = JSON.parse(read(".cache/server.json"));
+      write(".cache/server.json", JSON.stringify({ ...old, version: "0.0.0" }));
+      assert.equal((await proto("serve")).out.match(/http:\/\/\S+/)?.[0], url, "the address stays the same");
+      assert.notEqual(JSON.parse(read(".cache/server.json")).pid, old.pid);
       const browser = await chromium.launch();
       try {
         const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });

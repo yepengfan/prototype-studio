@@ -8,9 +8,37 @@ An agent skill that turns a short description into a clickable, multi-page proto
 - **Web and mobile.** shadcn/ui, React Native Paper, most typed npm libraries, or the components already in your project. SwiftUI and Compose are not supported yet.
 - **Separate from your code.** Everything lives in `.prototypes/`; nothing else in the project is touched.
 
-## Try it
+## Install
 
-Needs Node 22.13 or newer.
+From the project folder, with Node 22.20 or newer. It asks nothing and works for Claude Code and Codex:
+
+```sh
+npx -y skills add yepengfan/prototype-studio --skill design-prototype -a claude-code -a codex -y
+```
+
+Or paste this to your agent:
+
+> Run `npx -y skills add yepengfan/prototype-studio --skill design-prototype -a claude-code -a codex -y` in this project. Then read `.agents/skills/design-prototype/SKILL.md` and follow it to prototype: *support finds an order and refunds it. Web, shadcn.*
+
+The files go to `.agents/skills/design-prototype`, with a link to them in `.claude/skills`. `skills-lock.json` records the source. A session that was already open may need a restart before it lists the skill.
+
+| | |
+|---|---|
+| Update | `npx -y skills update design-prototype -y` |
+| Installed version | `node .agents/skills/design-prototype/scripts/proto.mjs --version` |
+| Uninstall | `npx -y skills remove design-prototype -y` |
+| All your projects | add `-g` to install, update or uninstall; the files go to `~/.agents/skills` and `~/.claude/skills` |
+| One fixed [release](https://github.com/yepengfan/prototype-studio/releases) | install `yepengfan/prototype-studio@v0.1.0` instead; `update` then stays on it, and installing another tag moves it |
+
+**You get the tip of `main`, not the latest release.** To keep `main` safe to install, CI runs the command above on every pull request and merge, then makes a prototype with the installed copy. Update and uninstall leave your prototypes and review comments in `.prototypes/` alone.
+
+The [`skills`](https://github.com/vercel-labs/skills) CLI reports installs and updates to skills.sh. Set `DISABLE_TELEMETRY=1` to turn that off.
+
+## Use
+
+Ask for something: *"Prototype a flow where support finds an order and refunds it. Web, shadcn."* When you have left comments in the page, tell the agent to handle them.
+
+To see it with sample prototypes first:
 
 ```sh
 git clone https://github.com/yepengfan/prototype-studio && cd prototype-studio
@@ -18,25 +46,6 @@ npm run example
 ```
 
 This prepares a sample shop with three prototypes, checks each one in a browser and prints the address of the collection. If it reports that no browser was found, run the command it prints and start again. To stop the server: `cd examples/shop && node ../../skills/design-prototype/scripts/proto.mjs stop`.
-
-## Install into a project
-
-From the project folder:
-
-```sh
-npx skills add yepengfan/prototype-studio
-```
-
-Or copy the folder by hand to where your agent looks for skills:
-
-| Agent | Folder |
-|---|---|
-| Claude Code | `.claude/skills/design-prototype` |
-| Codex and others that read `.agents` | `.agents/skills/design-prototype` |
-
-The same folders in your home directory make it available in every project. For any other agent, point it at `skills/design-prototype/SKILL.md`.
-
-Then ask for something: *"Prototype a flow where support finds an order and refunds it. Web, shadcn."* When you have left comments in the page, tell the agent to handle them.
 
 ## Develop
 
@@ -47,3 +56,7 @@ npm run test:e2e      # real installs and a real browser
 ```
 
 The skill is in `skills/design-prototype`. Scripts are plain JavaScript with JSDoc types and no build step; core code reaches the browser only through the runner interface in `scripts/runners/index.mjs`, which is where another platform would plug in. The end-to-end test needs the browser from `npx playwright-core install --only-shell chromium`. Set `PROTO_E2E_DIR` to reuse its project and `PROTO_E2E_SHOTS` to an existing folder to collect screenshots.
+
+## Release
+
+Change `version` in `skills/design-prototype/SKILL.md` in a pull request. When it is merged and CI passes on `main`, the `release` job tags that commit and publishes a GitHub Release with generated notes. If the version already has a release, nothing happens.

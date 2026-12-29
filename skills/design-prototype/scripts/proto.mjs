@@ -14,6 +14,7 @@ import {
 import { allRunners, runnerFor } from "./runners/index.mjs";
 
 const HELP = `Usage: node proto.mjs <command> [--project <dir>]
+       node proto.mjs --version
 
   systems                          List design systems that fit this project, with a recommendation
   add-system shadcn | paper        Set up a public library
@@ -43,11 +44,15 @@ const { values, positionals } = parseArgs({
     static: { type: "boolean" },
     foreground: { type: "boolean" },
     help: { type: "boolean", short: "h" },
+    version: { type: "boolean" },
   },
 });
 const [command, ...args] = positionals;
 const ws = workspaceAt(values.project ?? findProject(process.cwd()));
 const serverFile = path.join(ws.cache, "server.json");
+
+// SKILL.md holds the only copy of the version; releases are tagged from it.
+const VERSION = fs.readFileSync(new URL("../SKILL.md", import.meta.url), "utf8").match(/^ {2}version: "([^"]+)"/m)?.[1];
 
 const requireArg = (/** @type {string | undefined} */ value, /** @type {string} */ what) => {
   if (!value) throw new UserError(`Missing ${what}.\n\n${HELP}`);
@@ -115,13 +120,15 @@ const commands = {
 
   async serve() {
     const running = await findServer();
-    if (running) return console.log(`Collection: ${running}`);
+    if (running && running.version === VERSION) return console.log(`Collection: ${running.url}`);
+    // Started by another version of the skill: replace it.
+    if (running) await stopServer(running.pid);
     for (const runner of allRunners()) runner.prepare(ws);
     if (values.foreground) {
       // A stable port per project keeps bookmarks working.
       const port = 41000 + (createHash("sha256").update(ws.project).digest().readUInt16BE(0) % 4000);
       const server = await startCollection(ws, port);
-      writeJson(serverFile, { url: server.url, pid: process.pid });
+      writeJson(serverFile, { url: server.url, pid: process.pid, version: VERSION });
       console.log(`Collection: ${server.url}`);
       const stop = () => {
         fs.rmSync(serverFile, { force: true });
@@ -137,15 +144,16 @@ const commands = {
     spawn(process.execPath, [self, "serve", "--foreground", "--project", ws.project], { detached: true, stdio: ["ignore", log, log] }).unref();
     for (let i = 0; i < 50; i++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
-      const url = await findServer();
-      if (url) return console.log(`Collection: ${url}`);
+      const started = await findServer();
+      if (started) return console.log(`Collection: ${started.url}`);
     }
     throw new UserError(`The server did not start. See ${path.join(ws.cache, "server.log")}, or run: serve --foreground`);
   },
 
   async stop() {
-    if (!(await findServer())) return console.log("Not running.");
-    process.kill(JSON.parse(fs.readFileSync(serverFile, "utf8")).pid, "SIGTERM");
+    const running = await findServer();
+    if (!running) return console.log("Not running.");
+    await stopServer(running.pid);
     console.log("Stopped.");
   },
 
@@ -181,21 +189,31 @@ function fail(/** @type {string} */ message) {
   process.exitCode = 1;
 }
 
-/** Address of this project's running server, if any. */
+/**
+ * This project's running server, if any.
+ * @returns {Promise<{ url: string, pid: number, version?: string } | null>}
+ */
 async function findServer() {
   if (!fs.existsSync(serverFile)) return null;
   try {
-    const { url } = JSON.parse(fs.readFileSync(serverFile, "utf8"));
-    const response = await fetch(`${url}api/collection`, { signal: AbortSignal.timeout(2000) });
+    const server = JSON.parse(fs.readFileSync(serverFile, "utf8"));
+    const response = await fetch(`${server.url}api/collection`, { signal: AbortSignal.timeout(2000) });
     const { project } = await response.json();
-    return project === path.basename(ws.project) ? url : null;
+    return project === path.basename(ws.project) ? server : null;
   } catch {
     return null;
   }
 }
 
+/** Returns once the server is gone, so its port is free again. */
+async function stopServer(/** @type {number} */ pid) {
+  process.kill(pid, "SIGTERM");
+  for (let i = 0; i < 50 && (await findServer()); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+}
+
 try {
-  if (values.help || !command) console.log(HELP);
+  if (values.version) console.log(VERSION);
+  else if (values.help || !command) console.log(HELP);
   else if (!Object.hasOwn(commands, command)) throw new UserError(`Unknown command "${command}".\n\n${HELP}`);
   else await commands[command]();
 } catch (error) {
