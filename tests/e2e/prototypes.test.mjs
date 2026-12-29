@@ -191,11 +191,14 @@ export const Home = () => <Panel title="Restock">${body}</Panel>;`;
       const router = path.join(project, "node_modules/wouter");
       for (const [dir, name] of [[link, "link"], [router, "index"]]) {
         fs.mkdirSync(dir);
-        fs.writeFileSync(path.join(dir, `${name}.d.ts`), "export declare const Link: (props: { href: string }) => null;\nexport default Link;\n");
+        fs.writeFileSync(path.join(dir, `${name}.d.ts`), "export interface LinkProps { href: string }\nexport declare const Link: (props: LinkProps) => null;\nexport default Link;\n");
       }
       fs.writeFileSync(path.join(folder, "routes.ts"), 'export { default as Link } from "next/link";\nexport { size } from "./size";\n');
       fs.writeFileSync(path.join(folder, "size.ts"), "export const size = 4;\n");
-      fs.writeFileSync(path.join(folder, "every.ts"), 'export * from "wouter";\n');
+      fs.writeFileSync(path.join(folder, "every.ts"), 'export * from "./deeper";\nexport * from "./size";\n');
+      fs.writeFileSync(path.join(folder, "deeper.ts"), 'export * from "wouter";\n');
+      fs.writeFileSync(path.join(folder, "types.ts"), 'export type { LinkProps } from "next/link";\n');
+      fs.writeFileSync(path.join(folder, "card.tsx"), 'import { LinkProps } from "./types";\nimport type { LinkProps as Same } from "next/link";\nimport { size } from "./every";\nexport const Card = ({ href }: LinkProps & Same) => <i title={href}>{size}</i>;\n');
       fs.writeFileSync(path.join(folder, "nav.tsx"), 'import { Link } from "./routes";\nexport const Nav = () => <Link href="/" />;\n');
       fs.writeFileSync(path.join(folder, "menu.tsx"), 'import { Link } from "./every";\nexport const Menu = () => <Link href="/" />;\n');
       fs.writeFileSync(path.join(folder, "gap.tsx"), 'import { size } from "./routes";\nexport const Gap = () => <i style={{ margin: size }} />;\n');
@@ -203,10 +206,10 @@ export const Home = () => <Panel title="Restock">${body}</Panel>;`;
       const { out } = await proto("find", "feed");
       for (const dir of [folder, link, router]) fs.rmSync(dir, { recursive: true });
       fs.rmSync(path.join(project, ".prototypes/systems/feed"), { recursive: true });
-      assert.match(out, /Can be used in prototypes: 4\n/, out);
+      assert.match(out, /Can be used in prototypes: 5\n/, out);
       assert.match(out, /\n {2}needs its framework's server or router \(next\/link\): Nav\n/, out);
       assert.match(out, /Menu\n +needs a router \(wouter\)/, out);
-      assert.doesNotMatch(out, /(Gap|Title|Badge) .*router/, out);
+      assert.doesNotMatch(out, /(Card|Gap|Title|Badge)\b.*\n +needs/, out);
       assert.match(out, /\n {2}needs the app's data, network or login \(fetch\): Crumbs, Feed\n/);
     });
 

@@ -147,7 +147,7 @@ final class Walk {
             }
             return false
         }
-        guard wait(until: search, seconds: 1.5) || scrolled(to: search) || wait(until: search), let element = found else {
+        guard wait(until: search, seconds: 1.5) || tappedAgain() && wait(until: search, seconds: 1.5) || scrolled(to: search) || wait(until: search), let element = found else {
             let text = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", name)).firstMatch
             if text.exists, types.count > Self.fields.count {
                 throw fail("\"\(name)\" is on the screen, but it is not a real control. Use Button, NavigationLink, Toggle or another SwiftUI control instead of a tap gesture.", file, line)
@@ -189,7 +189,26 @@ final class Walk {
             action = try press(element, name, file, line)
         }
         try step(action, file, line)
-        idle = same(before, thumbnail()) ? name : nil
+        idle = same(before, thumbnail()) ? (name, element, before) : nil
+    }
+
+    /// A busy simulator can lose a tap. If nothing at all happened for a while, tap once
+    /// more, as a user would. The check reports it, because it can also be the page's fault.
+    private func tappedAgain() -> Bool {
+        guard let last = idle else { return false }
+        idle = nil
+        let changed = { !self.same(last.before, self.thumbnail()) }
+        if !wait(until: changed, seconds: 5) {
+            guard last.element.exists, last.element.isHittable else { return false }
+            last.element.tap()
+            guard wait(until: changed) else {
+                idle = last
+                return false
+            }
+            ignored.append(last.name)
+        }
+        save(settle())
+        return true
     }
 
     /// Taps, and returns what to record about it.
@@ -252,7 +271,9 @@ final class Walk {
     private var current = ""
     private var steps = 0
     /// The last control that was tapped, if the screen stayed the same.
-    private var idle: String?
+    private var idle: (name: String, element: XCUIElement, before: [UInt8])?
+    /// Controls that only reacted to a second tap.
+    private var ignored: [String] = []
     private let folder: URL
     private let arguments: [String]
     private(set) var brightness = 0.0
@@ -308,6 +329,7 @@ final class Walk {
     /// since its step was recorded, so its picture is taken again.
     private func arrive(_ done: () -> Bool, scrolling: Bool = false) -> Bool {
         if done() { return true }
+        if idle != nil, !wait(until: done, seconds: 1.5) { _ = tappedAgain() }
         if scrolling {
             if !wait(until: done, seconds: 1.5), scrolled(to: done) { return true }
         }
@@ -347,7 +369,7 @@ final class Walk {
             return entry
         }
         let size = app.frame.isEmpty ? CGRect(x: 0, y: 0, width: 402, height: 874) : app.frame
-        var result: [String: Any] = ["size": [size.width, size.height], "brightness": brightness, "retries": retries, "screens": list]
+        var result: [String: Any] = ["size": [size.width, size.height], "brightness": brightness, "retries": retries, "ignored": ignored, "screens": list]
         if let error {
             result["error"] = ["message": error.message, "file": error.file, "line": error.line]
             try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appending(path: "_failed.png"))
@@ -358,7 +380,7 @@ final class Walk {
     // MARK: - Waiting
 
     private func fail(_ message: String, _ file: String, _ line: Int) -> WalkError {
-        let hint = idle.map { ". The tap on \"\($0)\" just before this changed nothing: something may cover it, or it does nothing" } ?? ""
+        let hint = idle.map { ". The tap on \"\($0.name)\" just before this changed nothing: something may cover it, or it does nothing" } ?? ""
         return WalkError(message: message + hint, file: file, line: line)
     }
 
@@ -366,8 +388,9 @@ final class Walk {
         if app.state != .runningForeground, !wait(until: { self.app.state == .runningForeground }) { throw fail("the app is not running any more; it probably crashed", file, line) }
     }
 
-    /// Looks first: XCUITest's own waiting always costs a second.
-    private func wait(until done: () -> Bool, seconds: Double = 6) -> Bool {
+    /// Looks first: XCUITest's own waiting always costs a second. Long enough for a
+    /// Mac that is busy with other work; only a walk that fails waits this long.
+    private func wait(until done: () -> Bool, seconds: Double = 15) -> Bool {
         let end = Date.now.addingTimeInterval(seconds)
         repeat {
             if done() { return true }

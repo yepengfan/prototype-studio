@@ -15,7 +15,7 @@ import { requireXcode, run } from "./tools.mjs";
  * @typedef {import("../index.mjs").Finding} Finding
  * @typedef {{ kind: "tap" | "type" | "clear" | "swipe" | "other", label: string, frame?: [number, number, number, number] }} Action
  * @typedef {{ shot: string, page: string, state?: string, named?: boolean, starts?: boolean, key: string, action?: Action }} Step
- * @typedef {{ size: [number, number], brightness: number, screens: Step[], error?: { message: string, file: string, line: number } }} Recording
+ * @typedef {{ size: [number, number], brightness: number, ignored?: string[], screens: Step[], error?: { message: string, file: string, line: number } }} Recording
  * @typedef {{ image: string, page: string, state?: string, keys: string[], actions: (Action & { to: number })[] }} Screen
  */
 
@@ -50,13 +50,19 @@ export async function walk(/** @type {Workspace} */ ws, /** @type {Prototype} */
         return { code, out, recordings: new Map(wanted.flatMap((set) => read(folder, set))) };
       };
       const started = Date.now();
-      let result = await record(sets);
-      if (!result.recordings.size) {
-        // The simulator or the test runner did not start. That is not the prototype's fault, so try once more.
-        console.error("The simulator did not start the walk. Restarting it and trying again ...");
+      const result = await record(sets);
+      // A walk that fails says why in its recording. Without one, the simulator or the test
+      // runner stopped, which is hardly ever the prototype's fault, so try once more.
+      const failed = [...result.recordings.values()].some((r) => r.error);
+      const missing = failed ? [] : sets.filter((set) => !result.recordings.has(set));
+      if (missing.length) {
+        console.error(`The simulator stopped during the walk (${missing.join(", ")}). Restarting it and trying again ...\n${reason(result.out)}`);
         await restart();
-        result = await record(sets);
-        if (!result.recordings.size) throw new UserError(`The walk could not start in the simulator:\n${result.out.trim().slice(-1500)}`);
+        const again = await record(missing);
+        for (const [set, recording] of again.recordings) result.recordings.set(set, recording);
+        const wrong = [...again.recordings.values()].some((r) => r.error);
+        const still = missing.filter((set) => !again.recordings.has(set));
+        if (still.length && !wrong) throw new UserError(`The walk stopped twice in the simulator (${still.join(", ")}):\n${reason(again.out)}`);
       }
       // The simulator once accepted dark mode and stayed light, so look at the picture itself.
       if (!fixed && stuck(result.recordings)) {
@@ -81,8 +87,9 @@ export async function walk(/** @type {Workspace} */ ws, /** @type {Prototype} */
     const failed = path.join(folder, set, "_failed.png");
     errors.push({ ...(error.file ? { file: toPosix(path.relative(dir, error.file)), line: error.line } : {}), rule: "walk", message: `[${set}] ${error.message}${crash ? `\n    ${crash}` : ""}\n    Screenshot: ${toPosix(failed)}` });
   }
+  const ignored = new Set([...recordings.values()].flatMap((r) => r.ignored ?? []));
+  for (const name of ignored) warnings.push({ rule: "walk", message: `"${name}" did nothing on the first tap and worked on the second. A busy simulator can lose a tap; if this comes back, look at the page.` });
   if (!errors.length) {
-    for (const set of sets) if (!recordings.has(set)) errors.push({ rule: "walk", message: `[${set}] the walk did not finish` });
     if (stuck(recordings)) (fixed ? warnings : errors).push({ rule: "appearance", message: fixed ? "The pages force one colour scheme, so light and dark look the same." : "Dark mode looks as bright as light mode, also after restarting the simulator. The first page probably uses fixed colours such as Color.white; use system colours." });
     errors.push(...unreached(info, recordings));
   }
@@ -100,6 +107,12 @@ export async function walk(/** @type {Workspace} */ ws, /** @type {Prototype} */
   fs.cpSync(fresh, final, { recursive: true });
   return { errors, warnings, screens: sets.flatMap((set) => fs.readdirSync(path.join(final, set)).filter((f) => f.endsWith(".png")).sort().map((f) => path.join(final, set, f))) };
 }
+
+/** The lines of xcodebuild's output that say why it stopped. */
+const reason = (/** @type {string} */ out) => {
+  const lines = out.split("\n").filter((line) => !/^objc\[/.test(line) && /error:|crash|unexpected exit|timed out|failed to|\*\* /i.test(line));
+  return (lines.length ? [...new Set(lines)].slice(0, 12).map((line) => line.slice(0, 300)).join("\n") : out.trim()).slice(-1500);
+};
 
 /** @returns {[SetName, Recording][]} */
 function read(/** @type {string} */ folder, /** @type {SetName} */ set) {

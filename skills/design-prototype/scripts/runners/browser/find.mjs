@@ -52,18 +52,22 @@ export async function findComponents(/** @type {Workspace} */ ws, /** @type {str
     facts.set(file, result);
     const source = program.getSourceFile(file);
     if (!source) return result;
-    const packages = [];
+    /** @type {Origins} */
+    const origins = { files: [], packages: [] };
     for (const statement of source.statements) {
       // What a file only passes on is not used by its components.
       if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-      const target = ts.resolveModuleName(statement.moduleSpecifier.text, file, options, host).resolvedModule?.resolvedFileName;
-      if (!target || target.includes("/node_modules/")) continue;
-      const { files, through } = origins(statement, target);
-      result.uses.push(...files.filter((f) => !f.includes("/node_modules/") && /\.[cm]?[jt]sx?$/.test(f)));
-      packages.push(...through);
+      const clause = statement.importClause;
+      const bindings = clause?.namedBindings;
+      const names = !clause || (bindings && ts.isNamespaceImport(bindings)) ? ["*"] : [];
+      if (clause?.name && isValue(clause.name)) names.push("default");
+      if (bindings && ts.isNamedImports(bindings)) names.push(...bindings.elements.filter((e) => !e.isTypeOnly && isValue(e.name)).map((e) => (e.propertyName ?? e.name).text));
+      for (const name of names) follow(statement.moduleSpecifier.text, file, name, origins);
     }
-    // Comments could mention anything. What a project file passes on from a package counts as imported here.
-    const text = [source.text.replace(/\/\*[\s\S]*?\*\/|(?<![:"'\w])\/\/[^\n]*/g, ""), ...packages.map((name) => `from "${name}"`)].join("\n");
+    result.uses.push(...origins.files);
+    // Comments could mention anything. Imports were followed above.
+    const code = source.text.replace(/\/\*[\s\S]*?\*\/|(?<![:"'\w])\/\/[^\n]*/g, "").replace(/\bfrom\s*(["'])[^"'\n]+\1/g, "");
+    const text = [code, ...origins.packages.map((name) => `from "${name}"`)].join("\n");
     for (const [pattern, why] of PROBLEMS) {
       const match = pattern.exec(text);
       if (match) result.problem ??= `${why} (${match[1]})`;
@@ -74,38 +78,75 @@ export async function findComponents(/** @type {Workspace} */ ws, /** @type {str
     }
     return result;
   };
+  /** Types are gone when the page runs. What cannot be resolved counts as a value. */
+  const isValue = (/** @type {import("typescript").Node} */ name) => {
+    const symbol = checker.getSymbolAtLocation(name);
+    const real = symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+    return !real?.declarations?.length || Boolean(real.flags & ts.SymbolFlags.Value);
+  };
+  /** @typedef {{ files: string[], packages: string[] }} Origins */
   /**
-   * An index file passes on many names: follow only the imported ones, step by
-   * step, to the files that declare them, and note the modules they come through.
+   * Where one imported name comes from: the project file that declares it, or the
+   * package. Index files pass on many names, and only this one matters. "*" is all.
+   * @type {(specifier: string, importer: string, name: string, found: Origins, seen?: Set<string>) => void}
    */
-  const origins = (/** @type {import("typescript").ImportDeclaration} */ statement, /** @type {string} */ target) => {
-    /** @type {{ files: string[], through: string[] }} */
-    const found = { files: [], through: [] };
-    const clause = statement.importClause;
-    const bindings = clause?.namedBindings;
-    const module = checker.getSymbolAtLocation(statement.moduleSpecifier);
-    if (!clause || !module) return { ...found, files: [target] };
-    const names = [...(clause.name ? [clause.name] : []), ...(bindings && ts.isNamedImports(bindings) ? bindings.elements.filter((e) => !e.isTypeOnly).map((e) => e.name) : [])];
-    const everything = bindings && ts.isNamespaceImport(bindings) ? checker.getExportsOfModule(module) : [];
-    for (const start of [...names.map((name) => checker.getSymbolAtLocation(name)), ...everything]) {
-      let symbol = start;
-      while (symbol && symbol.flags & ts.SymbolFlags.Alias) {
-        for (const declaration of symbol.declarations ?? []) {
-          const from = ts.findAncestor(declaration, (node) => ts.isImportDeclaration(node) || ts.isExportDeclaration(node));
-          if (from && (ts.isImportDeclaration(from) || ts.isExportDeclaration(from)) && from.moduleSpecifier && ts.isStringLiteral(from.moduleSpecifier)) found.through.push(from.moduleSpecifier.text);
-        }
-        symbol = checker.getImmediateAliasedSymbol(symbol);
-      }
-      if (!symbol?.declarations?.length) found.files.push(target);
-      else if (symbol.flags & ts.SymbolFlags.Value) {
-        const files = symbol.declarations.map((d) => d.getSourceFile().fileName);
-        found.files.push(...files);
-        // `export * from "package"` leaves no trace on the name itself.
-        if (files.some((f) => f.includes("/node_modules/")))
-          for (const s of program.getSourceFile(target)?.statements ?? []) if (ts.isExportDeclaration(s) && !s.exportClause && s.moduleSpecifier && ts.isStringLiteral(s.moduleSpecifier)) found.through.push(s.moduleSpecifier.text);
+  const follow = (specifier, importer, name, found, seen = new Set()) => {
+    const file = ts.resolveModuleName(specifier, importer, options, host).resolvedModule?.resolvedFileName;
+    if (!file || file.includes("/node_modules/")) return void found.packages.push(specifier);
+    if (seen.has(`${file} ${name}`)) return;
+    seen.add(`${file} ${name}`);
+    const source = /\.[cm]?[jt]sx?$/.test(file) ? program.getSourceFile(file) : undefined;
+    if (!source) return;
+    const module = checker.getSymbolAtLocation(source);
+    const local = new Set(module ? checker.getExportsOfModule(module).map((s) => s.name) : []);
+    if (name === "*") {
+      found.files.push(file);
+      for (const each of local) follow(specifier, importer, each, found, seen);
+      return;
+    }
+    /** @type {string[]} */
+    const everything = [];
+    for (const statement of source.statements) {
+      if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) continue;
+      const from = statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : undefined;
+      if (!statement.exportClause) everything.push(from ?? "");
+      else if (ts.isNamespaceExport(statement.exportClause)) {
+        if (from && statement.exportClause.name.text === name) return follow(from, file, "*", found, seen);
+      } else {
+        const element = statement.exportClause.elements.find((e) => e.name.text === name);
+        if (!element) continue;
+        if (element.isTypeOnly || !isValue(element.name)) return;
+        const original = (element.propertyName ?? element.name).text;
+        if (from) return follow(from, file, original, found, seen);
+        const imported = importOf(source, original);
+        return imported ? follow(imported.from, file, imported.name, found, seen) : void found.files.push(file);
       }
     }
-    return found;
+    if (!module?.exports?.has(ts.escapeLeadingUnderscores(name))) {
+      for (const from of everything) {
+        const target = ts.resolveModuleName(from, file, options, host).resolvedModule?.resolvedFileName;
+        const next = target && program.getSourceFile(target);
+        const other = next && checker.getSymbolAtLocation(next);
+        if (other && checker.getExportsOfModule(other).some((s) => s.name === name)) return follow(from, file, name, found, seen);
+      }
+    }
+    found.files.push(file);
+  };
+  /** The import that brings a name into a file, if it is not made there. */
+  const importOf = (/** @type {SourceFile} */ source, /** @type {string} */ name) => {
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement) || !statement.importClause || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+      const from = statement.moduleSpecifier.text;
+      const { name: main, namedBindings } = statement.importClause;
+      if (main?.text === name) return { from, name: "default" };
+      if (!namedBindings) continue;
+      if (ts.isNamespaceImport(namedBindings)) {
+        if (namedBindings.name.text === name) return { from, name: "*" };
+        continue;
+      }
+      const element = namedBindings.elements.find((e) => e.name.text === name);
+      if (element) return { from, name: (element.propertyName ?? element.name).text };
+    }
   };
   /** Follow the project's own imports: a hook two files away needs the login just the same. */
   const expects = (/** @type {string} */ file) => {
