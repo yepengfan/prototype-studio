@@ -130,6 +130,87 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     ]) assert.ok(out.includes(reason), `${reason}\n\n${out}`);
   });
 
+  test("components and their availability are those of the Mac", async () => {
+    const { code, out } = await proto("components", "apple-mac", "Table", "HSplitView", "Button", "navigationBarTitleDisplayMode");
+    assert.equal(code, 0, out);
+    for (const name of ["Table", "HSplitView", "Button"]) assert.match(out, new RegExp(`^${name} {2}\\(Apple\\)`, "m"));
+    assert.match(out, /navigationBarTitleDisplayMode: NOT IN THIS SYSTEM/);
+  });
+
+  test("a package works if it builds, whatever it declares; one that needs UIKit is explained", async () => {
+    const add = (/** @type {string} */ name, /** @type {string} */ platforms, /** @type {string} */ code) => {
+      const dir = path.join(project, "Packages", name);
+      fs.mkdirSync(path.join(dir, "Sources", name), { recursive: true });
+      fs.writeFileSync(path.join(dir, "Package.swift"), `// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "${name}", platforms: [${platforms}], products: [.library(name: "${name}", targets: ["${name}"])], targets: [.target(name: "${name}")])\n`);
+      fs.writeFileSync(path.join(dir, "Sources", name, `${name}.swift`), code);
+    };
+    // Declares iPhone only, but nothing in it is.
+    add("PlainKit", ".iOS(.v18)", "import SwiftUI\n\npublic struct PriceTag: View {\n    let price: Int\n    public init(price: Int) { self.price = price }\n    public var body: some View { Text(verbatim: \"Price \\(price)\") }\n}\n");
+    add("DeskKit", ".macOS(.v15)", "import AppKit\nimport SwiftUI\n\npublic struct Gauge2: NSViewRepresentable {\n    public init() {}\n    public func makeNSView(context: Context) -> NSLevelIndicator { NSLevelIndicator() }\n    public func updateNSView(_ view: NSLevelIndicator, context: Context) {}\n}\n");
+    add("TouchKit", ".iOS(.v18)", "import SwiftUI\nimport UIKit\n\npublic struct TouchCard: View {\n    public init() {}\n    public var body: some View { Color(uiColor: UIColor.systemBackground) }\n}\n");
+    try {
+      const { code, out } = await proto("find", "--platform", "swiftui-mac");
+      assert.equal(code, 0, out);
+      assert.match(out, /PriceTag/);
+      assert.match(out, /Gauge2/);
+      assert.match(out, /TouchKit[^\n]*its code needs UIKit, so it works on iPhone only/);
+      assert.equal((await proto("confirm", "project", "--all")).code, 0);
+      const made = await proto("create", "shop", "--name", "Shop", "--platform", "swiftui-mac", "--system", "project");
+      assert.equal(made.code, 0, made.out);
+      const page = path.join(work, "shop/Pages/HomePage.swift");
+      fs.writeFileSync(page, 'import PlainKit\nimport SwiftUI\n\nstruct HomePage: View {\n    var body: some View { PriceTag(price: 5).prototypePage("home") }\n}\n');
+      const good = await proto("check", "shop", "--light");
+      assert.equal(good.code, 0, good.out);
+      fs.writeFileSync(page, 'import SwiftUI\nimport TouchKit\n\nstruct HomePage: View {\n    var body: some View { TouchCard().prototypePage("home") }\n}\n');
+      const bad = await proto("check", "shop", "--static");
+      assert.equal(bad.code, 1, bad.out);
+      assert.match(bad.out, /The project has the package TouchKit, but it cannot be used here: its code needs UIKit/);
+    } finally {
+      for (const at of ["shop", "systems/project"]) fs.rmSync(path.join(work, at), { recursive: true, force: true });
+      fs.rmSync(path.join(project, "Packages"), { recursive: true, force: true });
+    }
+  });
+
+  test("the app is not opened when it cannot be the version in the pictures, or during a walk", async () => {
+    const kept = path.join(home, "open");
+    fs.renameSync(kept, `${kept}-away`);
+    try {
+      const text = read("calendar/Data.swift");
+      const { code, out } = await replaced({ "calendar/Data.swift": `${text}\n// Changed after the check.\n` }, "open", "calendar");
+      assert.equal(code, 2, out);
+      assert.match(out, /changed after the pictures were taken/);
+      // Whoever holds this lock is walking.
+      const holder = spawn(process.execPath, ["--input-type=module", "-e", `import { tryLock } from ${JSON.stringify(path.join(skill, "scripts/runners/swiftui/tools.mjs"))}; await tryLock("mac-walk"); console.log("held"); setInterval(() => {}, 1000);`], { env, stdio: ["ignore", "pipe", "inherit"] });
+      await once(/** @type {import("node:stream").Readable} */ (holder.stdout), "data");
+      const busy = await proto("open", "calendar");
+      holder.kill();
+      await once(holder, "exit");
+      assert.equal(busy.code, 2, busy.out);
+      assert.match(busy.out, /being checked right now/);
+      assert.deepEqual(copies(), []);
+    } finally {
+      fs.rmSync(kept, { recursive: true, force: true });
+      fs.renameSync(`${kept}-away`, kept);
+    }
+  });
+
+  // It shows a window, so not on a Mac where somebody is working.
+  test("the app opens in front once, in the version of the pictures", { skip: !process.env.CI && "shows a window; only on CI" }, async () => {
+    const first = await replaced({ "calendar/Data.swift": `${read("calendar/Data.swift")}\nthis does not even compile\n` }, "open", "calendar");
+    assert.equal(first.code, 0, first.out);
+    const pids = () => execFileSync("pgrep", ["-f", `${home}/open/`], { encoding: "utf8" }).trim();
+    const one = pids();
+    assert.match(one, /^\d+$/);
+    assert.equal((await proto("open", "calendar")).code, 0);
+    assert.equal(pids(), one, "opened a second copy");
+    process.kill(Number(one));
+    fs.rmSync(path.join(home, "open"), { recursive: true });
+    const again = await proto("open", "calendar");
+    assert.equal(again.code, 0, again.out);
+    assert.match(again.out, /built again from the same files/);
+    process.kill(Number(pids()));
+  });
+
   test("an action a Mac walk does not have is explained by the compiler", async () => {
     const { code, out } = await replaced({ "bench/Walk.swift": read("bench/Walk.swift").replace('try walk.click("Stock")', 'try walk.drag("Stock", to: "Notes")') }, "check", "bench", "--static");
     assert.equal(code, 1, out);

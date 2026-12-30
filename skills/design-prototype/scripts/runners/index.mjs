@@ -34,6 +34,7 @@ import { iphone, mac } from "./swiftui/index.mjs";
  * @property {(ws: Workspace, info: Prototype) => Promise<{ built: boolean }>} [open]
  *   Start the prototype as a real app on this machine, exactly the version in the screenshots. Only ever on a person's request.
  *   Fails with an error that has a `code` for the review page.
+ * @property {() => string | null} [cannotOpen]  The code of the reason why no prototype can be opened on this machine.
  * @property {{ use: () => Promise<string[]>, clean: () => Promise<void> }} [storage]  Space used outside the project.
  */
 

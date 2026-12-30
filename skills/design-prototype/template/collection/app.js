@@ -12,6 +12,16 @@ const SIZES = {
 const time = (iso) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 const badge = (status) => h("span", { className: `badge ${status}` }, t.status[status]);
 
+/** Only this page knows the token, so no other website can approve a prototype or open an app. */
+const post = async (path, body) => {
+  const send = () => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Prototype-Token": data.token }, body: JSON.stringify(body) });
+  const response = await send();
+  if (response.status !== 403) return response;
+  // The server was started again since this page was loaded.
+  data = { ...data, token: (await (await fetch("/api/collection")).json()).token };
+  return send();
+};
+
 let data;
 let filter = "all";
 /** The open detail view; kept alive so a refresh never reloads the prototype. */
@@ -60,10 +70,10 @@ function renderList() {
 }
 
 function card(p) {
-  const size = p.walk ? "light" : p.platform === "mobile" ? "phone" : "desktop";
+  const size = p.walk ? Object.keys(p.walk)[0] : p.platform === "mobile" ? "phone" : "desktop";
   const cover = p.screens[size]?.find((name) => name === p.pages[0].id) ?? p.screens[size]?.[0];
   return h("a", { className: "card", href: `#/p/${p.id}` },
-    h("div", { className: `cover ${p.platform === "web" ? "web" : "mobile"}` }, cover ? h("img", { src: screenUrl(p, size, cover), alt: t.screenshotAlt(p.name, t.sizes[size] ?? t.sets[size]) }) : h("span", { className: "muted" }, t.noScreenshot)),
+    h("div", { className: `cover ${{ web: "web", "swiftui-mac": "window" }[p.platform] ?? "mobile"}` }, cover ? h("img", { src: screenUrl(p, size, cover), alt: t.screenshotAlt(p.name, t.sizes[size] ?? t.sets[size.split("-")[0]]) }) : h("span", { className: "muted" }, t.noScreenshot)),
     h("div", { className: "card-body" }, h("div", { className: "card-title" }, h("h2", {}, p.name), badge(p.status)), facts(p)));
 }
 
@@ -94,6 +104,7 @@ function createDetail(initial) {
     panel.draw();
   };
   const viewer = p.live ? createLive(() => p, () => ({ page, state }), moved) : createRecorded(() => p, moved);
+  const opener = createOpener(() => p);
   const panel = createReview(() => p, () => ({ page, state }));
 
   function open(nextPage, nextState = "") {
@@ -131,7 +142,7 @@ function createDetail(initial) {
   const root = h("div", { className: "detail" },
     h("header", { className: "detail-head" }, h("a", { className: "back", href: "#/" }, `← ${t.back}`), heading),
     h("div", { className: "columns" },
-      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, viewer.controls), stateBar, viewer.stage, viewer.next),
+      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, viewer.controls, p.open && opener.button), opener.message, stateBar, viewer.stage, viewer.next, p.open && h("p", { className: "muted recorded" }, t.recordedWindow)),
       h("aside", { className: "side" }, panel.root, h("section", { className: "box" }, h("h2", {}, t.about), about))));
   info();
   if (p.walk) viewer.open(page, state);
@@ -153,6 +164,38 @@ function createDetail(initial) {
       panel.draw();
     },
   };
+}
+
+/** Starts the prototype as a real app on this computer, where every control works. */
+function createOpener(current) {
+  const button = h("button", { className: "button open", onclick: open }, t.openApp);
+  const message = h("p", { className: "message opened", role: "status" });
+  const say = (text, bad = false) => {
+    fill(message, text);
+    message.classList.toggle("bad", bad);
+  };
+  if (current().open !== "yes") {
+    button.disabled = true;
+    say(t.openFailed[current().open] ?? "", true);
+  }
+
+  async function open() {
+    const { id, revision } = current();
+    button.disabled = true;
+    say(t.opening);
+    try {
+      const response = await post(`/api/prototypes/${id}/open`, { revision });
+      if (response.ok) return say(t.opened);
+      const { code } = await response.json();
+      say(response.status === 409 && !code ? t.stale : (t.openFailed[code] ?? t.openFailed.failed), true);
+      if (response.status === 409 && !code) load();
+    } catch {
+      say(t.openFailed.failed, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+  return { button, message };
 }
 
 /** A running prototype in a frame, next to its screenshots. */
@@ -281,11 +324,7 @@ function createReview(current, viewed) {
     sending = true;
     draw();
     try {
-      const response = await fetch(`/api/prototypes/${p.id}/reviews`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ verdict, comments, revision: p.revision }),
-      });
+      const response = await post(`/api/prototypes/${p.id}/reviews`, { verdict, comments, revision: p.revision });
       sending = false;
       if (response.status === 409) {
         say(t.stale, true);

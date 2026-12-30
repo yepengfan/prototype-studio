@@ -3,8 +3,10 @@
 import { fill, h, option, screenUrl } from "./dom.js";
 import { t } from "./strings.js";
 
-/** Fingers are bigger than some controls. */
-const TOUCH = 44;
+/** Fingers are bigger than some controls; a pointer is not. */
+const TOUCH = { phone: 44, window: 0 };
+/** A set is an appearance, for a Mac window with its size: "dark" or "dark-large". */
+const setName = (set) => set.split("-").map((part, i) => (i ? t.windowSizes : t.sets)[part] ?? part).join(", ");
 
 /**
  * @param getPrototype  The prototype as last loaded.
@@ -16,13 +18,23 @@ export function createClicks(getPrototype, onMove) {
   /** Screens the user came through, for the way back. */
   let trail = [];
   let hints = false;
+  /** A Mac window brings its own frame and shadow, and is meant to be read, so it may take the whole width. */
+  const kind = getPrototype().platform === "swiftui-mac" ? "window" : "phone";
+  let wide = false;
 
   const picture = h("img", { draggable: false });
   const spots = h("div", { className: "spots" });
-  const device = h("div", { className: "device phone", onclick: miss }, picture, spots);
+  const device = h("div", { className: `device ${kind}`, onclick: miss }, picture, spots);
   const stage = h("div", { className: "stage" }, device);
   const next = h("div", { className: "next" });
-  const setBar = h("div", { className: "segmented", role: "group", "aria-label": t.appearance });
+  const lookBar = h("div", { className: "segmented", role: "group", "aria-label": t.appearance });
+  const sizeBar = h("div", { className: "segmented", role: "group", "aria-label": t.windowSize });
+  const wideButton = h("button", { className: "link wider", hidden: kind === "phone", onclick: () => {
+    wide = !wide;
+    stage.closest(".columns").classList.toggle("wide", wide);
+    draw();
+    onMove();
+  } });
   const hintButton = h("button", { className: "link hint", onclick: () => ((hints = !hints), draw()) });
 
   const recording = () => getPrototype().walk[set];
@@ -59,13 +71,13 @@ export function createClicks(getPrototype, onMove) {
 
   function spot({ frame: [x, y, width, height], label, to }, size) {
     const grow = (start, length, limit) => {
-      const wanted = Math.min(Math.max(length, TOUCH), limit);
+      const wanted = Math.min(Math.max(length, TOUCH[kind]), limit);
       const from = Math.min(Math.max(0, start - (wanted - length) / 2), limit - wanted);
       return [(from / limit) * 100, (wanted / limit) * 100];
     };
     const [left, w] = grow(x, width, size[0]);
     const [top, high] = grow(y, height, size[1]);
-    const node = h("button", { className: "spot", "aria-label": t.tap(label), title: label, onclick: () => go(to) });
+    const node = h("button", { className: "spot", "aria-label": (kind === "window" ? t.click : t.tap)(label), title: label, onclick: () => go(to) });
     node.style.cssText = `left:${left}%;top:${top}%;width:${w}%;height:${high}%`;
     return node;
   }
@@ -76,18 +88,25 @@ export function createClicks(getPrototype, onMove) {
     const { image, page, actions } = screen();
     const url = screenUrl(p, set, image);
     if (picture.getAttribute("src") !== url) picture.src = url;
-    picture.alt = t.screenshotAlt(p.pages.find((x) => x.id === page)?.title ?? page, t.sets[set]);
+    picture.alt = t.screenshotAlt(p.pages.find((x) => x.id === page)?.title ?? page, setName(set));
     const taps = actions.filter((a) => a.frame);
     // Small controls inside large ones, such as a button in a row, stay reachable.
     fill(spots, ...taps.toSorted((a, b) => b.frame[2] * b.frame[3] - a.frame[2] * a.frame[3]).map((a) => spot(a, size)));
     device.classList.toggle("hints", hints);
 
-    fill(setBar, ...Object.keys(p.walk).map((s) => option(t.sets[s] ?? s, s === set, () => {
+    const [look, windowSize] = set.split("-");
+    const parts = (at) => [...new Set(Object.keys(p.walk).flatMap((s) => s.split("-")[at] ?? []))];
+    const pick = (s) => () => {
       const target = sameMoment(s, screen());
       set = s;
       trail = [];
       move(target);
-    })));
+    };
+    fill(lookBar, ...parts(0).map((l) => option(t.sets[l] ?? l, l === look, pick(windowSize ? `${l}-${windowSize}` : l))));
+    fill(sizeBar, ...parts(1).map((s) => option(t.windowSizes[s] ?? s, s === windowSize, pick(`${look}-${s}`))));
+    sizeBar.hidden = !windowSize;
+    fill(wideButton, wide ? t.narrower : t.wider);
+    wideButton.setAttribute("aria-pressed", String(wide));
     fill(hintButton, hints ? t.hideSpots : t.showSpots);
     hintButton.setAttribute("aria-pressed", String(hints));
     hintButton.hidden = !taps.length;
@@ -106,7 +125,7 @@ export function createClicks(getPrototype, onMove) {
   return {
     stage,
     next,
-    controls: [setBar, hintButton],
+    controls: [lookBar, sizeBar, hintButton, wideButton],
     /** Page and state on show. In between two named screens there is no state. */
     where: () => ({ page: screen().page, state: screen().image.startsWith("steps/") ? null : (screen().state ?? "") }),
     show(page, state) {
@@ -119,7 +138,9 @@ export function createClicks(getPrototype, onMove) {
     draw,
     layout(room, height) {
       const [w, tall] = recording().size;
-      const scale = Math.min(1, room / w, Math.max(480, height - 64) / tall);
+      // Nothing to gain when the picture has its full size already.
+      wideButton.hidden = kind === "phone" || (!wide && room >= w);
+      const scale = Math.min(1, room / w, kind === "window" ? 1 : Math.max(480, height - 64) / tall);
       device.style.width = `${w * scale}px`;
       device.style.height = `${tall * scale}px`;
       device.style.setProperty("--corner", `${46 * scale}px`);

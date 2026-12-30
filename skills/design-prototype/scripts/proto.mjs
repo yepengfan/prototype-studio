@@ -18,24 +18,26 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
        node proto.mjs --version
 
   systems                          List design systems that fit this project, with a recommendation
-  add-system shadcn | paper | apple
-                                   Set up a public library, or Apple's SwiftUI components
+  add-system shadcn | paper | apple [--platform swiftui-mac]
+                                   Set up a public library, or Apple's SwiftUI components for iPhone or the Mac
   add-system npm --platform web|mobile --package <name> [--with <peer> ...]
                                    Use any npm library that ships types
-  find --platform web|mobile|swiftui [--dir <folder> ...] [--style <css>]
+  find --platform web|mobile|swiftui|swiftui-mac [--dir <folder> ...] [--style <css>]
                                    This project's own components: which can be used, which cannot and why
   confirm <system> <Name ...> | --all | --none [--remove <Name> ...] [--library <system>]
                                    Record which of them the user chose, and the library that fills the gaps
   components <system> [Name ...] [--all]
                                    Real components and style variables, or the parameters of some
-  create <id> --name <text> --platform web|mobile|swiftui --system <system>
+  create <id> --name <text> --platform web|mobile|swiftui|swiftui-mac --system <system>
   check <id> [--static | --light]  Check components, build, walk the flow, take screenshots
-                                   --static: components only. --light: SwiftUI in light mode only.
+                                   --static: components only. --light: SwiftUI in light mode only,
+                                   for the Mac in a small window.
                                    Only a full check puts a prototype in the collection.
+  open <id>                        Open a checked Mac prototype as a real app on this Mac, when the user asks
   serve | stop                     Start the collection page and print its address, or stop it
   reviews [id]                     Prototypes the user wants changed, with every comment
   resubmit <id> --note <text>      Return a revised prototype to the user for review
-  storage [--clean]                Space used by the SwiftUI simulator and build files, or remove them`;
+  storage [--clean]                Space used by the SwiftUI simulator, build files and kept Mac apps, or remove them`;
 
 const OPTIONS = /** @type {const} */ ({
   project: { type: "string" },
@@ -99,7 +101,7 @@ const commands = {
 
   async "add-system"() {
     const kind = requireArg(args[0], "design system");
-    if (kind === "project" && !values.platform) throw new UserError("Say which platform the components are for: find --platform web, mobile or swiftui");
+    if (kind === "project" && !values.platform) throw new UserError("Say which platform the components are for: find --platform web, mobile, swiftui or swiftui-mac");
     const runner = values.platform ? runnerFor(values.platform) : (allRunners().find((r) => r.kinds.includes(kind)) ?? allRunners()[0]);
     const id = await runner.addSystem(ws, kind, { ...values, ...(kind === "project" ? { id: projectSystem(values.platform ?? "") } : {}) });
     const system = readSystem(ws, id);
@@ -108,7 +110,7 @@ const commands = {
 
   async find() {
     const known = args[0] ? readSystem(ws, args[0]) : null;
-    const platform = known?.platform ?? requireArg(values.platform, "--platform: web, mobile or swiftui");
+    const platform = known?.platform ?? requireArg(values.platform, "--platform: web, mobile, swiftui or swiftui-mac");
     const runner = runnerFor(platform);
     if (known && known.kind !== "project") throw new UserError(`"${known.id}" is a public library. Every component of it may be used; see: components ${known.id}`);
     const id = known?.id ?? projectSystem(platform);
@@ -187,6 +189,14 @@ const commands = {
     markChecked(ws, info.id);
     console.log(`Walkthrough passed. Look at every screenshot before you show the user:\n${walked.screens.map((s) => `  ${s}`).join("\n")}`);
     console.log(`"${info.id}" is in the collection (${statusOf(readHistory(ws, info.id), revisionOf(ws, info.id))}).`);
+  },
+
+  async open() {
+    const info = readPrototype(ws, requireArg(args[0], "prototype id"));
+    const { open } = runnerFor(info.platform);
+    if (!open) throw new UserError(`Only Mac prototypes open as an app. Show the user "${info.id}" in the collection: serve`);
+    const { built } = await open(ws, info);
+    console.log(`"${info.name}" is open on this Mac${built ? ", built again from the same files" : ""}. It is the version in the collection's pictures. The user closes it like any other app.`);
   },
 
   async serve() {
@@ -268,7 +278,7 @@ const commands = {
     if (!lines.length) return console.log("Nothing is stored outside the project: SwiftUI prototypes are not available on this machine.");
     console.log(lines.join("\n"));
     if (values.clean) console.log("Removed. Prototypes, screenshots and reviews are untouched; the next SwiftUI check makes the simulator again.");
-    else console.log("Remove both with: storage --clean");
+    else console.log("Remove all of it with: storage --clean");
   },
 };
 

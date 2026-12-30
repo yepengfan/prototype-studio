@@ -1,6 +1,7 @@
 // The collection server. Two loopback origins: one for the collection and its
 // review API, one for the prototypes. Prototype code therefore runs in another
 // origin and cannot read the collection or submit a review.
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -19,6 +20,7 @@ const TYPES = {
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
+  ".avif": "image/avif",
   ".jpg": "image/jpeg",
   ".svg": "image/svg+xml",
   ".webp": "image/webp",
@@ -121,10 +123,16 @@ export function readCollection(/** @type {Workspace} */ ws) {
       const revision = revisionOf(ws, id);
       const history = readHistory(ws, id);
       const dir = path.join(prototypeDir(ws, id), "screens");
+      const runner = runnerFor(info.platform);
       /** @type {Record<string, string[]>} */
       const screens = {};
+      let picture = "png";
       for (const size of fs.existsSync(dir) ? fs.readdirSync(dir) : [])
-        if (fs.statSync(path.join(dir, size)).isDirectory()) screens[size] = fs.readdirSync(path.join(dir, size)).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4));
+        if (fs.statSync(path.join(dir, size)).isDirectory()) {
+          const files = fs.readdirSync(path.join(dir, size)).filter((f) => /\.(png|avif)$/.test(f));
+          if (files.some((f) => f.endsWith(".avif"))) picture = "avif";
+          screens[size] = files.map((f) => f.slice(0, f.lastIndexOf(".")));
+        }
       prototypes.push({
         id,
         name: info.name,
@@ -140,8 +148,12 @@ export function readCollection(/** @type {Workspace} */ ws) {
         status: statusOf(history, revision),
         history,
         screens,
+        /** File type of the screens. */
+        picture,
         // Without a live preview, the walk's recording is what the user reviews.
-        live: Boolean(runnerFor(info.platform).preview),
+        live: Boolean(runner.preview),
+        /** Whether the user can start it as a real app: "yes", or the reason why this machine cannot. */
+        open: runner.open ? (runner.cannotOpen?.() ?? "yes") : null,
         walk: readWalk(dir),
       });
     } catch (error) {
@@ -197,6 +209,17 @@ export async function startCollection(/** @type {Workspace} */ ws, port = 0) {
     sendFile(response, resolveInside(dir, name));
   });
 
+  // The page gets it with the collection, which no other origin can read, and sends it with every write.
+  const token = randomBytes(32).toString("hex");
+  /** Only the collection page itself may write: not another website, not a form, not a prototype. */
+  const fromThePage = (/** @type {http.IncomingMessage} */ request) => {
+    // Browsers always send Origin on a cross-origin write, and a page cannot fake it.
+    if (request.headers.origin !== `http://${request.headers.host}`) throw new HttpError(403, "Cross-origin write rejected");
+    const sent = Buffer.from(String(request.headers["x-prototype-token"] ?? ""));
+    if (sent.length !== token.length || !timingSafeEqual(sent, Buffer.from(token))) throw new HttpError(403, "Missing or old token");
+    if (!/^application\/json\b/.test(request.headers["content-type"] ?? "")) throw new HttpError(415, "Expected JSON");
+  };
+
   const assets = path.join(TEMPLATE_DIR, "collection");
   /** @type {Awaited<ReturnType<typeof listen>>} */
   let collection;
@@ -204,9 +227,7 @@ export async function startCollection(/** @type {Workspace} */ ws, port = 0) {
     response.setHeader("Content-Security-Policy", `default-src 'self'; frame-src http://${HOST}:${preview.port}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`);
     const review = url.pathname.match(/^\/api\/prototypes\/([^/]+)\/reviews$/);
     if (request.method === "POST" && review) {
-      // Browsers always send Origin on a cross-origin write, and a page cannot fake it.
-      if (request.headers.origin !== `http://${request.headers.host}`) throw new HttpError(403, "Cross-origin write rejected");
-      if (!/^application\/json\b/.test(request.headers["content-type"] ?? "")) throw new HttpError(415, "Expected JSON");
+      fromThePage(request);
       if (!listPrototypeIds(ws).includes(review[1])) throw new HttpError(404, "Not found");
       const reviews = path.join(ws.dir, "reviews");
       if (fs.existsSync(reviews) && !isInside(fs.realpathSync(ws.dir), fs.realpathSync(reviews))) throw new HttpError(403, "Outside the prototype folder");
@@ -219,8 +240,27 @@ export async function startCollection(/** @type {Workspace} */ ws, port = 0) {
       }
       return sendJson(response, 201, readCollection(ws));
     }
+    const app = url.pathname.match(/^\/api\/prototypes\/([^/]+)\/open$/);
+    if (request.method === "POST" && app) {
+      fromThePage(request);
+      // The id picks one of the known prototypes. Nothing else from the request reaches the app.
+      if (!listPrototypeIds(ws).includes(app[1])) throw new HttpError(404, "Not found");
+      const info = readPrototype(ws, app[1]);
+      const { open } = runnerFor(info.platform);
+      if (!open) throw new HttpError(404, "This platform has no app to open");
+      const { revision } = (await readBody(request)) ?? {};
+      if (revision !== revisionOf(ws, info.id)) throw new HttpError(409, "The prototype changed since it was opened");
+      try {
+        return sendJson(response, 200, await open(ws, info));
+      } catch (error) {
+        const { code, message } = /** @type {UserError & { code?: string }} */ (error);
+        if (!(error instanceof UserError)) throw error;
+        console.error(message);
+        return sendJson(response, 409, { code: code ?? "failed", error: message });
+      }
+    }
     readOnly(request);
-    if (url.pathname === "/api/collection") return sendJson(response, 200, { ...readCollection(ws), previewUrl: preview.url });
+    if (url.pathname === "/api/collection") return sendJson(response, 200, { ...readCollection(ws), previewUrl: preview.url, token });
     const screen = url.pathname.match(/^\/screens\/([^/]+)\/(.+)$/);
     if (screen) {
       if (!listPrototypeIds(ws).includes(screen[1])) throw new HttpError(404, "Not found");

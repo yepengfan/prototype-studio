@@ -10,7 +10,7 @@ import { addSystem, create, describeComponents, discoverSystems, findComponents,
 import { HOME, unavailable } from "./tools.mjs";
 import { walk } from "./walk.mjs";
 
-const size = (/** @type {number} */ megabytes) => `${(megabytes / 1000).toFixed(1)} GB`;
+const size = (/** @type {number} */ megabytes) => (megabytes < 100 ? `${Math.ceil(megabytes)} MB` : `${(megabytes / 1000).toFixed(1)} GB`);
 
 const both = (/** @type {string} */ platform) => ({
   platforms: [platform],
@@ -56,6 +56,7 @@ export const mac = {
   files: ["Flow.swift", "Data.swift", "the pages", "Walk.swift", "Windows.swift if it has more than one window"],
   quickNote: "small window, light mode only",
   open,
+  cannotOpen: () => (process.platform === "darwin" ? null : "not-mac"),
   storage: {
     async use() {
       const { count, size: used } = openUse();
