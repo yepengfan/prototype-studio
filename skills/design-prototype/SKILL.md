@@ -1,13 +1,13 @@
 ---
 name: design-prototype
-description: Build a clickable multi-page UI prototype from a short description, using a real design system (shadcn/ui, React Native Paper, another npm library, Apple's SwiftUI, or the current project's own components), and collect it in a local review page where the user approves it or asks for changes. Use when the user wants a prototype, mockup, clickable flow or design exploration of a web, mobile or iPhone (SwiftUI) screen, or asks you to handle prototype review comments.
+description: Build a clickable multi-page UI prototype from a short description, using a real design system (shadcn/ui, React Native Paper, another npm library, Apple's SwiftUI, or the current project's own components), and collect it in a local review page where the user approves it or asks for changes. Use when the user wants a prototype, mockup, clickable flow or design exploration of a web, mobile, iPhone or Mac (SwiftUI) screen, or asks you to handle prototype review comments.
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # design-prototype
 
-You write the prototype. The scripts tell you which components really exist, reject ones that do not, walk the flow in a browser or an iPhone simulator, and run the review page. Where files live and how the server is locked down: [references/files.md](references/files.md).
+You write the prototype. The scripts tell you which components really exist, reject ones that do not, walk the flow in a browser, an iPhone simulator or, for the Mac, out of sight on this Mac, and run the review page. Where files live and how the server is locked down: [references/files.md](references/files.md).
 
 All commands run from the user's project folder, where `<skill>` is the folder holding this file:
 
@@ -22,7 +22,7 @@ Everything is written to `.prototypes/` in the project. Never change business co
 **1. Settle three inputs.** Ask only for what the user has not already said.
 
 - Requirement: a short description. Required.
-- Platform: `web`, `mobile` (React Native, previewed at phone size in the browser), or `swiftui` (iPhone, needs a Mac with Xcode). Ask if unclear. Compose is not supported: say so and stop. Do not imitate it.
+- Platform: `web`, `mobile` (React Native, previewed at phone size in the browser), `swiftui` (iPhone, needs a Mac with Xcode), or `swiftui-mac` (a Mac app, needs macOS 26 and Xcode 26 or newer). Ask if unclear. Compose is not supported: say so and stop. Do not imitate it.
 - Design system: run `systems`, show the options with the recommendation, and let the user choose. If their choice does not fit the platform, say so.
 
 Then set it up with the command `systems` printed, for example `add-system shadcn`. The first run installs packages and takes about half a minute. Details: [references/design-systems.md](references/design-systems.md).
@@ -44,11 +44,11 @@ Then set it up with the command `systems` printed, for example `add-system shadc
 
 Skip the wait only if the user already told you to go ahead without asking.
 
-**4. Write it.** Run `create <id> --name "..." --platform <platform> --system <system>`, then edit the files in `.prototypes/<id>/`. Read the guide first; it covers the info file, navigation, shared data, states and the walkthrough script: [references/writing-prototypes.md](references/writing-prototypes.md) for web and mobile, and for SwiftUI [references/swiftui.md](references/swiftui.md).
+**4. Write it.** Run `create <id> --name "..." --platform <platform> --system <system>`, then edit the files in `.prototypes/<id>/`. Read the guide first; it covers the info file, navigation, shared data, states and the walkthrough script: [references/writing-prototypes.md](references/writing-prototypes.md) for web and mobile, [references/swiftui.md](references/swiftui.md) for iPhone, [references/swiftui-mac.md](references/swiftui-mac.md) for the Mac.
 
-**5. Check it.** Run `check <id>` and fix every error; consider every warning. Do not work around the checker. When it passes, **open the screenshots it lists and look at them**: spacing, alignment, cut-off text, phone width, and for SwiftUI dark mode and larger text. Fix what looks off and check again. A SwiftUI check takes minutes: allow 10 for the command, and use `--light` while you iterate.
+**5. Check it.** Run `check <id>` and fix every error; consider every warning. Do not work around the checker. When it passes, **open the screenshots it lists and look at them**: spacing, alignment, cut-off text, phone width, for iPhone dark mode and larger text, for the Mac dark mode and both window sizes. Fix what looks off and check again. A SwiftUI check takes minutes: allow 10 for the command, and use `--light` while you iterate.
 
-**6. Hand it over.** Run `serve` and give the user the address. Say which components are missing, and that the prototype is now "Waiting for review". The page is in English or Chinese, following their browser, so name statuses in the user's language. A SwiftUI prototype is reviewed there as clickable screenshots: they click where the walkthrough tapped. Do not review it for them.
+**6. Hand it over.** Run `serve` and give the user the address. Say which components are missing, and that the prototype is now "Waiting for review". The page is in English or Chinese, following their browser, so name statuses in the user's language. A SwiftUI prototype is reviewed there as clickable screenshots: they click where the walkthrough did. For a Mac prototype, also say that "Open the app" on its page starts the real app, to drag, hover and resize. Run `open <id>` only when the user asks for it. Do not review it for them.
 
 ## Handle review comments
 

@@ -92,6 +92,12 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     assert.equal(code, 0, out);
   });
 
+  test("TEMPORARY: a click after scrolling", async () => {
+    const { out } = await replaced({ "bench/Walk.swift": wrong("tmp-scroll.swift") }, "check", "bench", "--light");
+    if (shots) fs.cpSync(path.join(work, ".cache/bench/walk"), path.join(shots, "tmp-scroll"), { recursive: true });
+    console.log(out);
+  });
+
   test("eight wrong walks fail, each with its reason", async () => {
     const flow = read("calendar/Flow.swift")
       .replace('.navigationTitle("October 2026")', '.overlay { if Prototype.state == "covered" { Color.clear.contentShape(Rectangle()).onTapGesture {} } }\n$&')

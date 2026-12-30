@@ -6,8 +6,9 @@ A design system is a folder, `.prototypes/systems/<id>/`, holding `system.json` 
 |---|---|---|
 | `add-system shadcn` | web | All shadcn/ui components, added by the official CLI (Base UI variant, Tailwind 4) |
 | `add-system paper` | mobile | `react-native-paper`, rendered with `react-native-web` |
-| `add-system apple` | swiftui | Apple's components, read from the installed Xcode |
-| `find --platform web\|mobile\|swiftui` | that platform | The project's own components, read in place and never copied |
+| `add-system apple` | swiftui | Apple's components for iPhone, read from the installed Xcode |
+| `add-system apple --platform swiftui-mac` | swiftui-mac | The same for the Mac; the system is called `apple-mac` |
+| `find --platform web\|mobile\|swiftui\|swiftui-mac` | that platform | The project's own components, read in place and never copied |
 | `add-system npm --platform web --package <name> [--with <peer> ...]` | web or mobile | The package's type declarations |
 
 Public npm systems are installed into `.prototypes/node_modules`, not into the project.
@@ -22,7 +23,7 @@ The parameters are read from the source every time. After a change in the projec
 
 The reasons are found by reading the code, so they can be wrong. On web and mobile a flagged component can still be chosen by name if the user wants it. A project set up before version 0.2.0 keeps working without a choice: every component may be used until the user makes one.
 
-For SwiftUI, see [swiftui.md](swiftui.md). For web and mobile:
+For SwiftUI, see [swiftui.md](swiftui.md) and [swiftui-mac.md](swiftui-mac.md). For web and mobile:
 
 - Install the project's dependencies first. Its components run on its own React (18 or newer).
 - The global stylesheet is found automatically in the usual places. If the preview looks unstyled, pass `--style <file>` to the first `find`, or add it to `styles` in `system.json`.

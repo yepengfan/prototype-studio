@@ -72,6 +72,8 @@ private struct MenuList: View {
             }
         }
         .font(.system(size: 13))
+        // As dark as in a real menu. On the material, `.primary` turns grey.
+        .foregroundStyle(Color(nsColor: .labelColor).opacity(1))
         .padding(.vertical, 6)
         .fixedSize()
         .background(.regularMaterial, in: .rect(cornerRadius: 12))

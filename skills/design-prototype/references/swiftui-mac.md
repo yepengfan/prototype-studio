@@ -103,7 +103,7 @@ The first build takes longest; allow 10 minutes for the command. Errors: compile
 
 **Open the pictures it lists.** At the small size: cut-off titles, crowded toolbars, columns too narrow for their text. At the large size: stretched forms, empty halves. In dark mode: fixed colours.
 
-"This macOS no longer has ..." means that a method the walk depends on is missing. No pictures are made then, so none can be wrong. It is not a fault of the prototype: tell the user, and that iPhone, web and mobile still work.
+"This macOS (...) lacks something that Mac prototypes need" means that a method the walk depends on is missing. No pictures are made then, so none can be wrong. It is not a fault of the prototype: tell the user, and that iPhone, web and mobile still work.
 
 ## Open the app
 
@@ -112,7 +112,7 @@ The user can open the real app to drag, hover, type and resize, with the button 
 ## What the pictures do not prove
 
 - Menus are drawings of the real items: order, text, ticks and shortcuts are right, the exact look is not.
-- The window looks active, although it never really is. Windows in the background look the same.
+- The app only pretends to be the active one. How it looks while another app is in front is not shown.
 - The walk uses methods Apple does not document. A new macOS can break them; the check at the start of every walk notices.
 - Tested with macOS 26.7 and Xcode 26.6, and macOS 27.3 and Xcode 27.3.
 

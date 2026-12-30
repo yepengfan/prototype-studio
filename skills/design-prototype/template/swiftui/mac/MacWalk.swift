@@ -198,6 +198,8 @@ nonisolated final class Walk: @unchecked Sendable {
         on {
             if window !== Desk.key, window.canBecomeKey { window.orderFront(nil) }
             // Into this app's own queue: a control that tracks the mouse finds the button going up there.
+            let spot = window.convertPoint(fromScreen: place)
+            NSLog("CLICK %@ %@", "\(spot)", "\(String(describing: window.contentView?.superview?.hitTest(spot)))")
             for event in self.events(place, window) { NSApp.postEvent(event, atStart: false) }
         }
     }

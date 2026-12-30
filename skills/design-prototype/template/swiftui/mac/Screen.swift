@@ -80,6 +80,7 @@ nonisolated struct Node: @unchecked Sendable {
             }
         }
         for window in Desk.windows { visit(window, Node(object: window, window: window), 0) }
+        name(menusInToolbarsOf: Desk.windows, in: &all)
         // In a form, a control's name is the text beside it, for the user too.
         return all.map { node in
             guard node.name.isEmpty || node.role == "AXTextField", controls.contains(node.role) else { return node }
@@ -88,6 +89,20 @@ nonisolated struct Node: @unchecked Sendable {
             var named = node
             if node.verb.isEmpty { named.beside = beside.value } else { named.label = "\(node.verb) \(beside.value)" }
             return named
+        }
+    }
+
+    /// A toolbar menu with only an icon: macOS 26 names it after the icon, such as "More" for the three dots.
+    /// The toolbar itself still knows its text.
+    @MainActor private static func name(menusInToolbarsOf windows: [NSWindow], in all: inout [Node]) {
+        for window in windows {
+            for item in window.toolbar?.items ?? [] {
+                NSLog("TOOLBAR %@ label=%@ palette=%@ tip=%@ view=%@ menu=%@", "\(type(of: item))", item.label, item.paletteLabel, item.toolTip ?? "-", "\(String(describing: item.view))", item.menuFormRepresentation?.title ?? "-")
+                guard !item.label.isEmpty, let view = item.view, view.window === window else { continue }
+                let frame = window.convertToScreen(view.convert(view.bounds, to: nil)).insetBy(dx: -1, dy: -1)
+                let menus = all.indices.filter { ["AXMenuButton", "AXPopUpButton"].contains(all[$0].role) && all[$0].window === window && frame.contains(all[$0].frame) }
+                if menus.count == 1 { all[menus[0]].label = item.label }
+            }
         }
     }
 

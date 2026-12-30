@@ -12,7 +12,9 @@ struct TotalsPage: View {
                     .foregroundStyle(source.color)
                     .cornerRadius(4)
             }
-            .chartYAxis { AxisMarks(preset: .extended, position: .leading) { AxisValueLabel(horizontalSpacing: 8) } }
+            .chartYAxis { AxisMarks(preset: .extended, position: .leading) { AxisValueLabel(centered: true, horizontalSpacing: 8) } }
+            .chartXAxis { AxisMarks(preset: .aligned, values: [0, 5, 10]) { AxisGridLine(); AxisValueLabel() } }
+            .chartXScale(domain: 0...10)
             .frame(width: 380, height: 180)
         }
         .padding(20)

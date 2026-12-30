@@ -7,6 +7,7 @@
   "scripts": {
     "example": "node examples/setup.mjs",
     "example:swiftui": "node examples/setup.mjs swiftui",
+    "example:mac": "node examples/setup.mjs mac",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/*.test.mjs\"",

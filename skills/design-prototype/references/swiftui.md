@@ -1,5 +1,7 @@
 # SwiftUI prototypes for iPhone
 
+For the Mac, read [swiftui-mac.md](swiftui-mac.md) instead.
+
 Needs a Mac with Xcode and its iOS simulator. No Apple account, no signing, and Xcode is never opened. The commands say so if something is missing. Reviewing needs neither.
 
 ```
