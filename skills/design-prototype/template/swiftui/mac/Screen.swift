@@ -69,11 +69,12 @@ nonisolated struct Node: @unchecked Sendable {
         }
         func rows(of table: NSTableView, _ children: [Any], _ around: Node) {
             for (at, child) in children.prefix(table.numberOfRows).enumerated() {
-                let texts = words(in: child as AnyObject, 0)
+                let (texts, ids) = words(in: child as AnyObject, 0)
                 guard !texts.isEmpty else { continue }
                 var node = Node(object: child as AnyObject, window: around.window, areas: around.areas, clip: around.clip)
                 node.role = "AXRow"
                 node.label = texts.joined(separator: ", ")
+                node.id = ids.first ?? ""
                 node.frame = around.window.convertToScreen(table.convert(table.rect(ofRow: at), to: nil))
                 node.row = (table, at)
                 all.append(node)
@@ -106,12 +107,17 @@ nonisolated struct Node: @unchecked Sendable {
         }
     }
 
-    @MainActor private static func words(in object: AnyObject, _ depth: Int) -> [String] {
-        guard depth < 12 else { return [] }
-        let own = text(object, "accessibilityRole") == "AXStaticText" ? text(object, "accessibilityValue") : text(object, "accessibilityLabel")
-        if !own.isEmpty { return [own] }
+    /// The texts inside a row, and its identifiers.
+    @MainActor private static func words(in object: AnyObject, _ depth: Int) -> (texts: [String], ids: [String]) {
+        guard depth < 12 else { return ([], []) }
+        let id = text(object, "accessibilityIdentifier")
+        let ids = id.isEmpty || id.hasPrefix(mark) ? [] : [id]
+        // A text with a badge has its words in the label and the badge in the value.
+        let label = text(object, "accessibilityLabel"), value = text(object, "accessibilityRole") == "AXStaticText" ? text(object, "accessibilityValue") : ""
+        let own = [label, value == label ? "" : value].filter { !$0.isEmpty }
+        if !own.isEmpty { return (own, ids) }
         let children = (object.accessibilityChildren?() ?? nil).flatMap { $0.isEmpty ? nil : $0 } ?? old(object, "AXChildren") as? [Any] ?? []
-        return children.flatMap { words(in: $0 as AnyObject, depth + 1) }
+        return children.map { words(in: $0 as AnyObject, depth + 1) }.reduce(([], ids)) { ($0.0 + $1.texts, $0.1 + $1.ids) }
     }
 
     @MainActor private static func text(_ object: AnyObject, _ name: String) -> String {

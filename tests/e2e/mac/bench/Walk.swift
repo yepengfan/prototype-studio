@@ -43,7 +43,7 @@ nonisolated func walk(_ walk: Walk) throws {
     try walk.scroll(to: "Board 199")
 
     try walk.restart()
-    try walk.click("Notes")
+    try walk.click("place-Notes")
     try walk.page("notes")
     try walk.type("New name", into: "Name", replacing: true, submit: true)
     try walk.see("Saved New name")

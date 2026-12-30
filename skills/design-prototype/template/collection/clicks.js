@@ -6,7 +6,7 @@ import { t } from "./strings.js";
 /** Fingers are bigger than some controls; a pointer is not. */
 const TOUCH = { phone: 44, window: 0 };
 /** A set is an appearance, for a Mac window with its size: "dark" or "dark-large". */
-const setName = (set) => set.split("-").map((part, i) => (i ? t.windowSizes : t.sets)[part] ?? part).join(", ");
+export const setName = (set) => set.split("-").map((part, i) => (i ? t.windowSizes : t.sets)[part] ?? part).join(", ");
 
 /**
  * @param getPrototype  The prototype as last loaded.
@@ -126,6 +126,8 @@ export function createClicks(getPrototype, onMove) {
     stage,
     next,
     controls: [lookBar, sizeBar, hintButton, wideButton],
+    /** A Mac window has four looks, and a comment is often about one of them. */
+    look: () => (kind === "window" ? set : undefined),
     /** Page and state on show. In between two named screens there is no state. */
     where: () => ({ page: screen().page, state: screen().image.startsWith("steps/") ? null : (screen().state ?? "") }),
     show(page, state) {

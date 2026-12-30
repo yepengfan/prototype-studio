@@ -253,7 +253,7 @@ const commands = {
         const latest = index === history.length - 1 ? "  <- answer this" : "";
         if (entry.type === "revision") return console.log(`  ${entry.at}  revised: ${entry.note}`);
         console.log(`  ${entry.at}  ${entry.verdict === "changes" ? `needs changes${latest}` : "approved"}`);
-        const where = (/** @type {import("./lib/reviews.mjs").Comment} */ c) => (c.page ? `page ${c.page} (${title.get(c.page) ?? "removed page"})${c.state ? `, state ${c.state}` : ""}` : "whole flow");
+        const where = (/** @type {import("./lib/reviews.mjs").Comment} */ c) => (c.page ? `page ${c.page} (${title.get(c.page) ?? "removed page"})${c.state ? `, state ${c.state}` : ""}` : "whole flow") + (c.set ? `, seen in ${c.set}` : "");
         for (const comment of entry.comments) console.log(`    - ${where(comment)}: ${comment.text.replace(/\n/g, "\n      ")}`);
       });
       console.log("");

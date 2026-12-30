@@ -66,6 +66,7 @@ test("a comment can be about one state of a page", (t) => {
   const ws = makeWorkspace(t, { pages: [{ id: "home", title: "Home", states: [{ id: "empty", title: "Empty" }] }, { id: "detail", title: "Detail" }] });
   const send = (/** @type {any} */ comment) => addReview(ws, "demo", { verdict: "changes", revision: revisionOf(ws, "demo"), comments: [comment] });
   assert.throws(() => send({ page: "detail", state: "empty", text: "x" }), /state/);
+  for (const set of ["dark-small", "../demo", 1]) assert.throws(() => send({ page: "home", set, text: "x" }), /unknown look/);
   send({ page: "home", state: "empty", text: "Say what to do next" });
   assert.deepEqual(readHistory(ws, "demo").flatMap((e) => (e.type === "review" ? e.comments : [])), [{ page: "home", state: "empty", text: "Say what to do next" }]);
 });

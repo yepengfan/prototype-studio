@@ -1,4 +1,4 @@
-import { createClicks } from "./clicks.js";
+import { createClicks, setName } from "./clicks.js";
 import { fill, h, option, screenUrl } from "./dom.js";
 import { locale, t } from "./strings.js";
 
@@ -105,7 +105,7 @@ function createDetail(initial) {
   };
   const viewer = p.live ? createLive(() => p, () => ({ page, state }), moved) : createRecorded(() => p, moved);
   const opener = createOpener(() => p);
-  const panel = createReview(() => p, () => ({ page, state }));
+  const panel = createReview(() => p, () => ({ page, state }), () => viewer.look?.());
 
   function open(nextPage, nextState = "") {
     [page, state] = [nextPage, nextState];
@@ -282,11 +282,11 @@ function createRecorded(current, moved) {
 const pageTitle = (p, id) => p.pages.find((x) => x.id === id)?.title ?? id;
 const stateTitle = (p, page, id) => p.pages.find((x) => x.id === page)?.states?.find((x) => x.id === id)?.title ?? id;
 /** What a comment is about, in words. */
-const target = (p, { page, state }) => (!page ? t.wholeFlow : state ? `${pageTitle(p, page)}: ${stateTitle(p, page, state)}` : pageTitle(p, page));
+const target = (p, { page, state, set }) => (!page ? t.wholeFlow : state ? `${pageTitle(p, page)}: ${stateTitle(p, page, state)}` : pageTitle(p, page)) + (set ? ` (${setName(set)})` : "");
 
 // ---- Review ----
 
-function createReview(current, viewed) {
+function createReview(current, viewed, look) {
   const key = `draft:${data.project}:${current().id}`;
   // Drafts survive a reload; losing typed comments is worse than a stale one.
   let draft = { comments: [], text: "", page: "", state: "", ...JSON.parse(localStorage.getItem(key) ?? "{}") };
@@ -304,9 +304,9 @@ function createReview(current, viewed) {
   };
   const saveDraft = () => localStorage.setItem(key, JSON.stringify(draft));
   const root = h("section", { className: "box review" });
-  const textarea = h("textarea", { rows: 4, id: "comment", placeholder: t.commentPlaceholder, value: draft.text, oninput: () => ((draft.text = textarea.value), saveDraft()) });
+  const textarea = h("textarea", { rows: 4, id: "comment", placeholder: t.commentPlaceholder, value: draft.text, oninput: () => (Object.assign(draft, { text: textarea.value, set: look() }), saveDraft()) });
 
-  const pending = () => [...draft.comments, ...(draft.text.trim() ? [{ page: draft.page || null, ...(draft.state ? { state: draft.state } : {}), text: draft.text.trim() }] : [])];
+  const pending = () => [...draft.comments, ...(draft.text.trim() ? [{ page: draft.page || null, ...(draft.state ? { state: draft.state } : {}), ...(draft.set ? { set: draft.set } : {}), text: draft.text.trim() }] : [])];
   const say = (text, bad = false) => {
     message = text;
     failed = bad;

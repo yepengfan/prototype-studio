@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
+import { readHistory } from "../../skills/design-prototype/scripts/lib/reviews.mjs";
 import { startCollection } from "../../skills/design-prototype/scripts/lib/server.mjs";
 import { markChecked, writeJson } from "../../skills/design-prototype/scripts/lib/workspace.mjs";
 import { makeWorkspace } from "../helpers.mjs";
@@ -205,6 +206,12 @@ test("a Mac window has two sizes, marks that leave text readable, and an app to 
   await image("dark-large/entry.avif");
   for (const step of ["Continue: scroll down", "Continue: close the menu", "Continue: press ⌘N"]) await press(step);
   await image("dark-large/steps/002.avif");
+
+  // A comment keeps which of the four looks it is about.
+  await page.getByLabel("Comment", { exact: true }).fill("Too dark");
+  await press("Request changes");
+  await page.getByText("Entry (Dark, Large window)").waitFor();
+  assert.deepEqual(readHistory(ws, "demo").flatMap((e) => (e.type === "review" ? e.comments : [])), [{ page: "entry", set: "dark-large", text: "Too dark" }]);
 
   // The page keeps working after the server was started again with a new token.
   const { port } = server;
