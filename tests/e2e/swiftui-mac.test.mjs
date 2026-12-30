@@ -109,7 +109,7 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     if (shots) fs.cpSync(path.join(work, ".cache/bench/walk"), path.join(shots, "tmp-scroll"), { recursive: true });
     const lines = wrong("tmp-scroll.swift").split("\n");
     console.log(out);
-    for (const kind of ["OLD", "NEW"]) console.log(kind, "lost:", [...out.matchAll(/Walk\.swift:(\d+) {2}walk/g)].filter(([, at]) => lines[Number(at) - 1].endsWith(kind)).length, "of 24 starts");
+    for (const kind of ["OLD", "NEW", "PAUSE", "NOTYPE", "TWICE"]) console.log(kind, "lost:", [...out.matchAll(/Walk\.swift:(\d+) {2}walk/g)].filter(([, at]) => lines[Number(at) - 1].endsWith(kind)).length, "of 6 starts");
   });
 
   test("eight wrong walks fail, each with its reason", async () => {
@@ -196,7 +196,9 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     try {
       const found = await proto("find", "--platform", "swiftui-mac");
       assert.equal(found.code, 0, found.out);
-      assert.equal((await proto("confirm", "project", "--all")).code, 0);
+      // Not with --all: find says that it needs the network.
+      assert.match(found.out, /Nosy[^\n]*network/);
+      assert.equal((await proto("confirm", "project", "Nosy")).code, 0);
       const made = await proto("create", "nosy", "--name", "Nosy", "--platform", "swiftui-mac", "--system", "project");
       assert.equal(made.code, 0, made.out);
       const page = path.join(work, "nosy/Pages/HomePage.swift");

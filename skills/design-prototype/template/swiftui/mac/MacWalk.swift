@@ -175,7 +175,22 @@ nonisolated final class Walk: @unchecked Sendable {
 
     // MARK: - Doing it
 
+    nonisolated(unsafe) static var settles = true
+    /// Where it is once it no longer moves: a click on something that is still scrolling or sliding in gets lost.
+    private func settled(_ node: Node) -> Node {
+        guard Self.settles else { return node }
+        var (last, same) = (node, 0)
+        for _ in 0..<40 where same < 2 {
+            Thread.sleep(forTimeInterval: 0.05)
+            guard let now = nodes().first(where: { $0.object === node.object }) else { return last }
+            same = now.frame == last.frame ? same + 1 : 0
+            last = now
+        }
+        return last
+    }
+
     private func press(_ node: Node, _ file: String, _ line: Int) throws {
+        let node = settled(node)
         if node.role == "AXSlider" { throw fail("\"\(node.name)\" is a slider, and a walk cannot drag. The user can move it with Open the app.", file, line) }
         try hit(node, file, line)
         on { Desk.menu = nil }
@@ -189,7 +204,15 @@ nonisolated final class Walk: @unchecked Sendable {
         } else if let text = node.object as? NSTextView {
             guard on({ self.post(node, to: text) }) else { throw fail("\"\(node.name)\" is covered by something else", file, line) }
         } else {
+            let look = { (when: String) in
+                let now = self.nodes().first { $0.object === node.object }
+                self.on { NSLog("PRESS %@ %@ clicked %@ now %@ hit %@ key %d first %@", when, node.name, "\(node.frame)", "\(now.map { "\($0.frame)" } ?? "gone")", "\(node.window.contentView?.superview?.hitTest(node.window.convertPoint(fromScreen: node.frame.middle)).map { "\(Swift.type(of: $0))" } ?? "nothing")", node.window === Desk.key ? 1 : 0, "\(node.window.firstResponder.map { "\(Swift.type(of: $0))" } ?? "none")") }
+            }
+            look("before")
             post(node.frame.middle, node.window)
+            look("after")
+            Thread.sleep(forTimeInterval: 0.3)
+            look("later")
         }
         try step(["kind": "tap", "label": node.name, "frame": inCanvas(node.frame)], file, line)
         if on({ Desk.menu != nil }) { throw fail("\"\(node.name)\" opens a menu. Use walk.menu(\"\(node.name)\"), then click an item.", file, line) }
