@@ -6,7 +6,17 @@ import os from "node:os";
 import path from "node:path";
 import { UserError } from "../../lib/workspace.mjs";
 
-export const HOME = process.env.PROTO_SWIFTUI_HOME ?? path.join(os.homedir(), "Library/Caches/design-prototype");
+/** With links followed, because macOS lists running programs by their real path. @returns {string} */
+function real(/** @type {string} */ folder) {
+  try {
+    return fs.realpathSync(folder);
+  } catch {
+    const parent = path.dirname(folder);
+    return parent === folder ? folder : path.join(real(parent), path.basename(folder));
+  }
+}
+
+export const HOME = real(process.env.PROTO_SWIFTUI_HOME ?? path.join(os.homedir(), "Library/Caches/design-prototype"));
 
 /** @type {Set<import("node:child_process").ChildProcess>} */
 const children = new Set();

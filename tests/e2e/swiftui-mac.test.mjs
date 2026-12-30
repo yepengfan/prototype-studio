@@ -22,7 +22,8 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
   const project = path.join(root, "project");
   const work = path.join(project, ".prototypes");
   const home = path.join(root, "home");
-  const env = { ...process.env, PROTO_SWIFTUI_HOME: home };
+  // Reached through a link, as on a Mac whose caches lie on another disk.
+  const env = { ...process.env, PROTO_SWIFTUI_HOME: path.join(root, "linked-home") };
   /** Watches for dialogs of macOS from the first test to the last. @type {import("node:child_process").ChildProcessByStdio<import("node:stream").Writable, null, null>} */
   let guard;
   /** @param {string} at @param {string[]} args @returns {Promise<{ code: number, out: string }>} */
@@ -43,6 +44,8 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
   const copies = () => execFileSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" }).split("\n").filter((line) => line.startsWith(home));
 
   before(() => {
+    fs.mkdirSync(home);
+    fs.symlinkSync(home, path.join(root, "linked-home"));
     for (const source of execFileSync("git", ["ls-files", "-co", "--exclude-standard", "examples/calendar"], { cwd: repo, encoding: "utf8" }).trim().split("\n")) {
       const target = path.join(project, path.relative("examples/calendar", source));
       fs.mkdirSync(path.dirname(target), { recursive: true });
