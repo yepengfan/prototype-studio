@@ -23,7 +23,8 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
   const work = path.join(project, ".prototypes");
   const home = path.join(root, "home");
   // Reached through a link, as on a Mac whose caches lie on another disk.
-  const env = { ...process.env, PROTO_SWIFTUI_HOME: path.join(root, "linked-home") };
+  // With a simulator name of its own: storage --clean at the end would remove the one that everybody uses.
+  const env = { ...process.env, PROTO_SWIFTUI_HOME: path.join(root, "linked-home"), PROTO_SIMULATOR_NAME: `design-prototype (mac test ${process.pid})` };
   /** Watches for dialogs of macOS from the first test to the last. @type {import("node:child_process").ChildProcessByStdio<import("node:stream").Writable, null, null>} */
   let guard;
   /** @param {string} at @param {string[]} args @returns {Promise<{ code: number, out: string }>} */
