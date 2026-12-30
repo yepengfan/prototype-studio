@@ -183,7 +183,8 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     }
   });
 
-  test("what macOS would ask the user about fails quietly in a walk, and is named in a prototype", async () => {
+  // It tries everything that brings up a dialog of macOS. Should the fence ever fail, nobody is disturbed there.
+  test("what macOS would ask the user about fails quietly in a walk, and is named in a prototype", { skip: !process.env.CI && "provokes requests for permissions; only on CI" }, async () => {
     fs.cpSync(path.join(fixtures, "NosyKit"), path.join(project, "Packages/NosyKit"), { recursive: true });
     try {
       const found = await proto("find", "--platform", "swiftui-mac");
