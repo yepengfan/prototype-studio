@@ -41,6 +41,12 @@ nonisolated func walk(_ walk: Walk) throws {
     try walk.see("Chosen: 150")
     try walk.scroll(.up)
     try walk.scroll(to: "Board 199")
+    // The header sorts, and the first row must not stay under it.
+    try walk.click("Place")
+    try walk.see("By shelf")
+    try walk.scroll(to: "Board 9, Shelf 0")
+    try walk.click("Board 9, Shelf 0")
+    try walk.see("Chosen: 9")
 
     try walk.restart()
     try walk.click("place-Notes")

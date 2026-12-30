@@ -64,8 +64,22 @@ nonisolated struct Node: @unchecked Sendable {
             }
             all.append(node)
             let children = (object.accessibilityChildren?() ?? nil) ?? []
-            if let table = object as? NSTableView { rows(of: table, children, node) }
+            if let table = object as? NSTableView {
+                rows(of: table, children, node)
+                headers(of: table, node)
+            }
             for child in children { visit(child as AnyObject, node, depth + 1) }
+        }
+        /// A header sorts its table. It has no other name than its title.
+        func headers(of table: NSTableView, _ around: Node) {
+            guard let header = table.headerView, !header.isHidden, header.frame.height > 1 else { return }
+            for (at, column) in table.tableColumns.enumerated() where !column.isHidden && !column.title.isEmpty {
+                var node = Node(object: column, window: around.window)
+                (node.role, node.label) = ("AXButton", column.title)
+                node.frame = around.window.convertToScreen(header.convert(header.headerRect(ofColumn: at), to: nil))
+                node.enabled = column.sortDescriptorPrototype != nil
+                all.append(node)
+            }
         }
         func rows(of table: NSTableView, _ children: [Any], _ around: Node) {
             for (at, child) in children.prefix(table.numberOfRows).enumerated() {
@@ -138,9 +152,12 @@ struct Area: @unchecked Sendable {
     let view: NSScrollView
     init(_ view: NSScrollView) { self.view = view }
 
-    /// What a person sees of it, in screen coordinates. A toolbar or sidebar can lie over its edges.
+    /// What lies over its edges: a toolbar, a sidebar, the header of a table.
+    private var inset: NSEdgeInsets { view.contentView.contentInsets }
+
+    /// What a person sees of it, in screen coordinates.
     var visible: CGRect {
-        let (all, inset) = (view.bounds, view.contentInsets)
+        let (all, inset) = (view.bounds, self.inset)
         let top = view.isFlipped ? inset.top : inset.bottom
         let inner = CGRect(x: all.minX + inset.left, y: all.minY + top, width: max(0, all.width - inset.left - inset.right), height: max(0, all.height - inset.top - inset.bottom))
         guard let window = view.window else { return .zero }
@@ -155,7 +172,7 @@ struct Area: @unchecked Sendable {
     /// How far it can still go.
     func reach(_ direction: Walk.Direction) -> Double {
         guard let content = view.documentView?.frame else { return 0 }
-        let (at, inset, size) = (position, view.contentInsets, view.contentView.bounds.size)
+        let (at, inset, size) = (position, self.inset, view.contentView.bounds.size)
         let far: Double = switch direction {
         case .up: at.y + inset.top - content.minY
         case .down: content.maxY + inset.bottom - (at.y + size.height)

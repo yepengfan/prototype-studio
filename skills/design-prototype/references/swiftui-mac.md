@@ -74,7 +74,7 @@ nonisolated func walk(_ walk: Walk) throws {
 |---|---|
 | `page("id")` | Wait for the page and record its picture. Needed once for every page |
 | `state("page", "state")` | Record the picture of a state. Needed once for every state in `prototype.json` |
-| `click("Save")` | Click a control by its text, label or identifier. The start of the text is enough |
+| `click("Save")` | Click a control, a row of a list or table, or the header of a sortable column, by its text, label or identifier. The start of the text is enough |
 | `menu("Options")` | Click a button or picker that opens a menu. Then `click` an item, or `closeMenu()` |
 | `rightClick("Team lunch")` | Open the context menu. Then `click` an item, or `closeMenu()` |
 | `shortcut("n")` | Command-N. Others: `shortcut("f", [.command, .shift])`, `shortcut(.escape, [])` |

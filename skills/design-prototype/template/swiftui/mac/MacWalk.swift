@@ -182,6 +182,8 @@ nonisolated final class Walk: @unchecked Sendable {
         if let (table, row) = node.row {
             guard on({ self.post(node, to: table) }) else { throw fail("the row \"\(node.name)\" is covered by something else", file, line) }
             guard wait({ self.on { table.isRowSelected(row) } }, seconds: 1.5) else { throw fail("clicking the row \"\(node.name)\" does not select it. Give the list a selection, or put a Button or NavigationLink in the row.", file, line) }
+        } else if let header = on({ (node.object as? NSTableColumn)?.tableView?.headerView }) {
+            guard on({ self.post(node, to: header) }) else { throw fail("the header \"\(node.name)\" is covered by something else", file, line) }
         } else if node.role == "AXDisclosureTriangle" {
             try turn(node, file, line)
         } else if let text = node.object as? NSTextView {
@@ -211,8 +213,8 @@ nonisolated final class Walk: @unchecked Sendable {
         }
     }
 
-    /// Since macOS 27, tables and text views wait for the real mouse before they accept a click from the queue,
-    /// so they get it directly. False if something else lies over the place.
+    /// Since macOS 27, tables, their headers and text views wait for the real mouse before they accept a click
+    /// from the queue, so they get it directly. False if something else lies over the place.
     @MainActor private func post(_ node: Node, to view: NSView) -> Bool {
         if node.window !== Desk.key, node.window.canBecomeKey { node.window.orderFront(nil) }
         let events = events(node.frame.middle, node.window)
