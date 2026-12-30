@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { compileErrors } from "../skills/design-prototype/scripts/runners/swiftui/build.mjs";
+import { handmade } from "../skills/design-prototype/scripts/runners/swiftui/checker.mjs";
 import { parseInterface } from "../skills/design-prototype/scripts/runners/swiftui/sdk.mjs";
 import { codeOnly } from "../skills/design-prototype/scripts/runners/swiftui/source.mjs";
 import { unavailable } from "../skills/design-prototype/scripts/runners/swiftui/tools.mjs";
@@ -40,6 +41,15 @@ test("every action a Mac walk records has a label on the page, in both languages
   assert.equal(steps.length, 2);
   // A tap has a place on the picture instead of a button.
   for (const kind of new Set(kinds)) if (kind !== "tap") for (const step of steps) assert.match(step, new RegExp(`^ {4}${kind}: `, "m"), kind);
+});
+
+test("a drag gesture is only suspicious when the walk drags nothing", () => {
+  const found = (/** @type {string} */ page, /** @type {string} */ walk) => handmade(walk).filter(([pattern]) => pattern.test(page)).map(([, message]) => message);
+  const drag = 'try walk.drag("Pottery class", to: "Thu 15")';
+  assert.deepEqual(found("block.gesture(DragGesture(minimumDistance: 4))", drag), []);
+  assert.deepEqual(found("LongPressGesture(minimumDuration: 0.3).sequenced(before: DragGesture())", drag), []);
+  assert.match(found("knob.gesture(DragGesture())", 'try walk.click("Save") // walk.drag("x", to: "y")').join(), /^Nothing in Walk\.swift drags this/);
+  for (const page of ["LongPressGesture().onEnded { _ in }", "row.onLongPressGesture { }", "Text(name).onTapGesture { }"]) assert.equal(found(page, drag).length, 1, page);
 });
 
 test("a package that cannot be used on the Mac says why in plain words", (t) => {

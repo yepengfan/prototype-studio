@@ -1,6 +1,6 @@
 // The screens of a walkthrough as a clickable prototype: tap where the
 // walkthrough tapped and see the screen it led to. Needs no simulator.
-import { fill, h, option, screenUrl } from "./dom.js";
+import { fill, h, option, screenUrl, svg } from "./dom.js";
 import { t } from "./strings.js";
 
 /** Fingers are bigger than some controls; a pointer is not. */
@@ -69,7 +69,23 @@ export function createClicks(getPrototype, onMove) {
     }
   }
 
-  function spot({ frame: [x, y, width, height], label, to }, size) {
+  /** What was dragged, an arrow, and where it was let go. */
+  function arrow({ frame: [x, y, width, height], end: [endX, endY] }, [wide, tall]) {
+    const from = [x + width / 2, y + height / 2];
+    const far = Math.hypot(endX - from[0], endY - from[1]);
+    const angle = (Math.atan2(endY - from[1], endX - from[0]) * 180) / Math.PI;
+    return svg("svg", { class: "drag", viewBox: `0 0 ${wide} ${tall}`, "aria-hidden": "true" },
+      ...["ground", "landing"].map((part) => svg("rect", { class: part, x: endX - width / 2, y: endY - height / 2, width, height, rx: 7 })),
+      ...["halo", "line"].map((part) => svg("g", { class: part, transform: `translate(${from}) rotate(${angle})` },
+        svg("circle", { r: 4 }),
+        svg("path", { d: `M0 0H${far - 2}M${far - 9} -6L${far} 0L${far - 9} 6` }))));
+  }
+
+  /** In words: what it was dropped on, or how far it went. */
+  const dragged = ({ label, goal, frame: [x, y, width, height], end: [endX, endY] }) => (goal ? t.dragTo(label, goal) : t.dragBy(label, Math.round(endX - x - width / 2), Math.round(endY - y - height / 2)));
+
+  function spot(action, size) {
+    const { frame: [x, y, width, height], label, to } = action;
     const grow = (start, length, limit) => {
       const wanted = Math.min(Math.max(length, TOUCH[kind]), limit);
       const from = Math.min(Math.max(0, start - (wanted - length) / 2), limit - wanted);
@@ -77,7 +93,7 @@ export function createClicks(getPrototype, onMove) {
     };
     const [left, w] = grow(x, width, size[0]);
     const [top, high] = grow(y, height, size[1]);
-    const node = h("button", { className: "spot", "aria-label": (kind === "window" ? t.click : t.tap)(label), title: label, onclick: () => go(to) });
+    const node = h("button", { className: "spot", "aria-label": action.kind === "drag" ? dragged(action) : (kind === "window" ? t.click : t.tap)(label), title: label, onclick: () => go(to) });
     node.style.cssText = `left:${left}%;top:${top}%;width:${w}%;height:${high}%`;
     return node;
   }
@@ -90,8 +106,12 @@ export function createClicks(getPrototype, onMove) {
     if (picture.getAttribute("src") !== url) picture.src = url;
     picture.alt = t.screenshotAlt(p.pages.find((x) => x.id === page)?.title ?? page, setName(set));
     const taps = actions.filter((a) => a.frame);
+    // A drag needs words as well: its arrow only shows on request, and the same thing can often be clicked too.
+    const drags = actions.filter((a) => a.kind === "drag");
+    const arrows = new Map(drags.map((a) => [a, arrow(a, size)]));
     // Small controls inside large ones, such as a button in a row, stay reachable.
-    fill(spots, ...taps.toSorted((a, b) => b.frame[2] * b.frame[3] - a.frame[2] * a.frame[3]).map((a) => spot(a, size)));
+    const area = (a) => a.frame[2] * a.frame[3];
+    fill(spots, ...arrows.values(), ...taps.toSorted((a, b) => Number(b.kind === "drag") - Number(a.kind === "drag") || area(b) - area(a)).map((a) => spot(a, size)));
     device.classList.toggle("hints", hints);
 
     const [look, windowSize] = set.split("-");
@@ -113,10 +133,13 @@ export function createClicks(getPrototype, onMove) {
 
     fill(next,
       h("button", { className: "button step", disabled: !trail.length, onclick: () => move(trail.pop()) }, t.previous),
-      actions.filter((a) => !a.frame).map((a) => h("button", { className: "button step go", onclick: () => go(a.to) }, t.step[a.kind](a.label))),
+      actions.filter((a) => !a.frame || a.kind === "drag").map((a) => {
+        const show = (on) => () => arrows.get(a)?.classList.toggle("shown", on);
+        return h("button", { className: "button step go", onclick: () => go(a.to), onpointerenter: show(true), onpointerleave: show(false), onfocus: show(true), onblur: show(false) }, t.step[a.kind](a.kind === "drag" ? dragged(a) : a.label));
+      }),
       !actions.length && h("span", { className: "muted" }, t.walkEnds),
       !actions.length && h("button", { className: "button step go", onclick: () => ((trail = []), move(0)) }, t.startAgain),
-      taps.length > 0 && taps.length === actions.length && h("span", { className: "muted" }, t.tapHint),
+      taps.length > 0 && taps.length === actions.length && !drags.length && h("span", { className: "muted" }, t.tapHint),
     );
     // The next screens are known, so moving on never waits for a picture.
     for (const a of actions) new Image().src = screenUrl(p, set, recording().screens[a.to].image);
