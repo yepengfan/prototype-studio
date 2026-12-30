@@ -80,32 +80,32 @@ jobs:
           name: screenshots-swiftui
           path: screenshots
 
-  # Does a Mac prototype build, walk and capture itself on GitHub's Macs?
+  # Mac prototypes walk themselves on the runner's own desktop, so they need no simulator.
   swiftui-mac:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      PROTO_E2E_SHOTS: ${{ github.workspace }}/screenshots
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-      - run: sw_vers && xcodebuild -version && sysctl hw.ncpu && system_profiler SPDisplaysDataType
-      - run: sh tests/probe/tree.sh "$PWD/tests/probe"
-      - run: node tests/probe/run.mjs --build --runs 1
+      - run: npm ci
+      - run: sw_vers && xcodebuild -version
+      - run: mkdir -p screenshots
+      - run: node --test --test-timeout=1200000 tests/e2e/swiftui-mac.test.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots-swiftui-mac
-          path: |
-            /tmp/design-prototype-mac/published
-            /tmp/design-prototype-mac/walk
-            /tmp/design-prototype-mac/results.json
+          path: screenshots
 
   # Merging a new version is the release. Any other merge finds nothing to do.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [check, e2e, swiftui]
+    needs: [check, e2e, swiftui, swiftui-mac]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # One release at a time, and none dropped while it waits.

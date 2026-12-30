@@ -2,8 +2,9 @@
 // xcodebuild which files make the app and which make the walk.
 import fs from "node:fs";
 import path from "node:path";
+import { IPHONE, isMac } from "./platforms.mjs";
 
-/** @typedef {{ path: string, products: string[] }} PackageUse  A local Swift package, by its folder. */
+/** @typedef {{ path: string, products: string[], inner?: string[] }} PackageUse  A local Swift package, by its folder. */
 
 /** Write only what changed, so an unchanged project is not planned again. */
 export function writeIfChanged(/** @type {string} */ file, /** @type {string} */ text) {
@@ -12,11 +13,24 @@ export function writeIfChanged(/** @type {string} */ file, /** @type {string} */
   fs.writeFileSync(file, text);
 }
 
+const iphoneSettings = (/** @type {string} */ target) => ({
+  project: { SDKROOT: "iphoneos", IPHONEOS_DEPLOYMENT_TARGET: target, TARGETED_DEVICE_FAMILY: "1" },
+  app: { INFOPLIST_KEY_UILaunchScreen_Generation: "YES", INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES", INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait" },
+});
+
+const macSettings = (/** @type {string} */ target) => ({
+  project: { SDKROOT: "macosx", MACOSX_DEPLOYMENT_TARGET: target },
+  // Without an icon in the Dock while it is walked. The copy for "Open the app" gets one.
+  app: { INFOPLIST_KEY_LSUIElement: "YES" },
+});
+
 /**
  * @param {string} dir  Where Prototype.xcodeproj goes.
- * @param {{ app: string[], walk?: string[], packages?: PackageUse[], target: string, language: string }} content  Absolute paths.
+ * @param {{ platform?: string, app: string[], walk?: string[], packages?: PackageUse[], conditions?: string[], target: string, language: string }} content
+ *   Absolute paths. `conditions` are names for #if.
  */
-export function writeProject(dir, { app, walk = [], packages = [], target, language }) {
+export function writeProject(dir, { platform = IPHONE, app, walk = [], packages = [], conditions = [], target, language }) {
+  const settings = isMac(platform) ? macSettings(target) : iphoneSettings(target);
   /** @type {Record<string, any>} */
   const objects = {};
   let count = 0;
@@ -61,7 +75,7 @@ export function writeProject(dir, { app, walk = [], packages = [], target, langu
     "Prototype",
     "application",
     app,
-    { PRODUCT_BUNDLE_IDENTIFIER: "local.design-prototype.app", INFOPLIST_KEY_UILaunchScreen_Generation: "YES", INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES", INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait" },
+    { PRODUCT_BUNDLE_IDENTIFIER: "local.design-prototype.app", ...settings.app },
     { packageProductDependencies: products },
     products.map((productRef) => add("PBXBuildFile", { productRef })),
   );
@@ -75,9 +89,7 @@ export function writeProject(dir, { app, walk = [], packages = [], target, langu
     isa: "PBXProject",
     attributes: { BuildIndependentTargetsInParallel: "1" },
     buildConfigurationList: configuration({
-      SDKROOT: "iphoneos",
-      IPHONEOS_DEPLOYMENT_TARGET: target,
-      TARGETED_DEVICE_FAMILY: "1",
+      ...settings.project,
       // Swift 5 mode on the main actor: prototype code needs no concurrency annotations.
       SWIFT_VERSION: "5.0",
       SWIFT_DEFAULT_ACTOR_ISOLATION: "MainActor",
@@ -85,6 +97,7 @@ export function writeProject(dir, { app, walk = [], packages = [], target, langu
       ENABLE_TESTABILITY: "YES",
       ALWAYS_SEARCH_USER_PATHS: "NO",
       ENABLE_USER_SCRIPT_SANDBOXING: "YES",
+      ...(conditions.length ? { SWIFT_ACTIVE_COMPILATION_CONDITIONS: conditions.join(" ") } : {}),
     }),
     // System words such as Cancel and Done follow the prototype's language.
     developmentRegion: language,

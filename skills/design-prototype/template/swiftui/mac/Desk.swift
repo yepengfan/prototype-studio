@@ -1,0 +1,189 @@
+// Part of the design-prototype skill. Keeps the windows of a walked Mac prototype where
+// nobody sees them, and makes AppKit draw them as if the app were in front. For that it
+// replaces a few AppKit methods, inside this process only. Nothing here ships in a product.
+import SwiftUI
+
+enum Desk {
+    nonisolated static func setting(_ name: String) -> String? { UserDefaults.standard.string(forKey: name) }
+    nonisolated static let walking = setting("walk-folder") != nil
+    /// Below the wallpaper. The window server still draws the windows, so they can be captured.
+    static let level = Int(CGWindowLevelForKey(.desktopWindow)) - 1
+    /// The window that has the focus as far as the prototype is concerned.
+    static weak var key: NSWindow?
+    /// The prototype's first window.
+    static weak var home: NSWindow?
+    /// A menu the app wanted to open. It would follow the real pointer, so it is not opened.
+    static var menu: NSMenu?
+    /// Something that would leave the app and show on the user's screen. It was stopped.
+    static var refused: String?
+    /// A menu item that was clicked after its menu had changed, so nothing happened.
+    static var lost: String?
+    private static var placed = Set<Int>()
+
+    // MARK: Methods that are replaced or called
+
+    private static let looks = ["_hasActiveAppearance", "_hasKeyAppearance", "hasKeyAppearance", "hasMainAppearance", "isKeyWindow", "isMainWindow"]
+    private static let popUp = "_popUpMenuRelativeToRect:inView:width:flags:selectedItemIndexProvider:"
+    /// Its other parts have different names from one macOS to the next. Both begin with the menu itself.
+    private static let lowestPopUp = "popUpMenu:atLocation:"
+    private static let setActive = "_setHasActiveAppearance:"
+    private static let changedKey = "_windowChangedKeyState"
+
+    private static let listControls = "accessibilitySetEnhancedUserInterfaceAttribute:"
+
+    /// Everything the walk relies on that a macOS update could take away, by class.
+    private static let needed: [(String, [String])] = [
+        ("NSWindow", ["setLevel:", "orderWindow:relativeTo:", "constrainFrameRect:toScreen:", "_hasActiveAppearanceForStandardWindowButton:", "backingScaleFactor", "toggleFullScreen:", "miniaturize:", setActive] + looks),
+        ("NSView", [changedKey]),
+        ("NSScreen", ["backingScaleFactor"]),
+        ("NSApplication", ["isActive", "keyWindow", "mainWindow", "activateIgnoringOtherApps:", "activate", "hide:", "requestUserAttention:", listControls]),
+        ("NSMenu", [popUp]),
+        ("NSSavePanel", ["runModal", "beginWithCompletionHandler:", "beginSheetModalForWindow:completionHandler:"]),
+        ("NSOpenPanel", ["runModal", "beginWithCompletionHandler:", "beginSheetModalForWindow:completionHandler:"]),
+        ("NSWorkspace", ["openURL:", "openURL:configuration:completionHandler:"]),
+        ("NSPrintOperation", ["runOperation", "runOperationModalForWindow:delegate:didRunSelector:contextInfo:"]),
+        ("NSSharingServicePicker", ["showRelativeToRect:ofView:preferredEdge:"]),
+    ]
+
+    /// What this macOS lacks. With any of these gone, a window could show up on the user's screen or look wrong.
+    private static var missing: [String] {
+        needed.flatMap { name, methods -> [String] in
+            guard let type = NSClassFromString(name) else { return ["the class \(name)"] }
+            return methods.filter { class_getInstanceMethod(type, NSSelectorFromString($0)) == nil }.map { "\(name) \($0)" }
+        } + (lowestPopUps.isEmpty ? ["NSCocoaMenuImpl \(lowestPopUp)"] : []) + Pictures.missing
+    }
+
+    private static var lowestPopUps: [String] {
+        var count: UInt32 = 0
+        guard let type = NSClassFromString("NSCocoaMenuImpl"), let list = class_copyMethodList(type, &count) else { return [] }
+        defer { free(list) }
+        return (0..<Int(count)).map { NSStringFromSelector(method_getName(list[$0])) }.filter { $0.hasPrefix(lowestPopUp) }
+    }
+
+    private static func replace(_ type: String, _ name: String, _ make: (IMP) -> Any) {
+        guard let method = class_getInstanceMethod(NSClassFromString(type), NSSelectorFromString(name)) else { return }
+        method_setImplementation(method, imp_implementationWithBlock(make(method_getImplementation(method))))
+    }
+
+    /// What AppKit hands out can be a private subclass with a version of its own.
+    private static func concrete(_ object: NSObject) -> String { NSStringFromClass(Swift.type(of: object)) }
+
+    /// Before any window exists. Ends the app if something is missing.
+    static func install() {
+        let missing = missing
+        guard missing.isEmpty else { WalkResult.leave(["missing": missing]) }
+        // A crash is reported by the check. Without this, macOS would show its own dialog to the user.
+        for reason in [SIGTRAP, SIGILL, SIGABRT, SIGSEGV, SIGBUS, SIGFPE] { signal(reason) { _ in _exit(70) } }
+
+        typealias SetLevel = @convention(c) (NSWindow, Selector, Int) -> Void
+        replace("NSWindow", "setLevel:") { old in
+            { (window: NSWindow, _: Int) in unsafeBitCast(old, to: SetLevel.self)(window, NSSelectorFromString("setLevel:"), level) } as @convention(block) (NSWindow, Int) -> Void
+        }
+        typealias Order = @convention(c) (NSWindow, Selector, Int, Int) -> Void
+        replace("NSWindow", "orderWindow:relativeTo:") { old in
+            { (window: NSWindow, place: Int, other: Int) in
+                window.level = .normal
+                unsafeBitCast(old, to: Order.self)(window, NSSelectorFromString("orderWindow:relativeTo:"), place, other)
+            } as @convention(block) (NSWindow, Int, Int) -> Void
+        }
+        replace("NSWindow", "constrainFrameRect:toScreen:") { _ in { (_: NSWindow, frame: NSRect, _: NSScreen?) in frame } as @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect }
+
+        for name in looks { replace("NSWindow", name) { _ in { (window: NSWindow) in active(window) } as @convention(block) (NSWindow) -> Bool } }
+        replace("NSWindow", "_hasActiveAppearanceForStandardWindowButton:") { _ in { (window: NSWindow, _: Int) in active(window) } as @convention(block) (NSWindow, Int) -> Bool }
+        // Always sharp, whatever display is connected.
+        replace("NSWindow", "backingScaleFactor") { _ in { (_: NSWindow) in 2 } as @convention(block) (NSWindow) -> CGFloat }
+        replace("NSScreen", "backingScaleFactor") { _ in { (_: NSScreen) in 2 } as @convention(block) (NSScreen) -> CGFloat }
+        replace("NSApplication", "isActive") { _ in { (_: NSApplication) in true } as @convention(block) (NSApplication) -> Bool }
+        for name in ["keyWindow", "mainWindow"] { replace("NSApplication", name) { _ in { (_: NSApplication) in key } as @convention(block) (NSApplication) -> NSWindow? } }
+        replace("NSApplication", "activateIgnoringOtherApps:") { _ in { (_: NSApplication, _: Bool) in } as @convention(block) (NSApplication, Bool) -> Void }
+        replace("NSApplication", "activate") { _ in { (_: NSApplication) in } as @convention(block) (NSApplication) -> Void }
+        replace("NSApplication", "requestUserAttention:") { _ in { (_: NSApplication, _: UInt) in 0 } as @convention(block) (NSApplication, UInt) -> Int }
+
+        // SwiftUI opens every Menu and Picker with the first. Whatever else reaches the lowest level is stopped as well.
+        replace("NSMenu", popUp) { _ in { (menu: NSMenu, _: NSRect, _: NSView?, _: Double, _: UInt, _: AnyObject?) in self.menu = menu } as @convention(block) (NSMenu, NSRect, NSView?, Double, UInt, AnyObject?) -> Void }
+        for name in lowestPopUps { replace("NSCocoaMenuImpl", name) { _ in { (_: NSObject, menu: NSMenu) in self.menu = menu } as @convention(block) (NSObject, NSMenu) -> Void } }
+
+        refuseWhatLeavesTheApp()
+    }
+
+    /// macOS 26 builds the list of controls only when an assistive app is there. The walk is one.
+    static func askForControls() { NSApp.perform(NSSelectorFromString(listControls), with: NSNumber(true)) }
+
+    /// Panels, printing, the browser and full screen belong to the system, and would show on the user's screen.
+    private static func refuseWhatLeavesTheApp() {
+        typealias Answer = @convention(block) (Int) -> Void
+        let cancel = NSApplication.ModalResponse.cancel.rawValue
+        let panel = { (it: NSSavePanel) in it is NSOpenPanel ? "an open panel" : "a save panel" }
+        for type in ["NSSavePanel", "NSOpenPanel"] {
+            replace(type, "runModal") { _ in { (it: NSSavePanel) in refuse(panel(it)); return cancel } as @convention(block) (NSSavePanel) -> Int }
+            replace(type, "beginWithCompletionHandler:") { _ in { (it: NSSavePanel, done: Answer?) in refuse(panel(it)); done?(cancel) } as @convention(block) (NSSavePanel, Answer?) -> Void }
+            replace(type, "beginSheetModalForWindow:completionHandler:") { _ in { (it: NSSavePanel, _: NSWindow?, done: Answer?) in refuse(panel(it)); done?(cancel) } as @convention(block) (NSSavePanel, NSWindow?, Answer?) -> Void }
+        }
+        replace("NSWorkspace", "openURL:") { _ in { (_: NSWorkspace, _: NSURL?) in refuse("a link in another app"); return false } as @convention(block) (NSWorkspace, NSURL?) -> Bool }
+        replace("NSWorkspace", "openURL:configuration:completionHandler:") { _ in { (_: NSWorkspace, _: NSURL?, _: AnyObject?, _: AnyObject?) in refuse("a link in another app") } as @convention(block) (NSWorkspace, NSURL?, AnyObject?, AnyObject?) -> Void }
+        for type in ["NSPrintOperation", concrete(NSPrintOperation(view: NSView()))] {
+            replace(type, "runOperation") { _ in { (_: NSPrintOperation) in refuse("the print panel"); return false } as @convention(block) (NSPrintOperation) -> Bool }
+            replace(type, "runOperationModalForWindow:delegate:didRunSelector:contextInfo:") { _ in { (_: NSPrintOperation, _: NSWindow?) in refuse("the print panel") } as @convention(block) (NSPrintOperation, NSWindow?) -> Void }
+        }
+        replace("NSSharingServicePicker", "showRelativeToRect:ofView:preferredEdge:") { _ in { (_: NSSharingServicePicker) in refuse("the share menu") } as @convention(block) (NSSharingServicePicker) -> Void }
+        replace("NSWindow", "toggleFullScreen:") { _ in { (_: NSWindow, _: AnyObject?) in refuse("full screen") } as @convention(block) (NSWindow, AnyObject?) -> Void }
+        replace("NSWindow", "miniaturize:") { _ in { (_: NSWindow, _: AnyObject?) in refuse("the Dock, to put the window away") } as @convention(block) (NSWindow, AnyObject?) -> Void }
+        replace("NSApplication", "hide:") { _ in { (_: NSApplication, _: AnyObject?) in refuse("nothing: it hides the app") } as @convention(block) (NSApplication, AnyObject?) -> Void }
+    }
+
+    private static func refuse(_ what: String) { refused = refused ?? what }
+
+    // MARK: Windows
+
+    /// The windows on show, front first.
+    static var windows: [NSWindow] {
+        let order = (NSWindow.windowNumbers(options: []) ?? []).map(\.intValue)
+        let rank = { (window: NSWindow) in order.firstIndex(of: window.windowNumber) ?? .max }
+        return NSApp.windows.filter { $0.isVisible && $0.alphaValue > 0 && $0.frame.width > 1 }.sorted { rank($0) < rank($1) }
+    }
+
+    /// A popover shares the focus with the window it points at.
+    static func isPopover(_ window: NSWindow) -> Bool { NSStringFromClass(Swift.type(of: window)).contains("Popover") }
+
+    private static func active(_ window: NSWindow) -> Bool {
+        guard let key else { return true }
+        return window === key || window === key.sheetParent || window === key.parent || key === window.parent
+    }
+
+    /// Gives the focus to the window in front, as clicking it would.
+    static func refocus() {
+        let windows = windows
+        // A second window opens over the middle of the first, so both are in the picture.
+        if let home {
+            for window in windows where window !== home && window.styleMask.contains(.titled) && window.parent == nil && window.sheetParent == nil && placed.insert(window.windowNumber).inserted {
+                window.setFrameOrigin(NSPoint(x: (home.frame.midX - window.frame.width / 2).rounded(), y: (home.frame.midY - window.frame.height / 2).rounded()))
+            }
+        }
+        let front = windows.first { $0.canBecomeKey && !isPopover($0) }
+        guard front !== key else { return }
+        let old = key
+        key = front
+        if let old { old.resignKey(); old.resignMain() }
+        if let front { front.becomeKey(); front.becomeMain() }
+        // The title bar only looks again when it is told that the appearance changed.
+        typealias SetActive = @convention(c) (NSWindow, Selector, Bool) -> Void
+        for window in windows {
+            let set = NSSelectorFromString(setActive)
+            unsafeBitCast(window.method(for: set), to: SetActive.self)(window, set, active(window))
+            NotificationCenter.default.post(name: active(window) ? NSWindow.didBecomeMainNotification : NSWindow.didResignMainNotification, object: window)
+            NotificationCenter.default.post(name: active(window) ? NSWindow.didBecomeKeyNotification : NSWindow.didResignKeyNotification, object: window)
+            if let frame = window.contentView?.superview { redraw(frame) }
+        }
+    }
+
+    private static func redraw(_ view: NSView) {
+        view.perform(NSSelectorFromString(changedKey))
+        view.needsDisplay = true
+        view.subviews.forEach(redraw)
+    }
+
+    /// A window that is not where it should be, in plain words. The user could see it.
+    static var exposed: String? {
+        windows.first { $0.level.rawValue > level }.map { "The window \"\($0.title)\" did not stay below the wallpaper, so the walk was stopped at once." }
+    }
+}

@@ -3,7 +3,7 @@
 // lives in ./browser, everything Xcode specific in ./swiftui.
 import { UserError } from "../lib/workspace.mjs";
 import * as browser from "./browser/index.mjs";
-import * as swiftui from "./swiftui/index.mjs";
+import { iphone, mac } from "./swiftui/index.mjs";
 
 /**
  * @typedef {import("../lib/workspace.mjs").Workspace} Workspace
@@ -31,11 +31,14 @@ import * as swiftui from "./swiftui/index.mjs";
  * @property {string} [quickNote]  What a quick walk covers. Missing when there is none.
  * @property {(ws: Workspace, info: Prototype) => Promise<string>} [preview]
  *   Build if stale; returns a folder with index.html. Without it, the user reviews clickable screenshots from the walk.
+ * @property {(ws: Workspace, info: Prototype) => Promise<{ built: boolean }>} [open]
+ *   Start the prototype as a real app on this machine, exactly the version in the screenshots. Only ever on a person's request.
+ *   Fails with an error that has a `code` for the review page.
  * @property {{ use: () => Promise<string[]>, clean: () => Promise<void> }} [storage]  Space used outside the project.
  */
 
 /** @type {Runner[]} */
-const RUNNERS = [browser, swiftui];
+const RUNNERS = [browser, iphone, mac];
 const NOT_YET = ["compose"];
 
 export function runnerFor(/** @type {string} */ platform) {

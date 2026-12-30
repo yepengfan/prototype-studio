@@ -1,32 +1,36 @@
-// Shows the items of a real NSMenu in a window of its own. A real open menu follows the real
-// pointer and takes the keyboard, so a walk must not open one. The items, their marks, their
-// shortcuts and their actions are real; only the look is drawn.
+// Part of the design-prototype skill. Shows the items of a real NSMenu in a window of its
+// own. A real open menu follows the real pointer and takes the keyboard, so a walk must not
+// open one. The items, their marks, shortcuts and actions are real; only the look is drawn.
 import SwiftUI
 
 enum MenuDrawing {
     private(set) static var panel: NSPanel?
+    /// Its items lose their action when it goes away.
+    private static var shown: NSMenu?
 
-    static func show(_ menu: NSMenu, below control: CGRect, on parent: NSWindow, pointer: Bool) {
+    /// `point` is the top left corner, in screen coordinates.
+    static func show(_ menu: NSMenu, at point: CGPoint, on parent: NSWindow) {
         close()
         menu.delegate?.menuNeedsUpdate?(menu)
         menu.update()
         let content = NSHostingView(rootView: MenuList(items: menu.items.filter { !$0.isHidden }) { item in
+            if let inner = item.submenu { return show(inner, at: CGPoint(x: point.x + 24, y: point.y - 24), on: parent) }
             close()
-            if let at = item.menu?.index(of: item) { item.menu?.performActionForItem(at: at) }
+            // SwiftUI may have made the items anew in the meantime.
+            guard let at = menu.items.firstIndex(of: item) ?? menu.items.firstIndex(where: { $0.title == item.title }) else { Desk.lost = item.title; return }
+            menu.performActionForItem(at: at)
         })
         let size = content.fittingSize
-        let start = pointer ? CGPoint(x: control.midX, y: control.midY) : CGPoint(x: control.minX, y: control.minY - 4)
         // A menu never leaves the screen; here, the window's own width stands for it.
-        let left = min(start.x, max(parent.frame.maxX - size.width - 4, parent.frame.minX))
-        let panel = NSPanel(contentRect: CGRect(x: left, y: start.y - size.height, width: size.width, height: size.height), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let left = min(point.x, max(parent.frame.maxX - size.width - 4, parent.frame.minX))
+        let panel = NSPanel(contentRect: CGRect(x: left, y: point.y - size.height, width: size.width, height: size.height), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.contentView = content
-        panel.setAccessibilityIdentifier("menu-drawing")
         parent.addChildWindow(panel, ordered: .above)
-        self.panel = panel
+        (self.panel, shown) = (panel, menu)
     }
 
     static func close() {
@@ -54,6 +58,7 @@ private struct MenuList: View {
                             if let image = item.image { Image(nsImage: image) }
                             Text(item.title)
                             Spacer(minLength: 24)
+                            if !item.keyEquivalent.isEmpty { Text(shortcut(item)).foregroundStyle(.secondary) }
                             if item.hasSubmenu { Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)) }
                         }
                         .padding(.horizontal, 10)
@@ -62,6 +67,7 @@ private struct MenuList: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!item.isEnabled)
+                    .accessibilityLabel(item.title)
                 }
             }
         }
@@ -70,5 +76,12 @@ private struct MenuList: View {
         .fixedSize()
         .background(.regularMaterial, in: .rect(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.12), lineWidth: 0.5) }
+    }
+
+    private func shortcut(_ item: NSMenuItem) -> String {
+        let flags = item.keyEquivalentModifierMask
+        var modifiers: EventModifiers = []
+        for (from, to) in [(NSEvent.ModifierFlags.control, EventModifiers.control), (.option, .option), (.shift, .shift), (.command, .command)] where flags.contains(from) { modifiers.insert(to) }
+        return Keys.name(KeyEquivalent(Character(item.keyEquivalent)), modifiers)
     }
 }

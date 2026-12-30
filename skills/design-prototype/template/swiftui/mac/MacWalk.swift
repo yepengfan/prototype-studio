@@ -1,388 +1,523 @@
-// The walk of a Mac prototype, inside the app itself. Same helpers as on iPhone: every
-// action uses a real control through real events of this app and records a screenshot.
-import Accelerate
+// Part of the design-prototype skill. The walk of a Mac prototype, inside the app itself:
+// every action uses a real control through real events of this app, and records a picture.
 import SwiftUI
 
 nonisolated struct WalkError: Error { let message: String; let file: String; let line: Int }
 private nonisolated struct NextPart: Error {}
 
+/// The helpers a Mac prototype's Walk.swift uses.
 nonisolated final class Walk: @unchecked Sendable {
-    struct Node {
-        let object: AnyObject, window: NSWindow, role: String, label: String, title: String, id: String, value: String, placeholder: String
-        /// In screen coordinates, from the bottom left.
-        let frame: CGRect
-        let enabled: Bool
-        var beside = ""
-        var name: String { [label, title, placeholder, beside, id].first { !$0.isEmpty } ?? "" }
-    }
-
-    private let folder = URL(fileURLWithPath: Desk.setting("walk-folder") ?? "/tmp")
-    /// A restart needs a new process. Each one runs a single part of the walk and skips the others.
-    private let wanted = Int(Desk.setting("walk-part") ?? "0") ?? 0
-    private var part = 0
-    private var skipping: Bool { part != wanted }
-    private let size: CGSize = {
-        let parts = (Desk.setting("walk-size") ?? "1200x760").split(separator: "x").compactMap { Double($0) }
-        return CGSize(width: parts[0], height: parts[1])
-    }()
-    /// Room around the window for its shadow, and for popovers that reach over its edge.
-    private let margin = 56.0
-    private var canvas = CGRect.zero
+    /// "light-small", "dark-small", "light-large" or "dark-large".
+    let set: String
 
     // MARK: Pages and states
 
+    /// Wait for a page and record its picture. The id is the one in prototype.json.
     func page(_ id: String, file: String = #filePath, line: Int = #line) throws {
-        if skipping { return }
-        guard wait({ self.marked().contains(id) }) else { throw fail("expected page \"\(id)\", but the app shows \(marked())", file, line) }
+        guard try begin(file, line) else { return }
+        guard wait({ self.marked().contains(id) }) else { throw fail("expected page \"\(id)\", but \(showing())", file, line) }
         name(id, nil)
     }
 
+    /// Record the current picture as a state of a page, such as an open sheet or an error.
     func state(_ page: String, _ state: String, file: String = #filePath, line: Int = #line) throws {
-        if skipping { return }
-        guard wait({ self.marked().contains(page) }) else { throw fail("state \"\(state)\" belongs to page \"\(page)\", but the app shows \(marked())", file, line) }
+        guard try begin(file, line) else { return }
+        guard wait({ self.marked().contains(page) }) else { throw fail("state \"\(state)\" belongs to page \"\(page)\", but \(showing())", file, line) }
         name(page, state)
     }
 
-    func restart(state: String = "") throws {
+    /// Start the app again from its first page, optionally with `Prototype.state` set.
+    func restart(state: String = "", file: String = #filePath, line: Int = #line) throws {
+        // Every restart is a new process. Each one runs a single part of the walk and skips the others.
         if part == wanted {
+            try begin(file, line)
             throw NextPart()
         }
         part += 1
         plan.append(state)
     }
-    /// The states of all restarts, collected when no part is wanted, so the parts can run side by side.
-    private var plan: [String] = []
 
     // MARK: Actions
 
-    func tap(_ name: String, file: String = #filePath, line: Int = #line) throws {
-        if skipping { return }
-        let node = try control(name, file, line)
-        let area = node.frame
-        try hit(node, file, line)
-        click(node, .leftMouseDown, .leftMouseUp)
-        step(["kind": "tap", "label": node.name, "frame": inCanvas(area)])
+    /// Click a control by the text it shows, its accessibility label or its identifier.
+    func click(_ name: String, file: String = #filePath, line: Int = #line) throws {
+        guard try begin(file, line) else { return }
+        try press(control(name, file, line), file, line)
     }
 
-    /// Click a button that opens a menu, or right-click any control. The menu shows as a drawing of the
-    /// real items; `tap` one of them next, or `closeMenu()`.
-    func menu(_ name: String, right: Bool = false, file: String = #filePath, line: Int = #line) throws {
-        if skipping { return }
+    /// Click a button that opens a menu. The menu shows as a drawing of its real items:
+    /// `click` one of them next, or `closeMenu()`.
+    func menu(_ name: String, file: String = #filePath, line: Int = #line) throws {
+        guard try begin(file, line) else { return }
         let node = try control(name, file, line)
         try hit(node, file, line)
         on { Desk.menu = nil }
-        if right {
-            on {
-                // What AppKit does on a right click: ask the view under the pointer, then the views around it.
-                let place = node.window.convertPoint(fromScreen: CGPoint(x: node.frame.midX, y: node.frame.midY))
-                guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: node.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1), let root = node.window.contentView?.superview else { return }
-                var view = root.hitTest(place)
-                while let at = view, Desk.menu == nil { Desk.menu = at.menu(for: event); view = at.superview }
-            }
-        } else { click(node, .leftMouseDown, .leftMouseUp) }
-        if Desk.setting("walk-real-menu") != nil { return realMenu() }
-        guard wait({ self.on { Desk.menu != nil } }) else { throw fail("\"\(name)\" opened no menu", file, line) }
-        let area = node.frame
-        on { MenuDrawing.show(Desk.menu!, below: node.frame, on: node.window, pointer: right) }
-        step(right ? ["kind": "other", "label": "Right-click \(node.name)"] : ["kind": "tap", "label": node.name, "frame": inCanvas(area)])
+        post(node.frame.middle, node.window)
+        try drawMenu(of: node, right: false, file, line)
+        try step(["kind": "tap", "label": node.name, "frame": inCanvas(node.frame)], file, line)
     }
 
-    /// Only for the experiment: what happens when a menu really opens.
-    private func realMenu() {
-        Thread.sleep(forTimeInterval: 0.6)
+    /// Right-click any control or row, and show its context menu.
+    func rightClick(_ name: String, file: String = #filePath, line: Int = #line) throws {
+        guard try begin(file, line) else { return }
+        let node = try control(name, file, line)
+        try hit(node, file, line)
         on {
-            Desk.log.append("tracking mode \(RunLoop.main.currentMode?.rawValue ?? "-")")
-            for window in NSApp.windows where window.isVisible { Desk.log.append("open \(Swift.type(of: window)) \(NSStringFromRect(window.frame)) level \(window.level.rawValue)") }
+            // What AppKit does on a right click: ask the view under the pointer, then the views around it.
+            Desk.menu = nil
+            let place = node.window.convertPoint(fromScreen: node.frame.middle)
+            guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: node.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1), let root = node.window.contentView?.superview else { return }
+            var view = root.hitTest(place)
+            while let at = view, Desk.menu == nil { Desk.menu = at.menu(for: event); view = at.superview }
         }
-        save(on { self.capture() }, "_real-menu.png")
-        on { Desk.tracked?.cancelTrackingWithoutAnimation() }
+        try drawMenu(of: node, right: true, file, line)
+        try step(["kind": "rightClick", "label": node.name], file, line)
     }
 
-    func closeMenu() {
-        if skipping { return }
+    /// Close an open menu without choosing anything.
+    func closeMenu(file: String = #filePath, line: Int = #line) throws {
+        guard try begin(file, line) else { return }
+        guard on({ MenuDrawing.panel != nil }) else { throw fail("no menu is open", file, line) }
         on { MenuDrawing.close() }
-        step(["kind": "other", "label": "Close the menu"])
+        try step(["kind": "closeMenu", "label": ""], file, line)
     }
 
-    func shortcut(_ key: String, _ flags: NSEvent.ModifierFlags = .command, _ text: String, file: String = #filePath, line: Int = #line) throws {
-        if skipping { return }
+    /// Press a keyboard shortcut, written as in SwiftUI: `shortcut("n")` is Command-N,
+    /// `shortcut("f", [.command, .shift])`, `shortcut(.escape, [])`.
+    func shortcut(_ key: KeyEquivalent, _ modifiers: EventModifiers = .command, file: String = #filePath, line: Int = #line) throws {
+        guard try begin(file, line) else { return }
+        let text = Keys.name(key, modifiers)
         let used = on { () -> Bool in
-            guard let window = Desk.key, let event = self.key(key, window, flags) else { return false }
+            guard let window = Desk.key, let event = Keys.event(key, modifiers, window) else { return false }
             return window.performKeyEquivalent(with: event) || NSApp.mainMenu?.performKeyEquivalent(with: event) == true
         }
         guard used else { throw fail("nothing reacts to the shortcut \(text)", file, line) }
-        step(["kind": "other", "label": "Press \(text)"])
+        try step(["kind": "shortcut", "label": text], file, line)
     }
 
-    func type(_ text: String, into field: String, file: String = #filePath, line: Int = #line) throws {
-        if skipping { return }
+    /// Type into a field, found by its label, placeholder or identifier. `replacing` empties
+    /// it first; `submit` presses Return afterwards.
+    func type(_ text: String, into field: String, replacing: Bool = false, submit: Bool = false, file: String = #filePath, line: Int = #line) throws {
+        guard try begin(file, line) else { return }
         let node = try control(field, fields: true, file, line)
-        if on({ (node.window.firstResponder as? NSView).map { !node.window.convertToScreen($0.convert($0.bounds, to: nil)).intersects(node.frame) } ?? true }) { try tap(field, file: file, line: line) }
-        // Through the text system, as the keyboard does at the end of its way. Single key events lost letters
-        // while SwiftUI was updating the field.
-        guard wait({ self.on { node.window.firstResponder is NSTextInputClient } }) else { throw fail("\"\(field)\" did not take the focus", file, line) }
-        on { (node.window.firstResponder as? NSTextInputClient)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
-        guard wait({ self.nodes().contains { Self.fields.contains($0.role) && $0.value.contains(text) } }) else { throw fail("typed \"\(text)\" into \"\(field)\", but the field does not show it", file, line) }
-        step(["kind": "type", "label": text])
+        if !focused(node) { try press(node, file, line) }
+        guard wait({ self.focused(node) }) else { throw fail("\"\(field)\" did not take the focus", file, line) }
+        // Through the text system, as the keyboard does at the end of its way. Single key events lost
+        // letters while SwiftUI was updating the field.
+        on {
+            guard let input = node.window.firstResponder as? NSTextView else { return }
+            if replacing { input.selectAll(nil) }
+            input.insertText(text, replacementRange: input.selectedRange())
+        }
+        guard wait({ text.isEmpty || self.nodes().contains { Self.fields.contains($0.role) && $0.value.contains(text) && ($0.object === node.object || $0.frame.intersects(node.frame.insetBy(dx: 4, dy: 4))) } }) else { throw fail("typed \"\(text)\" into \"\(field)\", but the field does not show it", file, line) }
+        if submit { on { (node.window.firstResponder as? NSTextView)?.insertNewline(nil) } }
+        try step(text.isEmpty ? ["kind": "clear", "label": node.name] : ["kind": "type", "label": text], file, line)
     }
 
+    enum Direction: String { case up, down, left, right }
+
+    /// Scroll by most of what is visible. `.down` shows what is further down. With `in`, the
+    /// area around that text or control; otherwise the largest one that can scroll.
+    func scroll(_ direction: Direction, in name: String? = nil, file: String = #filePath, line: Int = #line) throws {
+        guard try begin(file, line) else { return }
+        let area: Area
+        if let name {
+            guard wait({ self.named(name).contains { !$0.areas.isEmpty } }), let found = named(name).first(where: { !$0.areas.isEmpty })?.areas.last else { throw fail("nothing that scrolls contains \"\(name)\"", file, line) }
+            area = found
+        } else {
+            guard let found = areas().first(where: { area in self.on { area.reach(direction) > 0 } }) ?? areas().first else { throw fail("nothing on the screen scrolls", file, line) }
+            area = found
+        }
+        // In a large window everything can fit, so there is nothing to do. At the end of a long page it is a mistake.
+        let back: Direction = switch direction { case .up: .down; case .down: .up; case .left: .right; case .right: .left }
+        if on({ area.reach(direction) == 0 && area.reach(back) == 0 }) { return refresh() }
+        guard on({ area.reach(direction) > 0 }) else { throw fail("this area cannot scroll further \(direction.rawValue)", file, line) }
+        let far = on { (direction == .up || direction == .down ? area.visible.height : area.visible.width) * 0.8 }
+        move(area, direction, far)
+        try step(["kind": "scroll", "label": direction.rawValue], file, line)
+    }
+
+    /// Scroll until a text or a control is visible. `click` and `see` do this by themselves.
+    func scroll(to name: String, file: String = #filePath, line: Int = #line) throws {
+        try see(name, file: file, line: line)
+    }
+
+    // MARK: Checks
+
+    /// Wait until a text is on the screen, or fail. Scrolls to it if needed.
     func see(_ text: String, file: String = #filePath, line: Int = #line) throws {
-        if skipping { return }
-        guard wait({ self.shows(text) }) else { throw fail("never saw \"\(text)\"", file, line) }
+        guard try begin(file, line) else { return }
+        let search = { self.named(text) }
+        guard var found = find(search) else { throw fail("never saw \"\(text)\"", file, line) }
+        // Prefer one that shows already.
+        found = search().first { $0.visible } ?? found
+        guard reveal(found, again: search) != nil else { throw fail("\"\(text)\" is there, but it cannot be scrolled into view", file, line) }
         refresh()
     }
 
+    /// Wait until a text is no longer in the app, or fail.
     func gone(_ text: String, file: String = #filePath, line: Int = #line) throws {
-        if skipping { return }
-        guard wait({ !self.shows(text) }) else { throw fail("\"\(text)\" is still on the screen", file, line) }
+        guard try begin(file, line) else { return }
+        guard wait({ self.named(text).isEmpty }) else { throw fail("\"\(text)\" is still on the screen", file, line) }
         refresh()
     }
 
-    // MARK: - Events
+    // MARK: What a Mac walk cannot do, said by the compiler
+
+    @available(*, unavailable, renamed: "click") func tap(_ name: String) throws {}
+    @available(*, unavailable, message: "On the Mac, use scroll(.down) or scroll(to:)") func swipe(_ direction: Direction) throws {}
+    @available(*, unavailable, message: "On the Mac, click what leads back, or use closeMenu() or shortcut(.escape, [])") func back() throws {}
+    @available(*, unavailable, message: "A Mac walk cannot drag, so it cannot move a slider. The user can, with Open the app") func slide(_ name: String, to position: Double) throws {}
+    @available(*, unavailable, message: "A Mac walk cannot drag. The user can, with Open the app") func drag(_ name: String, to target: String) throws {}
+    @available(*, unavailable, message: "A Mac walk cannot hover. The user can, with Open the app") func hover(_ name: String) throws {}
+    @available(*, unavailable, message: "A Mac walk cannot double-click. Offer the same action in a menu or with a button") func doubleClick(_ name: String) throws {}
+    @available(*, unavailable, message: "A Mac walk has no other actions than click, menu, rightClick, type, shortcut and scroll") func other(_ text: String, _ action: () throws -> Void) throws {}
+
+    // MARK: - Doing it
+
+    private func press(_ node: Node, _ file: String, _ line: Int) throws {
+        if node.role == "AXSlider" { throw fail("\"\(node.name)\" is a slider, and a walk cannot drag. The user can move it with Open the app.", file, line) }
+        try hit(node, file, line)
+        on { Desk.menu = nil }
+        if let (table, row) = node.row {
+            guard on({ self.post(node, to: table) }) else { throw fail("the row \"\(node.name)\" is covered by something else", file, line) }
+            guard wait({ self.on { table.isRowSelected(row) } }, seconds: 1.5) else { throw fail("clicking the row \"\(node.name)\" does not select it. Give the list a selection, or put a Button or NavigationLink in the row.", file, line) }
+        } else if node.role == "AXDisclosureTriangle" {
+            try turn(node, file, line)
+        } else if let text = node.object as? NSTextView {
+            guard on({ self.post(node, to: text) }) else { throw fail("\"\(node.name)\" is covered by something else", file, line) }
+        } else {
+            post(node.frame.middle, node.window)
+        }
+        try step(["kind": "tap", "label": node.name, "frame": inCanvas(node.frame)], file, line)
+        if on({ Desk.menu != nil }) { throw fail("\"\(node.name)\" opens a menu. Use walk.menu(\"\(node.name)\"), then click an item.", file, line) }
+    }
 
     private var number = 0
-    private func click(_ node: Node, _ down: NSEvent.EventType, _ up: NSEvent.EventType) {
+    private func post(_ place: CGPoint, _ window: NSWindow) {
         on {
-            if node.window !== Desk.key, node.window.canBecomeKey { node.window.orderFront(nil) }
-            let place = node.window.convertPoint(fromScreen: CGPoint(x: node.frame.midX, y: node.frame.midY))
-            self.number += 1
+            if window !== Desk.key, window.canBecomeKey { window.orderFront(nil) }
             // Into this app's own queue: a control that tracks the mouse finds the button going up there.
-            for (type, pressure) in [(down, Float(1)), (up, 0)] {
-                if let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: node.window.windowNumber, context: nil, eventNumber: self.number, clickCount: 1, pressure: pressure) { NSApp.postEvent(event, atStart: false) }
-            }
+            for event in self.events(place, window) { NSApp.postEvent(event, atStart: false) }
         }
     }
 
-    @MainActor private func key(_ text: String, _ window: NSWindow, _ flags: NSEvent.ModifierFlags) -> NSEvent? {
-        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: 0)
+    @MainActor private func events(_ place: CGPoint, _ window: NSWindow) -> [NSEvent] {
+        number += 1
+        return [(NSEvent.EventType.leftMouseDown, Float(1)), (.leftMouseUp, 0)].compactMap { type, pressure in
+            NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: pressure)
+        }
     }
 
-    /// Would a click there reach the control? Another window or a view on top would take it.
+    /// Since macOS 27, tables and text views wait for the real mouse before they accept a click from the queue,
+    /// so they get it directly. False if something else lies over the place.
+    @MainActor private func post(_ node: Node, to view: NSView) -> Bool {
+        if node.window !== Desk.key, node.window.canBecomeKey { node.window.orderFront(nil) }
+        let events = events(node.frame.middle, node.window)
+        guard let root = node.window.contentView?.superview, events.count == 2, let hit = root.hitTest(events[0].locationInWindow), hit.isDescendant(of: view) else { return false }
+        // What a window does with a click: first the focus, then the event.
+        if view.acceptsFirstResponder { node.window.makeFirstResponder(view) }
+        NSApp.postEvent(events[1], atStart: false)
+        view.mouseDown(with: events[0])
+        return true
+    }
+
+    /// Only the small triangle reacts, not the text beside it, and nothing says where in the row it is.
+    private func turn(_ node: Node, _ file: String, _ line: Int) throws {
+        let turned = { self.nodes().first { $0.object === node.object }.map { $0.value != node.value } ?? true }
+        for x in stride(from: node.frame.minX + 4, to: node.frame.maxX, by: 6) {
+            post(CGPoint(x: x, y: node.frame.midY), node.window)
+            if wait(turned, seconds: 0.25) { return }
+        }
+        guard wait(turned, seconds: 1) else { throw fail("clicking \"\(node.name)\" does not open or close it", file, line) }
+    }
+
+    private func drawMenu(of node: Node, right: Bool, _ file: String, _ line: Int) throws {
+        guard wait({ self.on { Desk.menu != nil } }) else { throw fail("\"\(node.name)\" opened no menu", file, line) }
+        on { MenuDrawing.show(Desk.menu!, at: right ? node.frame.middle : CGPoint(x: node.frame.minX, y: node.frame.minY - 4), on: node.window) }
+    }
+
+    /// Would a click there reach the control? Another window, a sheet or the edge of a scroll area would take it.
     private func hit(_ node: Node, _ file: String, _ line: Int) throws {
-        let middle = CGPoint(x: node.frame.midX, y: node.frame.midY)
+        let middle = node.frame.middle
         let problem: String? = on {
             guard node.enabled else { return "is disabled" }
-            if let top = Desk.windows.first(where: { $0.frame.contains(middle) && $0.isVisible }), top !== node.window { return "is covered by the window \"\(top.title)\"" }
-            if let sheet = node.window.attachedSheet { return "is blocked by an open sheet \(sheet.title)" }
+            if let top = Desk.windows.first(where: { $0.frame.contains(middle) }), top !== node.window { return "is covered by \(top.title.isEmpty ? "another window" : "the window \"\(top.title)\"")" }
+            if node.window.attachedSheet != nil { return "is blocked by an open sheet" }
             guard node.window.frame.contains(middle) else { return "is outside its window" }
+            guard node.clip.contains(middle) else { return "is scrolled out of view" }
             return nil
         }
         if let problem { throw fail("\"\(node.name)\" \(problem)", file, line) }
     }
+
+    private func focused(_ node: Node) -> Bool {
+        on {
+            guard let view = node.window.firstResponder as? NSTextView else { return false }
+            // Fields can touch each other, so most of it has to be inside.
+            let (own, shared) = { ($0, $0.intersection(node.frame)) }(node.window.convertToScreen(view.convert(view.visibleRect, to: nil)))
+            return !shared.isNull && shared.width * shared.height > 0.5 * min(own.width * own.height, node.frame.width * node.frame.height)
+        }
+    }
+
+    // MARK: - Scrolling
+
+    private func areas() -> [Area] {
+        on {
+            guard let window = MenuDrawing.panel ?? Desk.key, let root = window.contentView?.superview else { return [] }
+            var found: [NSScrollView] = []
+            @MainActor func visit(_ view: NSView) {
+                if view.isHiddenOrHasHiddenAncestor { return }
+                if let scroll = view as? NSScrollView { found.append(scroll) }
+                view.subviews.forEach(visit)
+            }
+            visit(root)
+            return found.map(Area.init).filter { $0.visible.width > 8 && $0.visible.height > 8 }.sorted { $0.visible.width * $0.visible.height > $1.visible.width * $1.visible.height }
+        }
+    }
+
+    private func move(_ area: Area, _ direction: Direction, _ points: Double) {
+        let before = on { area.position }
+        on { area.turn(direction, points) }
+        // SwiftUI applies it with its next update.
+        _ = wait({ self.on { area.position != before } }, seconds: 0.6)
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+
+    /// Wait for something to appear; then look further down, because long lists only create what is near the screen.
+    private func find(_ search: () -> [Node]) -> Node? {
+        if wait({ !search().isEmpty }, seconds: 1.5) { return search().first }
+        for area in areas() {
+            let start = on { area.position }
+            for _ in 0..<60 {
+                guard on({ area.reach(.down) > 0 }) else { break }
+                move(area, .down, on { area.visible.height * 0.8 })
+                if let found = search().first { return found }
+            }
+            on { area.position = start }
+        }
+        return wait({ !search().isEmpty }) ? search().first : nil
+    }
+
+    /// Scroll until all of it shows, or as much as fits. A step of its own, so the next frame fits its picture.
+    private func reveal(_ node: Node, again: () -> [Node]) -> Node? {
+        var node = node
+        for _ in 0..<12 where !node.visible {
+            // Areas can lie inside each other. The innermost that can move brings it closer.
+            var moved = false
+            for area in node.areas.reversed() where on({ !node.fits(area.visible) }) {
+                let (all, before) = on { (area.visible, area.position) }
+                // A little more than needed, so nothing sits right at the edge.
+                let (part, seen) = (node.frame, all.insetBy(dx: 0, dy: min(8, all.height / 8)))
+                var ways: [(Direction, Double)] = []
+                if part.minY < all.minY - 1, part.maxY < all.maxY { ways.append((.down, min(seen.minY - part.minY, seen.maxY - part.maxY))) }
+                if part.maxY > all.maxY + 1 { ways.append((.up, part.maxY - seen.maxY)) }
+                if part.maxX > all.maxX + 1 { ways.append((.right, min(part.maxX - all.maxX, max(part.minX - all.minX, 1)))) }
+                if part.minX < all.minX - 1, part.maxX < all.maxX { ways.append((.left, all.minX - part.minX)) }
+                guard let (direction, points) = ways.first(where: { way in on { area.reach(way.0) > 0 } }) else { continue }
+                move(area, direction, max(points, 1))
+                guard on({ area.position != before }) else { continue }
+                (moved, scrolled) = (true, direction)
+                break
+            }
+            let now = again()
+            guard moved, let next = now.first(where: { $0.object === node.object }) ?? now.min(by: { $0.frame.distance(to: node.frame) < $1.frame.distance(to: node.frame) }) else { break }
+            node = next
+        }
+        if let direction = scrolled {
+            scrolled = nil
+            screens[screens.count - 1]["action"] = ["kind": "scroll", "label": direction.rawValue]
+            record(key: "\(wanted).\(steps)+")
+        }
+        return node.visible ? node : nil
+    }
+    private var scrolled: Direction?
 
     // MARK: - Finding
 
     private static let controls: Set<String> = ["AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXLink", "AXTextField", "AXTextArea", "AXSlider", "AXIncrementor", "AXDisclosureTriangle", "AXTab", "AXComboBox", "AXSwitch", "AXDateTimeArea", "AXColorWell"]
     private static let fields: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox"]
 
-    func nodes() -> [Node] {
-        on {
-            var all: [Node] = []
-            var seen = Set<ObjectIdentifier>()
-            func visit(_ object: AnyObject, _ window: NSWindow, _ depth: Int) {
-                guard depth < 60, seen.insert(ObjectIdentifier(object)).inserted else { return }
-                // Asked by name: SwiftUI's own nodes do not declare the protocol, and some texts are attributed strings.
-                let text = { (name: String) -> String in
-                    let selector = NSSelectorFromString(name)
-                    guard object.responds(to: selector), let value = object.perform(selector)?.takeUnretainedValue() else { return "" }
-                    return (value as? String) ?? (value as? NSAttributedString)?.string ?? (value as? NSNumber)?.stringValue ?? ""
-                }
-                // Rows of a list only speak the older form of the protocol.
-                if !object.responds(to: NSSelectorFromString("accessibilityChildren")) || text("accessibilityRole").isEmpty, let old = object as? NSObject, old.responds(to: NSSelectorFromString("accessibilityAttributeValue:")) {
-                    let children = old.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: "AXChildren")?.takeUnretainedValue() as? [AnyObject] ?? []
-                    for child in children { visit(child, window, depth + 1) }
-                    return
-                }
-                all.append(Node(object: object, window: window, role: text("accessibilityRole"), label: text("accessibilityLabel"), title: text("accessibilityTitle"), id: text("accessibilityIdentifier"), value: text("accessibilityValue"), placeholder: text("accessibilityPlaceholderValue"), frame: object.accessibilityFrame?() ?? .zero, enabled: object.isAccessibilityEnabled?() ?? true))
-                for child in (object.accessibilityChildren?() ?? nil) ?? [] { visit(child as AnyObject, window, depth + 1) }
-            }
-            for window in Desk.windows { visit(window, window, 0) }
-            // In a form, a control's name is the text beside it, for the user too.
-            return all.map { node in
-                guard node.name.isEmpty || node.role == "AXTextField", Self.controls.contains(node.role) else { return node }
-                let beside = all.filter { $0.role == "AXStaticText" && $0.window === node.window && $0.frame.maxX <= node.frame.minX + 1 && abs($0.frame.midY - node.frame.midY) < 8 }.max { $0.frame.maxX < $1.frame.maxX }
-                guard let beside, !beside.value.isEmpty else { return node }
-                var named = node
-                named.beside = beside.value
-                return named
-            }
-        }
+    private func nodes() -> [Node] { on { Node.all(controls: Self.controls) } }
+
+    /// Whatever shows this text, controls or not.
+    private func named(_ text: String) -> [Node] {
+        nodes().filter { [$0.label, $0.title, $0.value.isEmpty ? $0.placeholder : $0.value].contains { $0.localizedCaseInsensitiveContains(text) } && $0.role != "AXWindow" }
     }
 
     private func marked() -> [String] {
-        let all = nodes()
-        let front = on { Desk.key }
-        let pages = all.filter { $0.id.hasPrefix("prototype-page-") }
+        let pages = nodes().filter { $0.id.hasPrefix(Node.mark) }
         // With several windows open, the page is the one of the window in front.
+        let front = on { Desk.key }
         let own = pages.filter { $0.window === front }
-        return (own.isEmpty ? pages : own).map { String($0.id.dropFirst("prototype-page-".count)) }
+        return (own.isEmpty ? pages : own).map { String($0.id.dropFirst(Node.mark.count)) }
     }
 
-    private func shows(_ text: String) -> Bool { nodes().contains { [$0.label, $0.title, $0.value.isEmpty ? $0.placeholder : $0.value].contains { $0.localizedCaseInsensitiveContains(text) } } }
+    private func showing() -> String {
+        let pages = marked()
+        return pages.isEmpty ? "no page with .prototypePage(...) is showing" : "the app shows \(pages.map { "\"\($0)\"" }.joined(separator: ", "))"
+    }
 
     private func control(_ name: String, fields: Bool = false, _ file: String, _ line: Int) throws -> Node {
-        var found: Node?
+        let shown = { self.nodes().filter { ((fields ? Self.fields : Self.controls).contains($0.role) || !fields && $0.row != nil) && $0.frame.width > 0 } }
         var several: [Node] = []
-        var shown: [Node] = []
-        let search = {
-            shown = self.nodes().filter { (fields ? Self.fields : Self.controls).contains($0.role) && $0.frame.width > 0 }
+        let search = { () -> [Node] in
+            let all = shown()
             let front = self.on { MenuDrawing.panel ?? Desk.key }
+            several = []
+            // The closest match wins: "Flow" means the button "Flow", not "Morning Flow". And a control wins over the row around it.
             let tests: [(Node) -> Bool] = [
                 { [$0.label, $0.title, $0.id, $0.placeholder, $0.beside].contains { $0.caseInsensitiveCompare(name) == .orderedSame } },
                 { [$0.label, $0.title].contains { $0.lowercased().hasPrefix(name.lowercased()) } },
                 { [$0.label, $0.title].contains { $0.localizedCaseInsensitiveContains(name) } },
             ]
-            for test in tests {
-                let all = shown.filter(test)
-                let own = all.filter { $0.window === front }
-                let matches = own.isEmpty ? all : own
-                guard let first = matches.first else { continue }
-                several = Set(matches.map { NSStringFromRect($0.frame) }).count > 1 ? matches : []
-                found = first
-                return true
+            for rows in [false, true] {
+                for test in tests {
+                    let matches = all.filter { ($0.row != nil) == rows && test($0) }
+                    let own = matches.filter { $0.window === front }
+                    let usable = own.isEmpty ? matches : own
+                    guard !usable.isEmpty else { continue }
+                    if Set(usable.map { NSStringFromRect($0.frame) }).count > 1 { several = usable }
+                    return usable
+                }
             }
-            return false
+            return []
         }
-        guard wait(search), let found else { throw fail("no control named \"\(name)\". On the screen: \(shown.map(\.name).filter { !$0.isEmpty })", file, line) }
-        if several.count > 1 { throw fail("\"\(name)\" fits several controls: \(several.map { "\($0.role) \($0.name) \($0.id)" })", file, line) }
-        return found
+        guard let found = find(search) else {
+            if named(name).contains(where: { $0.role == "AXStaticText" || $0.role == "AXImage" }) { throw fail("\"\(name)\" is on the screen, but it is not a real control. Use Button, Toggle, a list with a selection or another SwiftUI control instead of a tap gesture.", file, line) }
+            let names = shown().map(\.name).filter { !$0.isEmpty }.prefix(60).map { "\"\($0)\"" }
+            throw fail("no control named \"\(name)\". On the screen: \(names.isEmpty ? "no controls at all" : names.joined(separator: ", "))", file, line)
+        }
+        if several.count > 1 { throw fail("\"\(name)\" fits several controls: \(several.prefix(8).map { "\"\($0.name)\"" }.joined(separator: ", "))\(several.count > 8 ? " and \(several.count - 8) more" : ""). Use a longer text or an identifier.", file, line) }
+        guard let visible = reveal(found, again: search) else {
+            try hit(found, file, line)
+            return found
+        }
+        return visible
     }
 
     // MARK: - Recording
 
     private var screens: [[String: Any]] = []
     private var steps = 0
-    private(set) var brightness = 0.0
+    private var brightness = 0.0
+    private var pictures: Pictures!
+    /// Pages whose picture never came to rest.
+    private var restless: Set<String> = []
+
+    /// False while the walk skips to its own part.
+    @discardableResult
+    private func begin(_ file: String, _ line: Int) throws -> Bool {
+        guard part == wanted else { return false }
+        // If the app stops, this is where.
+        try? JSONSerialization.data(withJSONObject: ["file": file, "line": line]).write(to: folder.appending(path: "place-\(wanted).json"))
+        try alive(file, line)
+        return true
+    }
+
+    /// Stops when the app tried to leave its windows, or when there is no true picture.
+    private func alive(_ file: String, _ line: Int) throws {
+        if let what = on({ Desk.refused }) {
+            throw fail("this opens \(what), which belongs to macOS and not to the prototype, so a walk cannot show it. End this path one step earlier; the user can try it with Open the app.", file, line)
+        }
+        if let item = on({ Desk.lost }) { throw fail("the menu no longer has \"\(item)\"", file, line) }
+        if let pictures, let problem = on({ pictures.problem }) { throw fail(problem, file, line) }
+    }
 
     private func name(_ page: String, _ state: String?) {
         refresh()
+        // The same moment can be both a page and a state; the second name gets its own screen.
         if let last = screens.last, last["named"] as? Bool == true, last["page"] as? String != page || last["state"] as? String != state {
             screens[screens.count - 1]["action"] = ["kind": "same", "label": ""]
-            record()
+            record(key: "\(wanted).\(steps)=")
         }
         screens[screens.count - 1]["page"] = page
         screens[screens.count - 1]["state"] = state
         screens[screens.count - 1]["named"] = true
     }
 
-    private func step(_ action: [String: Any]) {
+    private func step(_ action: [String: Any], _ file: String, _ line: Int) throws {
         screens[screens.count - 1]["action"] = action
         steps += 1
-        record()
+        record(key: "\(wanted).\(steps)")
+        try alive(file, line)
     }
 
     /// What appears a little late belongs to the current screen.
     private func refresh() {
-        guard let shot = screens.last?["shot"] as? String else { return }
-        save(settle(), shot)
+        if let shot = screens.last?["shot"] as? String { save(settle(), shot) }
     }
 
-    private func record() {
+    private func record(key: String) {
         let shot = String(format: "%d-%03d.png", wanted, screens.count)
         save(settle(), shot)
-        screens.append(["shot": shot, "at": Date().timeIntervalSince(began), "page": marked().first ?? screens.last?["page"] ?? "", "key": "\(wanted).\(steps)"])
+        screens.append(["shot": shot, "page": marked().first ?? screens.last?["page"] ?? "", "key": key])
     }
 
     private func save(_ image: CGImage?, _ shot: String) {
         guard let image else { return }
-        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appending(path: shot))
-        if screens.isEmpty { brightness = Self.brightness(image) }
-    }
-
-    private static func brightness(_ image: CGImage) -> Double {
-        var pixel = [UInt8](repeating: 0, count: 4)
-        let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        context?.interpolationQuality = .medium
-        context?.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return Double(Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / 765
+        Pictures.write(image, to: folder.appending(path: shot))
+        if screens.isEmpty { brightness = Pictures.brightness(image) }
     }
 
     /// Waits until two pictures in a row are the same.
     private func settle() -> CGImage? {
-        var last: CGImage?
-        var bytes: Data?
+        var last: Data?
         let end = Date().addingTimeInterval(4)
-        while Date() < end {
-            on { Desk.refocus() }
-            let image = on { self.capture() }
-            let data = image?.dataProvider?.data as Data?
-            if data != nil, data == bytes { return image }
-            (last, bytes) = (image, data)
+        while true {
+            on { Desk.refocus(); Area.hideBars() }
+            let image: CGImage? = on { self.pictures.take() }
+            let bytes = image?.dataProvider?.data as Data?
+            if bytes != nil, bytes == last { return image }
+            if Date() > end {
+                if image != nil { restless.insert(marked().first ?? "") }
+                return image
+            }
+            last = bytes
             Thread.sleep(forTimeInterval: 0.08)
         }
-        unsettled += 1
-        return last
     }
-    private var unsettled = 0
-
-    private typealias OneWindow = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-    /// Marked obsolete for new code, and still the only call that shows an app its own windows sharp and with
-    /// their shadow, without a permission. ScreenCaptureKit is the fallback; see the report.
-    private static let oneWindow = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage").map { unsafeBitCast($0, to: OneWindow.self) }
-
-    /// All windows of the app, each drawn by the window server, stacked as they are on the desk.
-    @MainActor private func capture() -> CGImage? {
-        let whole = CGRect(x: 0, y: 0, width: canvas.width * 2, height: canvas.height * 2)
-        guard let context = CGContext(data: nil, width: Int(whole.width), height: Int(whole.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        let windows = Desk.windows
-        var (left, up, scale) = (Double.infinity, -Double.infinity, 2.0)
-        for window in windows {
-            let id = UInt32(window.windowNumber)
-            let key = "\(id) \(NSStringFromSize(window.frame.size)) \(window.isKeyWindow)"
-            if insets[key] == nil {
-                guard let image = Self.oneWindow?(.null, 1 << 3, id, 1 << 3)?.takeRetainedValue(), let bare = Self.oneWindow?(.null, 1 << 3, id, 1 << 3 | 1)?.takeRetainedValue() else { return nil }
-                let sharpness = Double(bare.width) / window.frame.width
-                let (a, b) = (Self.corner(image), Self.corner(bare))
-                insets[key] = (CGPoint(x: (a.x - b.x) / sharpness, y: (a.y - b.y) / sharpness), sharpness)
-            }
-            let (inset, sharpness) = insets[key]!
-            scale = sharpness
-            scales.insert(Int(sharpness.rounded()))
-            (left, up) = (min(left, window.frame.minX - inset.x), max(up, window.frame.maxY + inset.y))
-        }
-        // All in one picture: the glass of a popover or a menu needs the window behind it.
-        var numbers = windows.map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
-        guard let list = CFArrayCreate(nil, &numbers, numbers.count, nil), let image = Self.manyWindows?(.null, list, 1 << 3)?.takeRetainedValue() else { return nil }
-        let factor = 2 / scale
-        context.draw(image, in: CGRect(x: (left - canvas.minX) * 2, y: whole.height - (canvas.maxY - up) * 2 - Double(image.height) * factor, width: Double(image.width) * factor, height: Double(image.height) * factor))
-        return context.makeImage()
-    }
-    private typealias ManyWindows = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
-    private static let manyWindows = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray").map { unsafeBitCast($0, to: ManyWindows.self) }
-    /// Per window: how far its shadow reaches to the left and up, and its sharpness.
-    private var insets: [String: (CGPoint, Double)] = [:]
-
-    /// Top left of the solid part of a picture. A shadow is always fainter than a window.
-    private static func corner(_ image: CGImage) -> CGPoint {
-        let (width, height) = (image.width, image.height)
-        var alpha = [UInt8](repeating: 0, count: width * height)
-        CGContext(data: &alpha, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let solid = UInt8(Double(alpha[height / 2 * width + width / 2]) * 0.9)
-        let x = (0..<width).first { alpha[height / 2 * width + $0] >= solid } ?? 0
-        let y = (0..<height).first { alpha[$0 * width + width / 2] >= solid } ?? 0
-        return CGPoint(x: x, y: y)
-    }
-    private var scales: Set<Int> = []
 
     private func inCanvas(_ frame: CGRect) -> [Double] {
+        let canvas = on { pictures.canvas }
         let shown = frame.intersection(canvas)
-        return [shown.minX - canvas.minX, canvas.maxY - shown.maxY, shown.width, shown.height].map { (value: CGFloat) -> Double in (Double(value) * 10).rounded() / 10 }
+        return [shown.minX - canvas.minX, canvas.maxY - shown.maxY, shown.width, shown.height].map { (Double($0) * 10).rounded() / 10 }
     }
 
     // MARK: - Running
 
-    private let began = Date()
+    private let folder = URL(fileURLWithPath: Desk.setting("walk-folder") ?? "/dev/null")
+    private let wanted: Int
+    private var part = 0
+    /// The states of all restarts, collected when no part is wanted, so the parts can run side by side.
+    private var plan = [""]
+
+    init() {
+        set = Desk.setting("walk-set") ?? ""
+        wanted = Int(Desk.setting("walk-part") ?? "") ?? 0
+    }
+
+    private init(planning set: String) { (self.set, wanted) = (set, -1) }
+
+    /// The states the parts of the walk start with, without running any of it.
+    static func plan(_ set: String) -> [String] {
+        let walk = Walk(planning: set)
+        walk.part = 0
+        try? PrototypeWalk.run(walk)
+        return walk.plan
+    }
+
+    @discardableResult
     private func on<T>(_ work: @MainActor () -> T) -> T {
         // The app's own main thread stays free to handle events, menus and sheets as always.
         withoutActuallyEscaping(work) { work in
             nonisolated(unsafe) var result: T?
-            nonisolated(unsafe) let job = work
-            DispatchQueue.main.sync { MainActor.assumeIsolated { result = job() } }
+            DispatchQueue.main.sync { MainActor.assumeIsolated { result = work() } }
             return result!
         }
     }
 
-    private func wait(_ test: () -> Bool, seconds: Double = 4) -> Bool {
+    private func wait(_ test: () -> Bool, seconds: Double = 6) -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while true {
             on { Desk.refocus() }
@@ -393,80 +528,68 @@ nonisolated final class Walk: @unchecked Sendable {
     }
 
     private func fail(_ message: String, _ file: String, _ line: Int) -> WalkError {
-        save(on { self.capture() }, "_failed.png")
-        let open = on { NSApp.windows.map { "window \(Swift.type(of: $0)) \($0.title) \(NSStringFromRect($0.frame)) visible \($0.isVisible) alpha \($0.alphaValue)" } }
-        let tree = open + nodes().map { "\($0.role) label=\($0.label) title=\($0.title) id=\($0.id) value=\($0.value.prefix(60)) \(NSStringFromRect($0.frame)) \(Swift.type(of: $0.object))" }
-        try? tree.joined(separator: "\n").write(to: folder.appending(path: "_failed.txt"), atomically: true, encoding: .utf8)
+        let shot = "_failed-\(wanted).png"
+        if let pictures, let image = on({ pictures.take() }) { Pictures.write(image, to: folder.appending(path: shot)) }
         return WalkError(message: message, file: file, line: line)
     }
 
     func run() {
-        var problem: [String: Any]?
-        DispatchQueue.global().asyncAfter(deadline: .now() + 90) { self.finish(["message": "The walk did not end within 90 seconds. The app is probably stuck.", "file": "", "line": 0, "crashed": true]) }
+        let limit = 180.0
+        DispatchQueue.global().asyncAfter(deadline: .now() + limit) { WalkResult.leave(["error": ["message": "The walk did not end within \(Int(limit)) seconds. The app is probably stuck.", "crashed": true]]) }
+        let size = (Desk.setting("walk-size") ?? "900x600").split(separator: "x").compactMap { Double($0) }
+        /// Room around the window for its shadow, and for popovers that reach over its edge.
+        let margin = 56.0
+        var result: [String: Any] = [:]
         do {
-            if wanted == 998 { merge(); return finish(nil) }
-            if wanted == 999 { try walk(self); return finish(nil) }
-            guard wait({ self.on { Desk.windows.contains { $0.styleMask.contains(.titled) } } }, seconds: 20) else { throw WalkError(message: "the app opened no window", file: "", line: 0) }
+            let first = { @MainActor in Desk.windows.first { $0.styleMask.contains(.titled) } }
+            guard wait({ self.on { first() != nil } }, seconds: 30) else { throw WalkError(message: "the app opened no window", file: "", line: 0) }
             on {
-                let window = Desk.windows.first { $0.styleMask.contains(.titled) }!
-                let screen = NSScreen.screens[0].frame
-                window.setFrame(CGRect(x: self.margin, y: screen.maxY - self.margin - self.size.height, width: self.size.width, height: self.size.height), display: true)
+                let window = first()!
+                window.setFrame(CGRect(x: margin, y: NSScreen.screens[0].frame.maxY - margin - size[1], width: size[0], height: size[1]), display: true)
                 Desk.home = window
-                self.canvas = window.frame.insetBy(dx: -self.margin, dy: -self.margin)
-                NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { _ in }
             }
             Thread.sleep(forTimeInterval: 0.3)
-            _ = wait({ !self.marked().isEmpty }, seconds: 3)
-            record()
-            screens[0]["starts"] = true
-            try walk(self)
-        } catch let error as WalkError {
-            problem = ["message": error.message, "file": error.file, "line": error.line]
-        } catch {}
-        finish(problem)
-    }
-
-    /// Materials differ by an invisible shade between two starts of the app. Pictures that look the same
-    /// become the same file, so that the reviewer can click everything that was used on that screen.
-    private func merge() {
-        var kept: [(CGImage, [UInt8], URL)] = []
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        for file in files.filter({ $0.pathExtension == "png" && !$0.lastPathComponent.hasPrefix("_") }).sorted(by: { $0.path < $1.path }) {
-            guard let image = NSBitmapImageRep(data: (try? Data(contentsOf: file)) ?? Data())?.cgImage else { continue }
-            var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
-            CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            if let same = kept.first(where: { Self.alike($0.1, bytes) }) {
-                try? Data(contentsOf: same.2).write(to: file)
-            } else { kept.append((image, bytes, file)) }
-        }
-    }
-
-    private static func alike(_ a: [UInt8], _ b: [UInt8]) -> Bool {
-        guard a.count == b.count else { return false }
-        // Accelerate, because debug builds loop slowly. In pieces, because most pictures differ early.
-        let piece = 1 << 18
-        var (x, y, difference) = ([Float](repeating: 0, count: piece), [Float](repeating: 0, count: piece), [Float](repeating: 0, count: piece))
-        return a.withUnsafeBufferPointer { a in b.withUnsafeBufferPointer { b in
-            for start in stride(from: 0, to: a.count, by: piece) {
-                let count = vDSP_Length(min(piece, a.count - start))
-                if memcmp(a.baseAddress! + start, b.baseAddress! + start, Int(count)) == 0 { continue }
-                vDSP_vfltu8(a.baseAddress! + start, 1, &x, 1, count)
-                vDSP_vfltu8(b.baseAddress! + start, 1, &y, 1, count)
-                vDSP_vsub(x, 1, y, 1, &difference, 1, count)
-                var most: Float = 0
-                vDSP_maxmgv(difference, 1, &most, count)
-                if most > 2 { return false }
+            on {
+                // A window with a minimum or a fixed size keeps that.
+                self.pictures = Pictures(canvas: Desk.home!.frame.insetBy(dx: -margin, dy: -margin))
+                if let actual = Desk.home?.frame.size, abs(actual.width - size[0]) > 1 || abs(actual.height - size[1]) > 1 { result["actual"] = [actual.width, actual.height] }
             }
-            return true
-        } }
+            _ = wait({ !self.marked().isEmpty }, seconds: 3)
+            record(key: "\(wanted).0")
+            screens[0]["starts"] = true
+            do { try PrototypeWalk.run(self) } catch is NextPart {}
+            try alive("", 0)
+        } catch let error as WalkError {
+            result["error"] = ["message": error.message, "file": error.file, "line": error.line]
+        } catch {
+            result["error"] = ["message": "Walk.swift stopped with: \(error)"]
+        }
+        if let pictures { on { result["size"] = [pictures.canvas.width, pictures.canvas.height] } }
+        result.merge(["brightness": brightness, "screens": screens, "restless": Array(restless)]) { $1 }
+        WalkResult.leave(result)
     }
+}
 
-    private func finish(_ problem: [String: Any]?) {
-        var result: [String: Any] = ["size": [canvas.width, canvas.height], "brightness": brightness, "screens": screens, "unsettled": unsettled, "log": Desk.log, "scales": Array(scales),
-                                     "permissions": ["screenRecording": CGPreflightScreenCaptureAccess(), "accessibility": AXIsProcessTrusted()]]
-        if let problem { result["error"] = problem }
-        if wanted == 999 { result["plan"] = [""] + plan }
-        try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: folder.appending(path: "part-\(wanted).json"))
+/// Walk.swift, called from one place.
+private nonisolated enum PrototypeWalk {
+    static func run(_ it: Walk) throws { try walk(it) }
+}
+
+nonisolated enum WalkResult {
+    /// Writes the recording of this part and ends the app.
+    static func leave(_ result: [String: Any]) -> Never {
+        let file = URL(fileURLWithPath: Desk.setting("walk-folder") ?? "/dev/null").appending(path: "part-\(Desk.setting("walk-part") ?? "0").json")
+        try? JSONSerialization.data(withJSONObject: result).write(to: file, options: .atomic)
+        exit(0)
+    }
+}
+
+nonisolated enum WalkPlan {
+    /// How the walk splits into parts, for every set.
+    static func write(to file: String) -> Never {
+        let sets = (Desk.setting("walk-sets") ?? "").split(separator: ",").map(String.init)
+        let plan = Dictionary(uniqueKeysWithValues: sets.map { ($0, Walk.plan($0)) })
+        try? JSONSerialization.data(withJSONObject: plan).write(to: URL(fileURLWithPath: file), options: .atomic)
         exit(0)
     }
 }

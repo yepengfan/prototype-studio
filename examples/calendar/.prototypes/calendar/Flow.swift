@@ -2,12 +2,11 @@ import SwiftUI
 
 /// The main window: the calendars on the left, the month or the week, and the open event on the right.
 struct Flow: View {
-    @Environment(Planner.self) private var planner
+    @State private var planner = Planner.shared
     @State private var adding = false
     @State private var jumping = false
 
     var body: some View {
-        @Bindable var planner = planner
         NavigationSplitView {
             Sidebar()
         } detail: {
@@ -22,7 +21,6 @@ struct Flow: View {
                     }
                 }
             }
-            .overlay { if Prototype.state == "covered" { Color.clear.contentShape(Rectangle()).onTapGesture {} } }
             .navigationTitle("October 2026")
             .navigationSubtitle("\(planner.shown.count) events")
             .toolbar { tools }
@@ -32,10 +30,10 @@ struct Flow: View {
         }
         .searchable(text: $planner.search, placement: .sidebar, prompt: "Search events")
         .sheet(isPresented: $adding) { EditorSheet() }
+        .environment(planner)
     }
 
     @ToolbarContentBuilder private var tools: some ToolbarContent {
-        @Bindable var planner = planner
         ToolbarItem(placement: .navigation) {
             Button("Go to date", systemImage: "calendar.badge.clock") { jumping = true }
                 .popover(isPresented: $jumping, arrowEdge: .bottom) { JumpPopover() }
@@ -54,7 +52,6 @@ struct Flow: View {
             }
             Button("Add event", systemImage: "plus") { adding = true }
                 .keyboardShortcut("n")
-                .disabled(Prototype.state == "locked")
         }
     }
 }

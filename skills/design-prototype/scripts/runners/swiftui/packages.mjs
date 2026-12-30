@@ -1,13 +1,14 @@
 // The project's own SwiftUI components: public views of local Swift packages,
 // built where they are and never copied or changed. The compiler's symbol graph
 // says what exists, what is public and which parameters it takes.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { UserError, isInside, systemDir, toPosix } from "../../lib/workspace.mjs";
+import { UserError, isInside, systemDir, toPosix, writeJson } from "../../lib/workspace.mjs";
 import { arch, buildProblem, withBuild } from "./build.mjs";
 import { writeIfChanged } from "./project.mjs";
-import { runtime } from "./simulator.mjs";
+import { isMac, targetOf } from "./platforms.mjs";
 import { bodyFrom, swiftFiles, viewsIn } from "./source.mjs";
 import { must, run } from "./tools.mjs";
 
@@ -15,8 +16,8 @@ import { must, run } from "./tools.mjs";
  * @typedef {import("../../lib/workspace.mjs").Workspace} Workspace
  * @typedef {import("../../lib/workspace.mjs").System} System
  * @typedef {import("../../lib/choices.mjs").Component} Component
- * @typedef {{ dir: string, name: string, products: string[], sources: string[], problem?: string }} Package
- *   `sources` are the folders of the targets its libraries offer.
+ * @typedef {{ dir: string, name: string, products: string[], sources: string[], inner?: string[], problem?: string }} Package
+ *   `sources` are the folders of the targets its libraries offer, `inner` the local packages it uses.
  * @typedef {{ name: string, module: string, kind: string, public: boolean, inits: string[], types: string[], file?: string, line?: number, doc: string }} Declared
  * @typedef {{ components: Component[], declared: Map<string, Declared>, helpers: string[], modules: string[], symbols: any[], relations: any[] }} Inventory
  */
@@ -67,6 +68,7 @@ async function loadPackage(/** @type {string} */ dir) {
     for (const { path: other } of manifest.dependencies.flatMap((/** @type {any} */ d) => d.fileSystem ?? [])) {
       const inner = await readPackage(fs.existsSync(other) ? fs.realpathSync(other) : other);
       if (inner.problem) found.problem = `it depends on ${inner.name}: ${inner.problem}`;
+      found.inner = [...new Set([...(found.inner ?? []), inner.dir, ...(inner.inner ?? [])])];
     }
   return found;
 }
@@ -82,7 +84,71 @@ export const packagesOf = (/** @type {Workspace} */ ws, /** @type {System} */ sy
     }),
   );
 
-export const usablePackages = (/** @type {Package[]} */ packages) => packages.filter((p) => !p.problem).map((p) => ({ path: p.dir, products: p.products }));
+/**
+ * The packages of a project system for its platform. What a package declares under
+ * `platforms:` is a minimum version, not a list of what works, so only a build tells.
+ * On the Mac, packages that were tried and failed keep the reason until they change.
+ */
+export async function packagesFor(/** @type {Workspace} */ ws, /** @type {System} */ system) {
+  const packages = await packagesOf(ws, system);
+  if (!isMac(system.platform)) return packages;
+  const known = readVerdicts(ws, system);
+  return packages.map((p) => {
+    const problem = !p.problem && known[p.dir]?.source === sourceOf(p) && known[p.dir].problem;
+    return problem ? { ...p, problem } : p;
+  });
+}
+
+/** @typedef {Record<string, { source: string, problem: string | null }>} Verdicts */
+const verdictFile = (/** @type {Workspace} */ ws, /** @type {System} */ system) => path.join(ws.cache, `components-${system.id}`, "builds.json");
+
+/** @returns {Verdicts} */
+function readVerdicts(/** @type {Workspace} */ ws, /** @type {System} */ system) {
+  try {
+    return JSON.parse(fs.readFileSync(verdictFile(ws, system), "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+/** Changes when any of its code changes. Its own dependencies are built with it, so they count too. */
+function sourceOf(/** @type {Package} */ p) {
+  const hash = createHash("sha256");
+  for (const dir of [p.dir, ...(p.inner ?? [])]) for (const file of swiftFiles(dir)) hash.update(path.relative(dir, file)).update(fs.readFileSync(file));
+  return hash.digest("hex").slice(0, 16);
+}
+
+/** Build each package alone, to learn which of them do not work on the Mac and why. */
+export async function tryPackages(/** @type {Workspace} */ ws, /** @type {System} */ system) {
+  const packages = (await packagesOf(ws, system)).filter((p) => !p.problem);
+  /** @type {Verdicts} */
+  const verdicts = {};
+  for (const p of packages) {
+    const problem = await withBuild(ws, "components", system.id, emptyApp(ws, system, [p]), async (build) => (build.code === 0 ? null : whyNot(ws, build)));
+    verdicts[p.dir] = { source: sourceOf(p), problem };
+  }
+  writeJson(verdictFile(ws, system), verdicts);
+}
+
+/** Why a package does not build for the Mac, in plain words. Exported for the tests. */
+export function whyNot(/** @type {Workspace} */ ws, /** @type {Pick<import("./build.mjs").Build, "errors" | "out">} */ { errors, out }) {
+  const module = /(?:no such module|Unable to resolve module dependency:) '(UIKit|WatchKit|CoreTelephony|ActivityKit)'/.exec(out)?.[1];
+  if (module) return `its code needs ${module}, so it works on iPhone only`;
+  const { file, line, message } = errors.find((e) => /unavailable in macOS/.test(e.message)) ?? errors[0] ?? {};
+  const where = file ? ` (${toPosix(path.relative(ws.project, file))}:${line})` : "";
+  const absent = /'([^']+)' is unavailable in macOS/.exec(message ?? "")?.[1];
+  if (absent) return `it uses ${absent}, which the Mac does not have, so it works on iPhone only${where}`;
+  return `it does not build for the Mac: ${message ?? buildProblem(out)}${where}`;
+}
+
+/** An app that shows nothing, to build packages without a prototype. */
+function emptyApp(/** @type {Workspace} */ ws, /** @type {System} */ system, /** @type {Package[]} */ packages) {
+  const app = path.join(ws.cache, `components-${system.id}`, "Empty.swift");
+  writeIfChanged(app, "import SwiftUI\n\n@main\nstruct Empty: App {\n    var body: some Scene { WindowGroup { Text(verbatim: \"\") } }\n}\n");
+  return { platform: system.platform, app: [app], packages: usablePackages(packages), language: "en" };
+}
+
+export const usablePackages = (/** @type {Package[]} */ packages) => packages.filter((p) => !p.problem).map((p) => ({ path: p.dir, products: p.products, inner: p.inner ?? [] }));
 
 // ---- What they declare ----
 
@@ -94,17 +160,19 @@ const SERVICES = /\b(URLSession|EKEventStore|CNContactStore|CLLocationManager|PH
  * Read the components out of built modules.
  * @param {string} products  Folder with the built .swiftmodule files.
  * @param {string} scratch
+ * @param {string} platform
  * @returns {Promise<Inventory>}
  */
-export async function readInventory(products, scratch) {
-  const { version } = await runtime();
-  const sdk = (await must("xcrun", ["--sdk", "iphonesimulator", "--show-sdk-path"])).trim();
+export async function readInventory(products, scratch, platform) {
+  const target = targetOf(platform);
+  const triple = target.triple(arch, await target.version());
+  const sdk = (await must("xcrun", ["--sdk", target.sdk, "--show-sdk-path"])).trim();
   const modules = fs.readdirSync(products).filter((f) => f.endsWith(".swiftmodule")).map((f) => f.slice(0, -".swiftmodule".length)).filter((name) => name !== "Prototype" && name !== "Walk").sort();
   fs.rmSync(scratch, { recursive: true, force: true });
   fs.mkdirSync(scratch, { recursive: true });
   await Promise.all(
     modules.map((module) =>
-      must("xcrun", ["swift-symbolgraph-extract", "-module-name", module, "-I", products, "-F", path.join(products, "PackageFrameworks"), "-target", `${arch}-apple-ios${version}-simulator`, "-sdk", sdk, "-minimum-access-level", "private", "-skip-synthesized-members", "-output-dir", scratch]),
+      must("xcrun", ["swift-symbolgraph-extract", "-module-name", module, "-I", products, "-F", path.join(products, "PackageFrameworks"), "-target", triple, "-sdk", sdk, "-minimum-access-level", "private", "-skip-synthesized-members", "-output-dir", scratch]),
     ),
   );
   /** @type {any[]} */
@@ -208,7 +276,7 @@ const shortest = (/** @type {string[]} */ list) => list.toSorted((a, b) => a.len
 
 /** Build the packages and read what they offer now. */
 export async function findInPackages(/** @type {Workspace} */ ws, /** @type {System} */ system) {
-  const packages = await packagesOf(ws, system);
+  let packages = await packagesFor(ws, system);
   /** @type {Component[]} */
   const components = [];
   /** @type {string[]} */
@@ -216,19 +284,24 @@ export async function findInPackages(/** @type {Workspace} */ ws, /** @type {Sys
   /** @type {Inventory | null} */
   let found = null;
 
-  const good = usablePackages(packages);
-  if (good.length) {
-    const app = path.join(ws.cache, `components-${system.id}`, "Empty.swift");
-    writeIfChanged(app, "import SwiftUI\n\n@main\nstruct Empty: App {\n    var body: some Scene { WindowGroup { Text(verbatim: \"\") } }\n}\n");
-    await withBuild(ws, "components", system.id, { app: [app], packages: good, language: "en" }, async (build) => {
-      if (build.code !== 0) {
-        const { file, line, message } = build.errors[0] ?? {};
-        const why = file ? `${toPosix(path.relative(ws.project, file))}:${line}: ${message}` : buildProblem(build.out);
-        throw new UserError(`The project's own package does not build for iPhone, so its components cannot be read:\n${why}\nThis is the project's code. Tell the user; do not change it for a prototype.`);
-      }
-      found = await readInventory(build.products, path.join(ws.cache, `components-${system.id}`, "symbols"));
+  const read = () =>
+    withBuild(ws, "components", system.id, emptyApp(ws, system, packages), async (build) => {
+      if (build.code === 0) return readInventory(build.products, path.join(ws.cache, `components-${system.id}`, "symbols"), system.platform);
+      if (isMac(system.platform)) return null;
+      const { file, line, message } = build.errors[0] ?? {};
+      const why = file ? `${toPosix(path.relative(ws.project, file))}:${line}: ${message}` : buildProblem(build.out);
+      throw new UserError(`The project's own package does not build for iPhone, so its components cannot be read:\n${why}\nThis is the project's code. Tell the user; do not change it for a prototype.`);
     });
-    components.push(.../** @type {Inventory} */ (/** @type {unknown} */ (found)).components);
+  if (packages.some((p) => !p.problem)) {
+    found = await read();
+    if (!found) {
+      // One package can only work on iPhone while the others are fine.
+      await tryPackages(ws, system);
+      packages = await packagesFor(ws, system);
+      if (packages.some((p) => !p.problem)) found = await read();
+      if (!found && packages.some((p) => !p.problem)) throw new UserError("Each of the project's packages builds for the Mac, but not all of them together. Name the ones to use: find --platform swiftui-mac --dir <folder>");
+    }
+    components.push(...(found?.components ?? []));
   }
 
   // Everything else is read as text, only to say why it cannot be used.
