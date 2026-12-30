@@ -50,6 +50,9 @@ nonisolated func walk(_ walk: Walk) throws {
     // The header of a wide column is clicked where it shows.
     try walk.click("Origin")
     try walk.see("By mill")
+    // This one is out of sight in a small window, so the table scrolls sideways first.
+    try walk.click("Wood")
+    try walk.see("By wood")
 
     try walk.restart()
     try walk.click("place-Notes")

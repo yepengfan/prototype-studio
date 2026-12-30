@@ -71,16 +71,17 @@ nonisolated struct Node: @unchecked Sendable {
             for child in children { visit(child as AnyObject, node, depth + 1) }
         }
         /// A header sorts its table. It moves sideways with the rows, but not down, so only the part on show counts.
+        /// Of one that is out of sight, the place among the rows is given: scrolling to it goes sideways only, and then it shows.
         func headers(of table: NSTableView, _ around: Node) {
             guard let header = table.headerView, !header.isHidden, header.frame.height > 1, let own = around.areas.last?.visible else { return }
             let outer = Array(around.areas.dropLast())
             for (at, column) in table.tableColumns.enumerated() where !column.isHidden && !column.title.isEmpty {
                 let whole = around.window.convertToScreen(header.convert(header.headerRect(ofColumn: at), to: nil))
                 let (left, right) = (max(whole.minX, own.minX), min(whole.maxX, own.maxX))
-                guard right - left > 8 else { continue }
-                var node = Node(object: column, window: around.window, areas: outer, clip: outer.reduce(.infinite) { $0.intersection($1.visible) })
+                let shows = right - left > 8
+                var node = shows ? Node(object: column, window: around.window, areas: outer, clip: outer.reduce(.infinite) { $0.intersection($1.visible) }) : Node(object: column, window: around.window, areas: around.areas, clip: around.clip)
                 (node.role, node.label, node.enabled) = ("AXButton", column.title, column.sortDescriptorPrototype != nil)
-                node.frame = CGRect(x: left, y: whole.minY, width: right - left, height: whole.height)
+                node.frame = shows ? CGRect(x: left, y: whole.minY, width: right - left, height: whole.height) : CGRect(x: whole.minX, y: own.midY, width: whole.width, height: 1)
                 all.append(node)
             }
         }
