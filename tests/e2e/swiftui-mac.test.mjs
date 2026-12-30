@@ -23,6 +23,8 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
   const work = path.join(project, ".prototypes");
   const home = path.join(root, "home");
   const env = { ...process.env, PROTO_SWIFTUI_HOME: home };
+  /** Watches for dialogs of macOS from the first test to the last. @type {import("node:child_process").ChildProcessByStdio<import("node:stream").Writable, null, null>} */
+  let guard;
   /** @param {string} at @param {string[]} args @returns {Promise<{ code: number, out: string }>} */
   const protoOf = (at, ...args) => new Promise((resolve) => execFile(process.execPath, [path.join(at, "scripts/proto.mjs"), ...args, "--project", project], { env, maxBuffer: 1e8 }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, out: stdout + stderr })));
   const proto = (/** @type {string[]} */ ...args) => protoOf(skill, ...args);
@@ -48,12 +50,18 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     }
     fs.cpSync(path.join(fixtures, "bench"), path.join(work, "bench"), { recursive: true });
     execFileSync("swiftc", ["-O", path.join(fixtures, "desktop.swift"), "-o", path.join(root, "desktop")]);
+    guard = spawn(path.join(root, "desktop"), ["Prototype", path.join(root, "dialogs.json")], { stdio: ["pipe", "inherit", "inherit"] });
   });
   after(async () => {
+    guard.stdin.end();
+    await once(guard, "exit");
+    const { systemDialogs, samples } = JSON.parse(fs.readFileSync(path.join(root, "dialogs.json"), "utf8"));
+    console.log(`dialogs of macOS during all tests: ${systemDialogs.length}, looked ${samples} times`);
     await proto("storage", "--clean");
     const left = copies();
     fs.rmSync(root, { recursive: true, force: true });
     assert.deepEqual(left, [], "a prototype is still running");
+    assert.deepEqual(systemDialogs, [], "macOS asked the user for something");
   });
 
   test("the full check covers small and large windows in light and dark, and nobody notices it", async () => {
@@ -70,6 +78,7 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     const desktop = JSON.parse(fs.readFileSync(report, "utf8"));
     console.log("desktop during the walk:", JSON.stringify(desktop));
     assert.ok(desktop.belowWallpaper > 100, "the watcher saw no window of the prototype at all");
+    assert.deepEqual(desktop.systemDialogs, [], "macOS asked the user for something");
     assert.equal(desktop.prototypeInFront, 0, "the prototype came to the front");
     assert.equal(desktop.aboveWallpaper, 0, "a window of the prototype could be seen");
     // On a Mac somebody works on, the pointer moves anyway.
@@ -95,7 +104,9 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
   test("TEMPORARY: a click after scrolling", async () => {
     const { out } = await replaced({ "bench/Walk.swift": wrong("tmp-scroll.swift") }, "check", "bench", "--light");
     if (shots) fs.cpSync(path.join(work, ".cache/bench/walk"), path.join(shots, "tmp-scroll"), { recursive: true });
+    const lines = wrong("tmp-scroll.swift").split("\n");
     console.log(out);
+    for (const kind of ["OLD", "NEW"]) console.log(kind, "lost:", [...out.matchAll(/Walk\.swift:(\d+) {2}walk/g)].filter(([, at]) => lines[Number(at) - 1].endsWith(kind)).length, "of 24 starts");
   });
 
   test("eight wrong walks fail, each with its reason", async () => {
@@ -173,6 +184,31 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
       assert.match(bad.out, /The project has the package TouchKit, but it cannot be used here: its code needs UIKit/);
     } finally {
       for (const at of ["shop", "systems/project"]) fs.rmSync(path.join(work, at), { recursive: true, force: true });
+      fs.rmSync(path.join(project, "Packages"), { recursive: true, force: true });
+    }
+  });
+
+  test("what macOS would ask the user about fails quietly in a walk, and is named in a prototype", async () => {
+    fs.cpSync(path.join(fixtures, "NosyKit"), path.join(project, "Packages/NosyKit"), { recursive: true });
+    try {
+      const found = await proto("find", "--platform", "swiftui-mac");
+      assert.equal(found.code, 0, found.out);
+      assert.equal((await proto("confirm", "project", "--all")).code, 0);
+      const made = await proto("create", "nosy", "--name", "Nosy", "--platform", "swiftui-mac", "--system", "project");
+      assert.equal(made.code, 0, made.out);
+      const page = path.join(work, "nosy/Pages/HomePage.swift");
+      fs.writeFileSync(page, 'import NosyKit\nimport SwiftUI\n\nstruct HomePage: View {\n    var body: some View { Nosy().frame(minWidth: 300, minHeight: 200).prototypePage("home") }\n}\n');
+      fs.writeFileSync(path.join(work, "nosy/Walk.swift"), `import SwiftUI\n\nnonisolated func walk(_ walk: Walk) throws {\n${["Folder", "Devices", "Network"].map((what) => `    try walk.see("${what}: refused")\n`).join("")}    try walk.page("home")\n}\n`);
+      const walked = await proto("check", "nosy", "--light");
+      assert.equal(walked.code, 0, walked.out);
+      fs.writeFileSync(page, 'import Network\nimport SwiftUI\nimport UserNotifications\n\nstruct HomePage: View {\n    var body: some View {\n        Button("Ask") { UNUserNotificationCenter.current().requestAuthorization { _, _ in } }\n        Button("Print") { NSPrintPanel().runModal() }.prototypePage("home")\n    }\n}\n');
+      const named = await proto("check", "nosy", "--static");
+      assert.equal(named.code, 1, named.out);
+      assert.match(named.out, /HomePage\.swift:1 {2}not-in-a-walk: A walk has no network/);
+      assert.match(named.out, /HomePage\.swift:7 {2}not-in-a-walk: This makes macOS ask the user for a permission/);
+      assert.match(named.out, /HomePage\.swift:8 {2}not-in-a-walk: The print panel belongs to macOS/);
+    } finally {
+      for (const at of ["nosy", "systems/project"]) fs.rmSync(path.join(work, at), { recursive: true, force: true });
       fs.rmSync(path.join(project, "Packages"), { recursive: true, force: true });
     }
   });

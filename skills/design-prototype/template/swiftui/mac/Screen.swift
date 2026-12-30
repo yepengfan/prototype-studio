@@ -115,7 +115,6 @@ nonisolated struct Node: @unchecked Sendable {
     @MainActor private static func name(menusInToolbarsOf windows: [NSWindow], in all: inout [Node]) {
         for window in windows {
             for item in window.toolbar?.items ?? [] {
-                NSLog("TOOLBAR %@ label=%@ palette=%@ tip=%@ view=%@ menu=%@", "\(type(of: item))", item.label, item.paletteLabel, item.toolTip ?? "-", "\(String(describing: item.view))", item.menuFormRepresentation?.title ?? "-")
                 guard !item.label.isEmpty, let view = item.view, view.window === window else { continue }
                 let frame = window.convertToScreen(view.convert(view.bounds, to: nil)).insetBy(dx: -1, dy: -1)
                 let menus = all.indices.filter { ["AXMenuButton", "AXPopUpButton"].contains(all[$0].role) && all[$0].window === window && frame.contains(all[$0].frame) }

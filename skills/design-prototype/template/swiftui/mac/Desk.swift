@@ -65,12 +65,9 @@ enum Desk {
         method_setImplementation(method, imp_implementationWithBlock(make(method_getImplementation(method))))
     }
 
-    /// What AppKit hands out can be a private subclass with a version of its own.
-    private static func concrete(_ object: NSObject) -> String { NSStringFromClass(Swift.type(of: object)) }
-
     /// Before any window exists. Ends the app if something is missing.
     static func install() {
-        let missing = missing
+        let missing = missing + (Fence.putUp() ? [] : ["the function \(Fence.function), which keeps a walk off the network"])
         guard missing.isEmpty else { WalkResult.leave(["missing": missing]) }
         // A crash is reported by the check. Without this, macOS would show its own dialog to the user.
         for reason in [SIGTRAP, SIGILL, SIGABRT, SIGSEGV, SIGBUS, SIGFPE] { signal(reason) { _ in _exit(70) } }
@@ -121,7 +118,8 @@ enum Desk {
         }
         replace("NSWorkspace", "openURL:") { _ in { (_: NSWorkspace, _: NSURL?) in refuse("a link in another app"); return false } as @convention(block) (NSWorkspace, NSURL?) -> Bool }
         replace("NSWorkspace", "openURL:configuration:completionHandler:") { _ in { (_: NSWorkspace, _: NSURL?, _: AnyObject?, _: AnyObject?) in refuse("a link in another app") } as @convention(block) (NSWorkspace, NSURL?, AnyObject?, AnyObject?) -> Void }
-        for type in ["NSPrintOperation", concrete(NSPrintOperation(view: NSView()))] {
+        // By name: making a print operation to learn its private class could start a search for printers.
+        for type in ["NSPrintOperation", "NSConcretePrintOperation"] {
             replace(type, "runOperation") { _ in { (_: NSPrintOperation) in refuse("the print panel"); return false } as @convention(block) (NSPrintOperation) -> Bool }
             replace(type, "runOperationModalForWindow:delegate:didRunSelector:contextInfo:") { _ in { (_: NSPrintOperation, _: NSWindow?) in refuse("the print panel") } as @convention(block) (NSPrintOperation, NSWindow?) -> Void }
         }

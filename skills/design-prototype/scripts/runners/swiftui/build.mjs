@@ -46,6 +46,8 @@ export async function withBuild(ws, what, id, content, use) {
     await prune(kind, name);
     const project = writeProject(path.join(ws.cache, what === "prototype" ? id : `components-${id}`, "xcode"), { ...content, target: version });
     const args = ["-project", project, "-scheme", "Prototype", "-derivedDataPath", dir, "-parallel-testing-enabled", "NO", `ARCHS=${arch}`, "CODE_SIGNING_ALLOWED=NO", "CODE_SIGN_IDENTITY=", "COMPILER_INDEX_STORE_ENABLE=NO"];
+    // A package that names only iOS would be built for a macOS from before SwiftUI. Here it runs on this one.
+    if (isMac(platform)) args.push(`MACOSX_DEPLOYMENT_TARGET=${version}`);
     const leftovers = (content.packages ?? []).map((used) => emptyFolders(path.join(used.path, ".swiftpm")));
     const { code, out } = await run("xcodebuild", [content.walk?.length ? "build-for-testing" : "build", "-destination", target.destination, "-quiet", ...args]);
     if (!isMac(platform) && code !== 0 && /iOS [\d.]+ is not installed|Unable to find a destination/.test(out)) throw new UserError(`Xcode cannot build for iPhone yet:\n${out.trim().slice(-800)}\nOpen Xcode > Settings > Components and install iOS. It is several gigabytes, so ask the user first.`);

@@ -196,33 +196,33 @@ nonisolated final class Walk: @unchecked Sendable {
     }
 
     private var number = 0
+    nonisolated(unsafe) static var pressTime = 0.06
     private func post(_ place: CGPoint, _ window: NSWindow) {
         on {
             if window !== Desk.key, window.canBecomeKey { window.orderFront(nil) }
-            // Into this app's own queue: a control that tracks the mouse finds the button going up there.
-            let spot = window.convertPoint(fromScreen: place)
-            NSLog("CLICK %@ %@", "\(spot)", "\(String(describing: window.contentView?.superview?.hitTest(spot)))")
-            for event in self.events(place, window) { NSApp.postEvent(event, atStart: false) }
+            // Into this app's own queue, which a control that tracks the mouse reads as well.
+            NSApp.postEvent(self.event(.leftMouseDown, place, window), atStart: false)
         }
+        // As a finger does. Up at the same instant, SwiftUI on macOS 26 sometimes misses the click.
+        Thread.sleep(forTimeInterval: Self.pressTime)
+        on { NSApp.postEvent(self.event(.leftMouseUp, place, window), atStart: false) }
     }
 
-    @MainActor private func events(_ place: CGPoint, _ window: NSWindow) -> [NSEvent] {
-        number += 1
-        return [(NSEvent.EventType.leftMouseDown, Float(1)), (.leftMouseUp, 0)].compactMap { type, pressure in
-            NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: pressure)
-        }
+    @MainActor private func event(_ type: NSEvent.EventType, _ place: CGPoint, _ window: NSWindow) -> NSEvent {
+        if type == .leftMouseDown { number += 1 }
+        return NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
     }
 
     /// Since macOS 27, tables, their headers and text views wait for the real mouse before they accept a click
     /// from the queue, so they get it directly. False if something else lies over the place.
     @MainActor private func post(_ node: Node, to view: NSView) -> Bool {
         if node.window !== Desk.key, node.window.canBecomeKey { node.window.orderFront(nil) }
-        let events = events(node.frame.middle, node.window)
-        guard let root = node.window.contentView?.superview, events.count == 2, let hit = root.hitTest(events[0].locationInWindow), hit.isDescendant(of: view) else { return false }
+        let (down, up) = (event(.leftMouseDown, node.frame.middle, node.window), event(.leftMouseUp, node.frame.middle, node.window))
+        guard let root = node.window.contentView?.superview, let hit = root.hitTest(down.locationInWindow), hit.isDescendant(of: view) else { return false }
         // What a window does with a click: first the focus, then the event.
         if view.acceptsFirstResponder { node.window.makeFirstResponder(view) }
-        NSApp.postEvent(events[1], atStart: false)
-        view.mouseDown(with: events[0])
+        NSApp.postEvent(up, atStart: false)
+        view.mouseDown(with: down)
         return true
     }
 

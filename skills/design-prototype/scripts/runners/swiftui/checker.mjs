@@ -35,6 +35,13 @@ const HANDMADE = [
 const VISIBLE = [
   [/\bMenuBarExtra\b|\bNSStatusBar\b/, "A menu bar item would appear in the user's own menu bar during every check. Show its content as a page or a popover, and list the menu bar item as missing."],
   [/\bimmersiveSpace\b|\bNSDockTile\b|\.dockTile\b/, "This changes the user's own desktop during every check. Leave it out."],
+  [/\bNS(PrintPanel|PageLayout)\b/, "The print panel belongs to macOS, and makes it look for printers. End the path one step earlier."],
+];
+/** What makes macOS ask the user for a permission. A walk is fenced off from it, so it would only show its failed look. */
+/** @type {[RegExp, string][]} */
+const ASKING = [
+  [/\bimport\s+(Network|MultipeerConnectivity)\b|\bNW(Browser|Connection|Listener)\b|\bNetService(Browser)?\b|\bURLSession\b|\bAsyncImage\b/, "A walk has no network, so this would show its failed look; on the user's Mac it could make macOS ask for a permission. Put the data or the picture into the prototype."],
+  [/\bUNUserNotificationCenter\b|\bCLLocation(Manager|Update)\b|\bEKEventStore\b|\bCNContactStore\b|\bPHPhotoLibrary\b|\bAVCaptureDevice\b|\bSFSpeechRecognizer\b|\bCBCentralManager\b/, "This makes macOS ask the user for a permission. Show what the user would see with invented content instead."],
 ];
 const ICON = /\b(systemName|systemImage|systemSymbolName)\s*:\s*"((?:[^"\\]|\\.)*)"/g;
 
@@ -98,7 +105,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
       continue;
     }
     if (mac)
-      for (const [pattern, message] of VISIBLE)
+      for (const [pattern, message] of [...VISIBLE, ...ASKING])
         for (const match of plain.matchAll(new RegExp(pattern, "g"))) findings.errors.push({ ...at(match.index), rule: "not-in-a-walk", message });
     for (const [pattern, message] of HANDMADE)
       for (const match of plain.matchAll(new RegExp(pattern, "g"))) findings.warnings.push({ ...at(match.index), rule: "handmade", message });
@@ -122,7 +129,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
     const names = found?.components ?? [];
     for (const { file, line, message } of build.errors) {
       const where = isInside(ws.dir, file) ? relative(file) : null;
-      if (isInside(TEMPLATE, file)) throw new UserError(`The prototype does not fit the skill's own code (${path.basename(file)}:${line}): ${message}\nCheck that it has "struct Flow: View", that Windows.swift, if it exists, has "struct Windows: Scene", and that no type of it is called ${mac ? "Walk, Desk, Pictures, Node, Area, Keys or Prototype" : "Prototype"}.`);
+      if (isInside(TEMPLATE, file)) throw new UserError(`The prototype does not fit the skill's own code (${path.basename(file)}:${line}): ${message}\nCheck that it has "struct Flow: View", that Windows.swift, if it exists, has "struct Windows: Scene", and that no type of it is called ${mac ? "Walk, Desk, Fence, Pictures, Node, Area, Keys or Prototype" : "Prototype"}.`);
       if (!where) throw new UserError(`The project's own package does not build, at ${toPosix(path.relative(ws.project, file))}:${line}: ${message}\nThis is the project's code, or it needs a newer ${mac ? "macOS than this Mac" : "iOS than the simulator"} has. Tell the user; do not change it for a prototype.`);
       const wanted = /cannot find (?:type )?'(\w+)' in scope/.exec(message)?.[1];
       const own = names.find((c) => c.name === wanted && c.impossible);

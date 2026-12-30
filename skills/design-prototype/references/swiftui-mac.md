@@ -24,7 +24,8 @@ Do not stretch an iPhone screen. Use `NavigationSplitView` with a sidebar, `.too
 - Share changing data with one `@Observable` class. With more than one window, use one shared instance (`static let shared`): each window is its own view tree.
 - Use real controls with a text or an `.accessibilityLabel`. An icon alone still needs one: `Button("Add event", systemImage: "plus")`.
 - For a state that is hard to reach, read `Prototype.state`; the walk sets it with `restart(state: "empty")`.
-- Fix all dates: `Date.now` makes every picture different. Load nothing from the network. Animations are off during the walk.
+- Fix all dates: `Date.now` makes every picture different. Animations are off during the walk.
+- Use nothing that makes macOS ask for a permission: network, printers, notifications, location, calendar, contacts, camera, the user's own folders. Show invented content instead. The check names such code, and a walk is fenced off from all of it: a component that tries by itself shows its failed look, and macOS asks nobody.
 - Use system colours and materials, so dark mode works.
 - Give a `List` or `Table` a `selection` if its rows are to be clicked.
 

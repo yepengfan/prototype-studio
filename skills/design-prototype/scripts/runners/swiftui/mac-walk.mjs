@@ -24,6 +24,8 @@ export const quickSets = ["light-small"];
 /** Copies of the app at once. Each has its own identifier, so their saved settings stay apart. */
 const COPIES = Math.max(2, Math.min(6, Math.floor(os.availableParallelism() / 2)));
 const APPS = path.join(HOME, "walk");
+/** The app writes here and not into the project, which may be in Documents: macOS would ask the user for access. */
+const OUT = path.join(APPS, "out");
 /** Tests and other homes on this Mac must not share settings with these copies. */
 const PREFIX = `local.design-prototype.walk.${createHash("sha256").update(HOME).digest("hex").slice(0, 8)}`;
 /** Held while any Mac prototype is walked. "Open the app" looks at it too. */
@@ -34,13 +36,14 @@ export const record = ({ build, info, folder, dir }, wanted) =>
   withLock(WALK_LOCK, "Another Mac prototype is being walked. Waiting for it to finish ...", () =>
     withCleanup(removeCopies, async () => {
       fs.rmSync(folder, { recursive: true, force: true });
-      for (const set of wanted) fs.mkdirSync(path.join(folder, set), { recursive: true });
       removeCopies();
+      for (const set of wanted) fs.mkdirSync(path.join(OUT, set), { recursive: true });
       const app = path.join(build.products, "Prototype.app");
       const copies = Array.from({ length: COPIES }, (_, i) => makeCopy(app, path.join(APPS, String(i)), `${PREFIX}.${i}`));
       try {
-        return await recordAll(app, copies, folder, dir, wanted, info.locale ?? "en_US");
+        return await recordAll(app, copies, OUT, dir, wanted, info.locale ?? "en_US", folder);
       } finally {
+        fs.cpSync(OUT, folder, { recursive: true });
         removeCopies();
       }
     }),
@@ -109,9 +112,10 @@ export const language = (/** @type {string} */ locale) => ["-AppleLocale", local
 /**
  * @param {string} app @param {{ app: string, id: string }[]} copies
  * @param {string} folder @param {string} dir @param {string[]} wanted @param {string} locale
+ * @param {string} kept  Where the pictures are once this is over.
  * @returns {Promise<import("./walk.mjs").Recorded>}
  */
-async function recordAll(app, copies, folder, dir, wanted, locale) {
+async function recordAll(app, copies, folder, dir, wanted, locale, kept) {
   const program = path.join(app, "Contents/MacOS/Prototype");
   // Without a window, so it needs none of the care below.
   const planFile = path.join(folder, "plan.json");
@@ -150,12 +154,12 @@ async function recordAll(app, copies, folder, dir, wanted, locale) {
     list.forEach(({ error }, part) => {
       if (!error) return;
       const key = `${error.file}:${error.line} ${error.message}`;
-      const known = problems.get(key) ?? { problem: error, sets: [], shot: path.join(folder, set, `_failed-${part}.png`) };
+      const known = problems.get(key) ?? { problem: error, sets: [], shot: path.join(set, `_failed-${part}.png`) };
       known.sets.push(set);
       problems.set(key, known);
     });
   for (const { problem, sets, shot } of problems.values())
-    errors.push({ ...(problem.file ? { file: toPosix(path.relative(dir, problem.file)), line: problem.line } : {}), rule: "walk", message: `[${[...new Set(sets)].join(", ")}] ${problem.message}${fs.existsSync(shot) ? `\n    Screenshot: ${toPosix(shot)}` : ""}` });
+    errors.push({ ...(problem.file ? { file: toPosix(path.relative(dir, problem.file)), line: problem.line } : {}), rule: "walk", message: `[${[...new Set(sets)].join(", ")}] ${problem.message}${fs.existsSync(path.join(folder, shot)) ? `\n    Screenshot: ${toPosix(path.join(kept, shot))}` : ""}` });
 
   if (refused) warnings.push({ rule: "walk", message: `macOS refused to start the app ${refused === 1 ? "once" : `${refused} times`}, before it ran, and started it the second time. This says nothing about the prototype.` });
   for (const page of new Set([...parts.values()].flat().flatMap((p) => p.restless))) warnings.push({ rule: "walk", message: `Page "${page}" never came to rest: something on it keeps moving, so its pictures differ from check to check.` });
