@@ -1,12 +1,11 @@
 // Apple's SwiftUI components and their parameters, read from the installed SDK.
 // The SDK ships them as text (.swiftinterface): a few megabytes and instant to
 // read, where the compiler's own symbol graph of SwiftUI is over 500 MB.
-import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { UserError } from "../../lib/workspace.mjs";
 import { must } from "./tools.mjs";
-import { runtime } from "./simulator.mjs";
+import { IPHONE, readInterface, targetOf } from "./platforms.mjs";
 
 /** @typedef {{ views: Map<string, string[]>, modifiers: Map<string, string[]>, styles: Map<string, string[]> }} Sdk */
 
@@ -42,8 +41,13 @@ function tidy(/** @type {string} */ text) {
     .trim();
 }
 
-/** Parse the text of one or more module interfaces. Exported for the tests. @returns {Sdk} */
-export function parseInterface(/** @type {string} */ text) {
+/**
+ * Parse the text of one or more module interfaces. Exported for the tests.
+ * @param {string} text @param {string} [os]  Leaves out what this system does not have.
+ * @returns {Sdk}
+ */
+export function parseInterface(text, os = "iOS") {
+  const absent = new RegExp(`(${os}|\\*), unavailable|\\b${os}[^)]*(deprecated|obsoleted)|\\*,[^)]*(deprecated|obsoleted)`);
   /** @type {Sdk} */
   const sdk = { views: new Map(), modifiers: new Map(), styles: new Map() };
   /** @type {Map<string, string[]>} */
@@ -62,7 +66,7 @@ export function parseInterface(/** @type {string} */ text) {
     // Xcode 27 writes module selectors, SwiftUICore::View; earlier ones write SwiftUICore.View.
     const line = raw.replace(/\b\w+::|\b(SwiftUICore|SwiftUI|Swift)\./g, "");
     if (/^\s*@available\(/.test(line)) {
-      if (/(iOS|\*), unavailable|\biOS[^)]*(deprecated|obsoleted)|\*,[^)]*(deprecated|obsoleted)/.test(line)) hidden = true;
+      if (absent.test(line)) hidden = true;
       // A one-line declaration may follow its attribute.
       if (!/\)\s+\S.*\b(struct|extension|init|func|var)\b/.test(line)) continue;
     }
@@ -104,19 +108,23 @@ export function parseInterface(/** @type {string} */ text) {
   return sdk;
 }
 
-/** @type {Promise<Sdk> | undefined} */
-let loaded;
-export const appleSdk = () => (loaded ??= load());
+/** @type {Map<string, Promise<Sdk>>} */
+const loaded = new Map();
+export function appleSdk(platform = IPHONE) {
+  const sdk = loaded.get(platform) ?? load(platform);
+  loaded.set(platform, sdk);
+  return sdk;
+}
 
-async function load() {
-  const sdk = (await must("xcrun", ["--sdk", "iphonesimulator", "--show-sdk-path"])).trim();
+async function load(/** @type {string} */ platform) {
+  const target = targetOf(platform);
+  const sdk = (await must("xcrun", ["--sdk", target.sdk, "--show-sdk-path"])).trim();
   const texts = MODULES.map((module) => {
-    const dir = path.join(sdk, `System/Library/Frameworks/${module}.framework/Modules/${module}.swiftmodule`);
-    const file = ["arm64", "x86_64"].map((arch) => path.join(dir, `${arch}-apple-ios-simulator.swiftinterface`)).find((candidate) => fs.existsSync(candidate));
-    if (!file) throw new UserError(`This Xcode has no readable list of Apple's components (${dir}). Update the design-prototype skill, or tell the user; do not work from memory instead.`);
-    return fs.readFileSync(file, "utf8");
+    const { dir, text } = readInterface(target, sdk, module);
+    if (text === null) throw new UserError(`This Xcode has no readable list of Apple's components (${dir}). Update the design-prototype skill, or tell the user; do not work from memory instead.`);
+    return text;
   });
-  return parseInterface(texts.join("\n"));
+  return parseInterface(texts.join("\n"), target.os);
 }
 
 /** Short enough to scan: the common forms first, the rest counted. */
@@ -151,10 +159,9 @@ export function describeAppleList(/** @type {Sdk} */ sdk) {
   ].join("\n");
 }
 
-/** Names of all icons in the iOS version prototypes run on, or null if they cannot be read. */
-export async function symbolNames() {
-  const { root } = await runtime();
-  const folder = path.join(root, "System/Library/CoreServices/CoreGlyphs.bundle");
+/** Names of all icons in the system version prototypes run on, or null if they cannot be read. */
+export async function symbolNames(platform = IPHONE) {
+  const folder = await targetOf(platform).icons();
   const read = (/** @type {string} */ file) => {
     const { status, stdout } = spawnSync("plutil", ["-convert", "json", "-o", "-", path.join(folder, file)], { encoding: "utf8", maxBuffer: 1e8 });
     return status === 0 ? JSON.parse(stdout) : {};

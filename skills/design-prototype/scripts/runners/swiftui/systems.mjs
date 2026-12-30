@@ -5,45 +5,47 @@ import path from "node:path";
 import { TEMPLATE_DIR, UserError, isInside, listFiles, listSystems, prepareWorkspace, prototypeDir, readSystem, systemDir, toPosix, writeJson } from "../../lib/workspace.mjs";
 import { askFirst, changesSince, chosenNames, readChoice, unconfirmed } from "../../lib/choices.mjs";
 import { describeOwn, findInPackages, packageDirs, readPackage } from "./packages.mjs";
+import { isMac } from "./platforms.mjs";
 import { appleSdk, describeApple, describeAppleList } from "./sdk.mjs";
 import { requireXcode, unavailable } from "./tools.mjs";
 
 /** @typedef {import("../../lib/workspace.mjs").Workspace} Workspace */
 
 export const TEMPLATE = path.join(TEMPLATE_DIR, "swiftui");
-const PLATFORM = "swiftui";
+/** iPhone had the short names first, and keeps them. */
+const APPLE = (/** @type {string} */ platform) => (isMac(platform) ? "apple-mac" : "apple");
 
-export async function discoverSystems(/** @type {Workspace} */ ws) {
-  const ready = listSystems(ws).filter((s) => s.platform === PLATFORM);
-  const why = unavailable();
+export async function discoverSystems(/** @type {Workspace} */ ws, /** @type {string} */ platform) {
+  const ready = listSystems(ws).filter((s) => s.platform === platform);
+  const why = unavailable(platform);
   /** @type {import("../index.mjs").SystemOption[]} */
-  const options = ready.map((s) => ({ label: `${s.name} (already set up as "${s.id}")`, platform: PLATFORM, command: `create <id> --platform ${PLATFORM} --system ${s.id}` }));
+  const options = ready.map((s) => ({ label: `${s.name} (already set up as "${s.id}")`, platform, command: `create <id> --platform ${platform} --system ${s.id}` }));
   // Without Xcode there is nothing to choose; say it once, and only when it could matter.
-  if (why) return ready.length || packageDirs(ws).length ? [{ label: "SwiftUI is not available", platform: PLATFORM, command: why }] : [];
+  if (why) return ready.length || packageDirs(ws).length ? [{ label: `SwiftUI${isMac(platform) ? " for the Mac" : ""} is not available`, platform, command: why }] : [];
   if (!ready.some((s) => s.kind === "project")) {
     const packages = await Promise.all(packageDirs(ws).map(readPackage));
     const usable = packages.filter((p) => !p.problem);
-    if (usable.length) options.push({ label: `This project's components, then Apple's`, platform: PLATFORM, command: `find --platform ${PLATFORM}`, note: `Swift package ${usable.map((p) => p.name).join(", ")}` });
+    if (usable.length) options.push({ label: `This project's components, then Apple's`, platform, command: `find --platform ${platform}`, note: `Swift package ${usable.map((p) => p.name).join(", ")}` });
   }
-  if (!ready.some((s) => s.id === "apple")) options.push({ label: "Apple's SwiftUI components", platform: PLATFORM, command: "add-system apple", note: "from the installed Xcode" });
+  if (!ready.some((s) => s.kind === "public")) options.push({ label: "Apple's SwiftUI components", platform, command: `add-system apple${isMac(platform) ? ` --platform ${platform}` : ""}`, note: "from the installed Xcode" });
   const pick = options.find((o) => o.label.startsWith("This project")) ?? options[0];
   if (pick) pick.recommended = true;
   return options;
 }
 
 /** @returns {Promise<string>} the id of the new system */
-export async function addSystem(/** @type {Workspace} */ ws, /** @type {string} */ kind, /** @type {Record<string, any>} */ options) {
+export async function addSystem(/** @type {Workspace} */ ws, /** @type {string} */ platform, /** @type {string} */ kind, /** @type {Record<string, any>} */ options) {
   if (kind !== "apple" && kind !== "project") throw new UserError(`Unknown design system "${kind}" for SwiftUI. Use apple or project.`);
-  requireXcode();
-  const id = options.id ?? kind;
+  requireXcode(platform);
+  const id = options.id ?? (kind === "apple" ? APPLE(platform) : kind);
   const dir = systemDir(ws, id);
   const file = path.join(dir, "system.json");
   if (fs.existsSync(file) && !options.refresh) return id;
   /** @type {Partial<import("../../lib/workspace.mjs").System>} */
-  let system = { name: "SwiftUI", platform: PLATFORM, kind: "public", sources: [], setup: "Setup.swift" };
+  let system = { name: "SwiftUI", platform, kind: "public", sources: [], setup: "Setup.swift" };
   if (kind === "project") {
     const dirs = options.dir?.length ? options.dir.map((/** @type {string} */ d) => folder(ws, d)) : packageDirs(ws);
-    if (!dirs.length) throw new UserError(`No Swift package in ${ws.project}. Only public components of a local Swift package can be used; those in an app target cannot. Use Apple's components instead: add-system apple`);
+    if (!dirs.length) throw new UserError(`No Swift package in ${ws.project}. Only public components of a local Swift package can be used; those in an app target cannot. Use Apple's components instead: add-system apple${isMac(platform) ? ` --platform ${platform}` : ""}`);
     system = { ...system, name: `${path.basename(ws.project)} components`, kind: "project", sources: dirs.map((/** @type {string} */ d) => ({ dir: toPosix(path.relative(dir, d)) })), confirm: true };
     if (options.refresh && fs.existsSync(file)) {
       const { discovered: _discovered, ...old } = readSystem(ws, id);
@@ -68,15 +70,16 @@ function folder(/** @type {Workspace} */ ws, /** @type {string} */ dir) {
 }
 
 export async function findComponents(/** @type {Workspace} */ ws, /** @type {string} */ id) {
-  requireXcode();
-  const { components, notes } = await findInPackages(ws, readSystem(ws, id));
+  const system = readSystem(ws, id);
+  requireXcode(system.platform);
+  const { components, notes } = await findInPackages(ws, system);
   return { components, notes };
 }
 
 export async function describeComponents(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @type {string[]} */ names, all = false) {
-  requireXcode();
   const system = readSystem(ws, id);
-  const sdk = await appleSdk();
+  requireXcode(system.platform);
+  const sdk = await appleSdk(system.platform);
   const own = system.kind === "project" ? await findInPackages(ws, system) : null;
   if (own && unconfirmed(ws, system)) throw new UserError(askFirst(id));
   const chosen = own && chosenNames(ws, system);
@@ -116,10 +119,11 @@ export const prepare = prepareWorkspace;
 
 /** Starter files. The agent replaces them; existing files are left alone. */
 export function create(/** @type {Workspace} */ ws, /** @type {import("../index.mjs").Prototype} */ info) {
-  const source = path.join(TEMPLATE, "prototype");
-  for (const file of listFiles(source)) {
-    const target = path.join(prototypeDir(ws, info.id), path.relative(source, file));
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    if (!fs.existsSync(target)) fs.copyFileSync(file, target);
-  }
+  // The Mac brings its own versions of some files, copied first.
+  for (const source of [...(isMac(info.platform) ? [path.join(TEMPLATE, "prototype-mac")] : []), path.join(TEMPLATE, "prototype")])
+    for (const file of listFiles(source)) {
+      const target = path.join(prototypeDir(ws, info.id), path.relative(source, file));
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      if (!fs.existsSync(target)) fs.copyFileSync(file, target);
+    }
 }

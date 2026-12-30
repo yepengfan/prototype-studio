@@ -19,4 +19,4 @@ export function fill(node, ...children) {
 /** One choice of a group of buttons. */
 export const option = (label, on, pick) => h("button", { "aria-pressed": String(on), onclick: pick }, label);
 
-export const screenUrl = (p, size, name) => `/screens/${p.id}/${size}/${name.split("/").map(encodeURIComponent).join("/")}.png?v=${p.revision}`;
+export const screenUrl = (p, size, name) => `/screens/${p.id}/${size}/${name.split("/").map(encodeURIComponent).join("/")}.${p.picture}?v=${p.revision}`;

@@ -7,6 +7,7 @@ import { compileErrors } from "../skills/design-prototype/scripts/runners/swiftu
 import { parseInterface } from "../skills/design-prototype/scripts/runners/swiftui/sdk.mjs";
 import { codeOnly } from "../skills/design-prototype/scripts/runners/swiftui/source.mjs";
 import { unavailable } from "../skills/design-prototype/scripts/runners/swiftui/tools.mjs";
+import { whyNot } from "../skills/design-prototype/scripts/runners/swiftui/packages.mjs";
 import { publish } from "../skills/design-prototype/scripts/runners/swiftui/walk.mjs";
 import { makeWorkspace } from "./helpers.mjs";
 
@@ -29,6 +30,23 @@ test("comments and strings do not count as code, and lines stay in place", () =>
 
 test("without Xcode there is one clear message", { skip: process.platform === "darwin" && "this is a Mac" }, () => {
   assert.equal(unavailable(), "SwiftUI prototypes need a Mac with Xcode; this is not a Mac. Web and mobile prototypes work without it.");
+});
+
+test("every action a Mac walk records has a label on the page, in both languages", () => {
+  const template = new URL("../skills/design-prototype/template/", import.meta.url);
+  const kinds = [...fs.readFileSync(new URL("swiftui/mac/MacWalk.swift", template), "utf8").matchAll(/"kind": "(\w+)"/g)].map((m) => m[1]);
+  assert.ok(kinds.length > 6);
+  const steps = [...fs.readFileSync(new URL("collection/strings.js", template), "utf8").matchAll(/ {2}step: \{([\s\S]*?)\n {2}\}/g)].map((m) => m[1]);
+  assert.equal(steps.length, 2);
+  // A tap has a place on the picture instead of a button.
+  for (const kind of new Set(kinds)) if (kind !== "tap") for (const step of steps) assert.match(step, new RegExp(`^ {4}${kind}: `, "m"), kind);
+});
+
+test("a package that cannot be used on the Mac says why in plain words", (t) => {
+  const ws = makeWorkspace(t);
+  assert.equal(whyNot(ws, { errors: [], out: "x.swift:1:8: error: no such module 'UIKit'" }), "its code needs UIKit, so it works on iPhone only");
+  const file = path.join(ws.project, "Kit/Card.swift");
+  assert.equal(whyNot(ws, { errors: [{ file, line: 7, message: "'navigationBarTitleDisplayMode' is unavailable in macOS" }], out: "" }), "it uses navigationBarTitleDisplayMode, which the Mac does not have, so it works on iPhone only (Kit/Card.swift:7)");
 });
 
 test("a walk becomes a clickable graph in which equal screens are one", (t) => {

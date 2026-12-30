@@ -21,8 +21,8 @@ const send = (/** @type {string} */ url, /** @type {string} */ target, /** @type
     request.end(typeof body === "string" ? body : body && JSON.stringify(body));
   });
 
-async function start(/** @type {import("node:test").TestContext} */ t) {
-  const ws = makeWorkspace(t);
+async function start(/** @type {import("node:test").TestContext} */ t, /** @type {Record<string, unknown>} */ extra = {}) {
+  const ws = makeWorkspace(t, extra);
   markChecked(ws, "demo");
   const screens = path.join(ws.dir, "demo", "screens", "desktop");
   fs.mkdirSync(screens, { recursive: true });
@@ -30,9 +30,14 @@ async function start(/** @type {import("node:test").TestContext} */ t) {
   const server = await startCollection(ws);
   t.after(() => server.close());
   const origin = server.url.slice(0, -1);
+  const { token } = JSON.parse((await send(server.url, "/api/collection")).text);
+  const open = (/** @type {Record<string, string | undefined>} */ headers = {}, target = "/api/prototypes/demo/open", /** @type {Record<string, unknown>} */ body = {}) => {
+    const all = Object.entries({ origin, "x-prototype-token": token, "content-type": "application/json", ...headers }).filter((entry) => entry[1] !== undefined);
+    return send(server.url, target, { method: "POST", headers: Object.fromEntries(all) }, { revision: revisionOf(ws, "demo"), ...body });
+  };
   const review = (/** @type {Record<string, unknown>} */ body = {}, /** @type {Record<string, string>} */ headers = {}, id = "demo") =>
-    send(server.url, `/api/prototypes/${id}/reviews`, { method: "POST", headers: { origin, "content-type": "application/json", ...headers } }, { verdict: "changes", revision: revisionOf(ws, "demo"), comments: [{ page: "home", text: "Fix it" }], ...body });
-  return { ws, server, origin, review };
+    send(server.url, `/api/prototypes/${id}/reviews`, { method: "POST", headers: { origin, "x-prototype-token": token, "content-type": "application/json", ...headers } }, { verdict: "changes", revision: revisionOf(ws, "demo"), comments: [{ page: "home", text: "Fix it" }], ...body });
+  return { ws, server, origin, review, open };
 }
 
 test("both servers bind to loopback only", async (t) => {
@@ -72,6 +77,37 @@ test("cross-origin writes are rejected", async (t) => {
   assert.equal((await review({}, { "content-type": "text/plain" })).status, 415);
   assert.equal((await send(server.previewUrl, "/api/prototypes/demo/reviews", { method: "POST", headers: { origin: preview } })).status, 405);
   assert.deepEqual(readHistory(ws, "demo"), []);
+});
+
+test("a write without this server's token is rejected", async (t) => {
+  const { ws, review } = await start(t);
+  const other = await start(t);
+  const { token } = JSON.parse((await send(other.server.url, "/api/collection")).text);
+  for (const wrong of ["", "x", token, `${token}0`]) assert.equal((await review({}, { "x-prototype-token": wrong })).status, 403);
+  assert.deepEqual(readHistory(ws, "demo"), []);
+});
+
+test("opening an app is as protected as approving, and takes nothing but a known id", async (t) => {
+  const { server, open } = await start(t, { platform: "swiftui-mac", system: "apple-mac" });
+  for (const origin of ["https://evil.example", "null", server.previewUrl.slice(0, -1), undefined]) assert.equal((await open({ origin })).status, 403, String(origin));
+  for (const token of ["", "0".repeat(64), undefined]) assert.equal((await open({ "x-prototype-token": token })).status, 403);
+  assert.equal((await open({ "content-type": "text/plain" })).status, 415);
+  assert.equal((await send(server.url, "/api/prototypes/demo/open")).status, 404, "a plain link must not open anything");
+  for (const id of ["other", "..%2Fdemo", "%2FApplications%2FCalculator.app", "demo%00", "demo%20--args", "systems", ".cache"]) assert.equal((await open({}, `/api/prototypes/${id}/open`)).status, 404, id);
+  for (const target of ["/api/prototypes/../../demo/open", "/api/prototypes/%2e%2e/open"]) assert.equal((await open({}, target)).status, 405, target);
+  assert.equal((await open({}, undefined, { revision: "old" })).status, 409);
+  // The request is fine now, but this prototype was never checked, or this is not a Mac. A path in the request changes nothing.
+  const allowed = await open({}, undefined, { path: "/System/Applications/Calculator.app", command: "open -a Calculator" });
+  assert.equal(allowed.status, 409);
+  assert.equal(JSON.parse(allowed.text).code, process.platform === "darwin" ? "unchecked" : "not-mac");
+  const [shown] = JSON.parse((await send(server.url, "/api/collection")).text).prototypes;
+  assert.equal(shown.open, process.platform === "darwin" ? "yes" : "not-mac");
+});
+
+test("only Mac prototypes have an app to open", async (t) => {
+  const { server, open } = await start(t);
+  assert.equal((await open()).status, 404);
+  assert.equal(JSON.parse((await send(server.url, "/api/collection")).text).prototypes[0].open, null);
 });
 
 test("unknown hosts are rejected, which stops DNS rebinding", async (t) => {

@@ -3,11 +3,11 @@
 // The file is an append-only list; the status is derived from it.
 import fs from "node:fs";
 import path from "node:path";
-import { UserError, WORKSPACE_DIR, assertId, readPrototype, revisionOf, writeJson } from "./workspace.mjs";
+import { UserError, WORKSPACE_DIR, assertId, prototypeDir, readPrototype, revisionOf, writeJson } from "./workspace.mjs";
 
 /**
  * @typedef {import("./workspace.mjs").Workspace} Workspace
- * @typedef {{ page: string | null, state?: string, text: string }} Comment
+ * @typedef {{ page: string | null, state?: string, set?: string, text: string }} Comment
  * @typedef {{ type: "review", at: string, revision: string, verdict: "approved" | "changes", comments: Comment[] }} Review
  * @typedef {{ type: "revision", at: string, revision: string, note: string }} Revision
  * @typedef {"pending" | "changes" | "approved"} Status
@@ -54,8 +54,11 @@ export function addReview(/** @type {Workspace} */ ws, /** @type {string} */ id,
     const state = comment?.state;
     if (page !== null && !pages.has(page)) throw new UserError("Comment refers to an unknown page.");
     if (state !== undefined && !pages.get(page)?.has(state)) throw new UserError("Comment refers to an unknown state.");
+    // Which look of a Mac window the user had in front of them.
+    const set = comment?.set;
+    if (set !== undefined && !(typeof set === "string" && /^[a-z]+(-[a-z]+)?$/.test(set) && fs.existsSync(path.join(prototypeDir(ws, id), "screens", set)))) throw new UserError("Comment refers to an unknown look.");
     if (!text || text.length > 5000) throw new UserError("Each comment needs 1 to 5000 characters.");
-    return { page, ...(state ? { state } : {}), text };
+    return { page, ...(state ? { state } : {}), ...(set ? { set } : {}), text };
   });
   if (verdict === "changes" && comments.length === 0) throw new UserError("Say what should change.");
   append(ws, id, { type: "review", at: new Date().toISOString(), revision: current, verdict, comments });

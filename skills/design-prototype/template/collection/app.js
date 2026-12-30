@@ -1,4 +1,4 @@
-import { createClicks } from "./clicks.js";
+import { createClicks, setName } from "./clicks.js";
 import { fill, h, option, screenUrl } from "./dom.js";
 import { locale, t } from "./strings.js";
 
@@ -11,6 +11,16 @@ const SIZES = {
 
 const time = (iso) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 const badge = (status) => h("span", { className: `badge ${status}` }, t.status[status]);
+
+/** Only this page knows the token, so no other website can approve a prototype or open an app. */
+const post = async (path, body) => {
+  const send = () => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Prototype-Token": data.token }, body: JSON.stringify(body) });
+  const response = await send();
+  if (response.status !== 403) return response;
+  // The server was started again since this page was loaded.
+  data = { ...data, token: (await (await fetch("/api/collection")).json()).token };
+  return send();
+};
 
 let data;
 let filter = "all";
@@ -60,10 +70,10 @@ function renderList() {
 }
 
 function card(p) {
-  const size = p.walk ? "light" : p.platform === "mobile" ? "phone" : "desktop";
+  const size = p.walk ? Object.keys(p.walk)[0] : p.platform === "mobile" ? "phone" : "desktop";
   const cover = p.screens[size]?.find((name) => name === p.pages[0].id) ?? p.screens[size]?.[0];
   return h("a", { className: "card", href: `#/p/${p.id}` },
-    h("div", { className: `cover ${p.platform === "web" ? "web" : "mobile"}` }, cover ? h("img", { src: screenUrl(p, size, cover), alt: t.screenshotAlt(p.name, t.sizes[size] ?? t.sets[size]) }) : h("span", { className: "muted" }, t.noScreenshot)),
+    h("div", { className: `cover ${{ web: "web", "swiftui-mac": "window" }[p.platform] ?? "mobile"}` }, cover ? h("img", { src: screenUrl(p, size, cover), alt: t.screenshotAlt(p.name, t.sizes[size] ?? t.sets[size.split("-")[0]]) }) : h("span", { className: "muted" }, t.noScreenshot)),
     h("div", { className: "card-body" }, h("div", { className: "card-title" }, h("h2", {}, p.name), badge(p.status)), facts(p)));
 }
 
@@ -94,7 +104,8 @@ function createDetail(initial) {
     panel.draw();
   };
   const viewer = p.live ? createLive(() => p, () => ({ page, state }), moved) : createRecorded(() => p, moved);
-  const panel = createReview(() => p, () => ({ page, state }));
+  const opener = createOpener(() => p);
+  const panel = createReview(() => p, () => ({ page, state }), () => viewer.look?.());
 
   function open(nextPage, nextState = "") {
     [page, state] = [nextPage, nextState];
@@ -131,7 +142,7 @@ function createDetail(initial) {
   const root = h("div", { className: "detail" },
     h("header", { className: "detail-head" }, h("a", { className: "back", href: "#/" }, `← ${t.back}`), heading),
     h("div", { className: "columns" },
-      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, viewer.controls), stateBar, viewer.stage, viewer.next),
+      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, viewer.controls, p.open && opener.button), opener.message, stateBar, viewer.stage, viewer.next, p.open && h("p", { className: "muted recorded" }, t.recordedWindow)),
       h("aside", { className: "side" }, panel.root, h("section", { className: "box" }, h("h2", {}, t.about), about))));
   info();
   if (p.walk) viewer.open(page, state);
@@ -153,6 +164,38 @@ function createDetail(initial) {
       panel.draw();
     },
   };
+}
+
+/** Starts the prototype as a real app on this computer, where every control works. */
+function createOpener(current) {
+  const button = h("button", { className: "button open", onclick: open }, t.openApp);
+  const message = h("p", { className: "message opened", role: "status" });
+  const say = (text, bad = false) => {
+    fill(message, text);
+    message.classList.toggle("bad", bad);
+  };
+  if (current().open !== "yes") {
+    button.disabled = true;
+    say(t.openFailed[current().open] ?? "", true);
+  }
+
+  async function open() {
+    const { id, revision } = current();
+    button.disabled = true;
+    say(t.opening);
+    try {
+      const response = await post(`/api/prototypes/${id}/open`, { revision });
+      if (response.ok) return say(t.opened);
+      const { code } = await response.json();
+      say(response.status === 409 && !code ? t.stale : (t.openFailed[code] ?? t.openFailed.failed), true);
+      if (response.status === 409 && !code) load();
+    } catch {
+      say(t.openFailed.failed, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+  return { button, message };
 }
 
 /** A running prototype in a frame, next to its screenshots. */
@@ -239,11 +282,11 @@ function createRecorded(current, moved) {
 const pageTitle = (p, id) => p.pages.find((x) => x.id === id)?.title ?? id;
 const stateTitle = (p, page, id) => p.pages.find((x) => x.id === page)?.states?.find((x) => x.id === id)?.title ?? id;
 /** What a comment is about, in words. */
-const target = (p, { page, state }) => (!page ? t.wholeFlow : state ? `${pageTitle(p, page)}: ${stateTitle(p, page, state)}` : pageTitle(p, page));
+const target = (p, { page, state, set }) => (!page ? t.wholeFlow : state ? `${pageTitle(p, page)}: ${stateTitle(p, page, state)}` : pageTitle(p, page)) + (set ? ` (${setName(set)})` : "");
 
 // ---- Review ----
 
-function createReview(current, viewed) {
+function createReview(current, viewed, look) {
   const key = `draft:${data.project}:${current().id}`;
   // Drafts survive a reload; losing typed comments is worse than a stale one.
   let draft = { comments: [], text: "", page: "", state: "", ...JSON.parse(localStorage.getItem(key) ?? "{}") };
@@ -261,9 +304,9 @@ function createReview(current, viewed) {
   };
   const saveDraft = () => localStorage.setItem(key, JSON.stringify(draft));
   const root = h("section", { className: "box review" });
-  const textarea = h("textarea", { rows: 4, id: "comment", placeholder: t.commentPlaceholder, value: draft.text, oninput: () => ((draft.text = textarea.value), saveDraft()) });
+  const textarea = h("textarea", { rows: 4, id: "comment", placeholder: t.commentPlaceholder, value: draft.text, oninput: () => (Object.assign(draft, { text: textarea.value, set: look() }), saveDraft()) });
 
-  const pending = () => [...draft.comments, ...(draft.text.trim() ? [{ page: draft.page || null, ...(draft.state ? { state: draft.state } : {}), text: draft.text.trim() }] : [])];
+  const pending = () => [...draft.comments, ...(draft.text.trim() ? [{ page: draft.page || null, ...(draft.state ? { state: draft.state } : {}), ...(draft.set ? { set: draft.set } : {}), text: draft.text.trim() }] : [])];
   const say = (text, bad = false) => {
     message = text;
     failed = bad;
@@ -281,11 +324,7 @@ function createReview(current, viewed) {
     sending = true;
     draw();
     try {
-      const response = await fetch(`/api/prototypes/${p.id}/reviews`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ verdict, comments, revision: p.revision }),
-      });
+      const response = await post(`/api/prototypes/${p.id}/reviews`, { verdict, comments, revision: p.revision });
       sending = false;
       if (response.status === 409) {
         say(t.stale, true);

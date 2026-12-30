@@ -15,8 +15,9 @@
 - After a fresh clone, any command that needs the packages installs them again.
 - A prototype appears in the collection after its first passing `check`. If its files change after an approval, it goes back to waiting for review.
 - `serve` runs in the background, prints the address, and reuses a server that is already running. `stop` ends it. Use `serve --foreground` if your environment kills background processes.
-- The server listens on 127.0.0.1 only. Prototypes run on a second port, so their code cannot reach the review API. Writes from other origins and paths outside `.prototypes/` are refused.
-- SwiftUI keeps one simulator and the build files of the last three prototypes in `~/Library`: about 5 GB, most of it Apple's own files in the simulator. `storage` shows the space, `storage --clean` removes them.
+- The server listens on 127.0.0.1 only. Prototypes run on a second port, so their code cannot reach the review API. Writes from other origins, or without the token that only the page knows, and paths outside `.prototypes/` are refused.
+- "Open the app" on the page can start one thing: the checked Mac app of a prototype in this collection, by its id, on the Mac where the server runs. It never happens by itself.
+- SwiftUI keeps build files of the last three prototypes per platform in `~/Library`. iPhone prototypes add one simulator, about 5 GB, most of it Apple's own files; Mac prototypes add the apps for "Open the app", at most ten. `storage` shows the space, `storage --clean` removes them.
 - If no browser is found, `check` prints the command that installs one. It downloads about 100 MB, so tell the user before running it.
 
 ## Version and updates

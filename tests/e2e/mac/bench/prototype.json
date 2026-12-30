@@ -1,0 +1,14 @@
+{
+  "id": "bench",
+  "name": "Workbench",
+  "description": "Every kind of control a Mac walk can use, for the tests.",
+  "platform": "swiftui-mac",
+  "system": "apple-mac",
+  "pages": [
+    { "id": "tools", "title": "Tools", "states": [{ "id": "alert", "title": "Alert" }, { "id": "menu", "title": "Submenu" }] },
+    { "id": "stock", "title": "Stock" },
+    { "id": "notes", "title": "Notes" }
+  ],
+  "flow": [{ "from": "tools", "to": "stock", "action": "Choose Stock" }, { "from": "tools", "to": "notes", "action": "Choose Notes" }],
+  "missing": []
+}

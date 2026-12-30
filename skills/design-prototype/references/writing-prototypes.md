@@ -1,6 +1,6 @@
 # Writing a web or mobile prototype
 
-For SwiftUI, read [swiftui.md](swiftui.md) instead.
+For SwiftUI, read [swiftui.md](swiftui.md) (iPhone) or [swiftui-mac.md](swiftui-mac.md) (Mac) instead.
 
 ```
 .prototypes/<id>/

@@ -6,7 +6,8 @@ import path from "node:path";
 import { UserError, isInside, listFiles, prototypeDir, readSystem, systemDir, toPosix } from "../../lib/workspace.mjs";
 import { askFirst, chosenNames, readChoice, changesSince, unconfirmed } from "../../lib/choices.mjs";
 import { buildProblem, withBuild } from "./build.mjs";
-import { packagesOf, readInventory, usablePackages } from "./packages.mjs";
+import { packagesFor, readInventory, tryPackages, usablePackages } from "./packages.mjs";
+import { isMac } from "./platforms.mjs";
 import { appleSdk, symbolNames } from "./sdk.mjs";
 import { codeOnly, lineAt } from "./source.mjs";
 import { requireXcode } from "./tools.mjs";
@@ -24,9 +25,23 @@ const HANDMADE = [
   [/\.onTapGesture\b|\bTapGesture\s*\(/, "A tap gesture is not a control. Use Button or NavigationLink; the walk only accepts real controls."],
   [/\bDragGesture\s*\(|\bLongPressGesture\s*\(|\.onLongPressGesture\b/, "A gesture that looks like a control should be one: Slider, Toggle, .swipeActions or .contextMenu."],
   [/\bCanvas\s*[({]/, "Canvas draws by hand. If this looks like a component, use the real one."],
-  [/\bPath\s*(\(\s*\)\s*)?\{|\bUIBezierPath\b|\bCGMutablePath\b/, "Path draws by hand. If this looks like an icon or a component, use an SF Symbol or the real one."],
+  [/\bPath\s*(\(\s*\)\s*)?\{|\b(?:UI|NS)BezierPath\b|\bCGMutablePath\b/, "Path draws by hand. If this looks like an icon or a component, use an SF Symbol or the real one."],
   [/\bUIViewRepresentable\b|\bUIViewControllerRepresentable\b/, "UIKit views are outside this design system. Use a SwiftUI component."],
+  [/\bNSViewRepresentable\b|\bNSViewControllerRepresentable\b/, "AppKit views are outside this design system. Use a SwiftUI component."],
   [/\b(Circle|Capsule|RoundedRectangle|Rectangle|UnevenRoundedRectangle)\s*\([^)]*\)\s*\.(fill|stroke|strokeBorder|foregroundStyle)\b/, "This shape is drawn by hand. If it looks like a button, switch, badge or progress bar, use the real component."],
+];
+/** What a Mac walk must never run, because it would show on the user's screen. */
+/** @type {[RegExp, string][]} */
+const VISIBLE = [
+  [/\bMenuBarExtra\b|\bNSStatusBar\b/, "A menu bar item would appear in the user's own menu bar during every check. Show its content as a page or a popover, and list the menu bar item as missing."],
+  [/\bimmersiveSpace\b|\bNSDockTile\b|\.dockTile\b/, "This changes the user's own desktop during every check. Leave it out."],
+  [/\bNS(PrintPanel|PageLayout)\b/, "The print panel belongs to macOS, and makes it look for printers. End the path one step earlier."],
+];
+/** What makes macOS ask the user for a permission. A walk is fenced off from it, so it would only show its failed look. */
+/** @type {[RegExp, string][]} */
+const ASKING = [
+  [/\bimport\s+(Network|MultipeerConnectivity)\b|\bNW(Browser|Connection|Listener)\b|\bNetService(Browser)?\b|\bURLSession\b|\bAsyncImage\b/, "A walk has no network, so this would show its failed look; on the user's Mac it could make macOS ask for a permission. Put the data or the picture into the prototype."],
+  [/\bUNUserNotificationCenter\b|\bCLLocation(Manager|Update)\b|\bEKEventStore\b|\bCNContactStore\b|\bPHPhotoLibrary\b|\bAVCaptureDevice\b|\bSFSpeechRecognizer\b|\bCBCentralManager\b/, "This makes macOS ask the user for a permission. Show what the user would see with invented content instead."],
 ];
 const ICON = /\b(systemName|systemImage|systemSymbolName)\s*:\s*"((?:[^"\\]|\\.)*)"/g;
 
@@ -35,34 +50,43 @@ export function filesOf(/** @type {Workspace} */ ws, /** @type {Prototype} */ in
   const dir = prototypeDir(ws, info.id);
   const walk = path.join(dir, "Walk.swift");
   const all = listFiles(dir).filter((file) => !toPosix(path.relative(dir, file)).startsWith("screens/"));
-  if (!fs.existsSync(walk)) throw new UserError(`.prototypes/${info.id}/Walk.swift is missing. It taps through the flow from the first page to the last.`);
+  if (!fs.existsSync(walk)) throw new UserError(`.prototypes/${info.id}/Walk.swift is missing. It ${isMac(info.platform) ? "clicks" : "taps"} through the flow from the first page to the last.`);
   // An asset catalog is a folder that counts as one file.
   const catalogs = new Set(all.flatMap((file) => /^(.*?\.xcassets)\//.exec(toPosix(file))?.[1] ?? []));
-  return { dir, walk, code: all.filter((file) => file.endsWith(".swift") && file !== walk), catalogs: [...catalogs] };
+  return { dir, walk, all, code: all.filter((file) => file.endsWith(".swift") && file !== walk), catalogs: [...catalogs] };
 }
 
 /** What withBuild needs for a prototype. */
 export async function contentOf(/** @type {Workspace} */ ws, /** @type {Prototype} */ info) {
   const system = readSystem(ws, info.system);
-  const { walk, code, catalogs } = filesOf(ws, info);
+  const { dir, walk, all, code, catalogs } = filesOf(ws, info);
   const setup = path.join(systemDir(ws, system.id), system.setup ?? "Setup.swift");
   if (!fs.existsSync(setup)) throw new UserError(`${toPosix(path.relative(ws.project, setup))} is missing. It must hold "struct Setup<Content: View>: View".`);
   const runtime = path.join(TEMPLATE, "runtime");
+  const mac = isMac(info.platform);
   return {
-    app: [path.join(runtime, "PrototypeApp.swift"), setup, ...code, ...catalogs],
-    walk: [path.join(runtime, "PrototypeWalk.swift"), walk],
-    packages: system.kind === "project" ? usablePackages(await packagesOf(ws, system)) : [],
+    platform: info.platform,
+    // A Mac app walks itself, so its walk is part of it.
+    app: mac ? [path.join(runtime, "Prototype.swift"), ...listFiles(path.join(TEMPLATE, "mac")), setup, ...code, walk, ...catalogs] : [path.join(runtime, "PrototypeApp.swift"), path.join(runtime, "Prototype.swift"), setup, ...code, ...catalogs],
+    walk: mac ? [] : [path.join(runtime, "PrototypeWalk.swift"), walk],
+    conditions: mac && code.some((file) => /\bstruct Windows\s*:/.test(codeOnly(fs.readFileSync(file, "utf8")))) ? ["PROTOTYPE_WINDOWS"] : [],
+    /** What was written for this prototype, without the skill's part. */
+    own: [setup, ...all.filter((file) => file !== path.join(dir, "prototype.json"))],
+    packages: system.kind === "project" ? usablePackages(await packagesFor(ws, system)) : [],
     language: (info.locale ?? "en_US").replace(/_[A-Z]+$/, ""),
   };
 }
 
 /** @returns {Promise<import("../index.mjs").Findings>} */
-export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} */ info) {
-  requireXcode();
+export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} */ info, tried = false) {
+  const mac = isMac(info.platform);
+  requireXcode(info.platform);
   const system = readSystem(ws, info.system);
   if (unconfirmed(ws, system)) return { errors: [{ rule: "not-confirmed", message: askFirst(system.id) }], warnings: [] };
   const { dir, walk, code } = filesOf(ws, info);
-  const [content, sdk, symbols] = await Promise.all([contentOf(ws, info), appleSdk(), symbolNames()]);
+  const [content, sdk, symbols] = await Promise.all([contentOf(ws, info), appleSdk(info.platform), symbolNames(info.platform)]);
+
+  const packages = system.kind === "project" ? await packagesFor(ws, system) : [];
 
   /** @type {import("../index.mjs").Findings} */
   const findings = { errors: [], warnings: [] };
@@ -76,7 +100,13 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
       for (const match of text.matchAll(ICON))
         if (plain.slice(match.index, match.index + 6) === match[0].slice(0, 6) && !match[2].includes("\\(") && !symbols.has(match[2]))
           findings.errors.push({ ...at(match.index), rule: "unknown-icon", message: `There is no SF Symbol "${match[2]}".${alike(match[2], symbols)}` });
-    if (file === walk) continue;
+    if (file === walk) {
+      if (mac && !/\bnonisolated\s+func\s+walk\b/.test(plain)) findings.errors.push({ file: relative(file), line: 1, rule: "walk", message: "Walk.swift must hold: nonisolated func walk(_ walk: Walk) throws { ... }" });
+      continue;
+    }
+    if (mac)
+      for (const [pattern, message] of [...VISIBLE, ...ASKING])
+        for (const match of plain.matchAll(new RegExp(pattern, "g"))) findings.errors.push({ ...at(match.index), rule: "not-in-a-walk", message });
     for (const [pattern, message] of HANDMADE)
       for (const match of plain.matchAll(new RegExp(pattern, "g"))) findings.warnings.push({ ...at(match.index), rule: "handmade", message });
   }
@@ -88,15 +118,22 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
 
   for (const gap of info.missing) if (sdk.views.has(gap.name)) findings.errors.push({ rule: "not-missing", message: `prototype.json lists "${gap.name}" as missing, but Apple has it.` });
 
+  // Nothing of it may run, so it need not be built.
+  if (mac && findings.errors.some((e) => e.rule === "walk" || e.rule === "not-in-a-walk")) return findings;
+
+  let again = false;
   await withBuild(ws, "prototype", info.id, content, async (build) => {
-    const found = system.kind === "project" && fs.existsSync(build.products) && build.code !== null ? await ownComponents(build.products) : null;
+    // A package of the project may work on iPhone only. Find out which, and go on without it.
+    if (mac && !tried && system.kind === "project" && build.code !== 0 && build.errors.every((e) => !isInside(dir, e.file)) && !build.errors.some((e) => isInside(TEMPLATE, e.file))) return void (again = true);
+    const found = system.kind === "project" && fs.existsSync(build.products) && build.code !== null ? await readInventory(build.products, path.join(ws.cache, info.id, "symbols"), info.platform) : null;
     const names = found?.components ?? [];
     for (const { file, line, message } of build.errors) {
       const where = isInside(ws.dir, file) ? relative(file) : null;
-      if (!where) throw new UserError(`The project's own package does not build, at ${toPosix(path.relative(ws.project, file))}:${line}: ${message}\nThis is the project's code, or it needs a newer iOS than the simulator has. Tell the user; do not change it for a prototype.`);
+      if (isInside(TEMPLATE, file)) throw new UserError(`The prototype does not fit the skill's own code (${path.basename(file)}:${line}): ${message}\nCheck that it has "struct Flow: View", that Windows.swift, if it exists, has "struct Windows: Scene", and that no type of it is called ${mac ? "Walk, Desk, Fence, Pictures, Node, Area, Keys or Prototype" : "Prototype"}.`);
+      if (!where) throw new UserError(`The project's own package does not build, at ${toPosix(path.relative(ws.project, file))}:${line}: ${message}\nThis is the project's code, or it needs a newer ${mac ? "macOS than this Mac" : "iOS than the simulator"} has. Tell the user; do not change it for a prototype.`);
       const wanted = /cannot find (?:type )?'(\w+)' in scope/.exec(message)?.[1];
       const own = names.find((c) => c.name === wanted && c.impossible);
-      findings.errors.push({ file: where, line, rule: "compiler", message: message + (own ? `. The project has it, but it cannot be used: ${own.problem}.` : wanted ? alike(wanted, [...sdk.views.keys(), ...names.filter((c) => !c.impossible).map((c) => c.name)]) : "") });
+      findings.errors.push({ file: where, line, rule: "compiler", message: message + (unusable(message) || (own ? `. The project has it, but it cannot be used: ${own.problem}.` : wanted ? alike(wanted, [...sdk.views.keys(), ...names.filter((c) => !c.impossible).map((c) => c.name)]) : "")) });
     }
     if (build.code !== 0 && !build.errors.length) throw new UserError(`The prototype does not build:\n${buildProblem(build.out)}`);
     if (!found) return;
@@ -117,10 +154,18 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
     const changes = changesSince(names, readChoice(ws, system.id), system.id);
     if (changes) findings.warnings.push({ rule: "project-components", message: changes });
   });
+  if (again) {
+    await tryPackages(ws, system);
+    return check(ws, info, true);
+  }
   return findings;
 
-  async function ownComponents(/** @type {string} */ products) {
-    return readInventory(products, path.join(ws.cache, info.id, "symbols"));
+  /** An import that fails because its package was left out: say why it was. */
+  function unusable(/** @type {string} */ message) {
+    const module = /(?:no such module|Unable to resolve module dependency:) '(\w+)'/.exec(message)?.[1];
+    const left = module && packages.find((p) => p.problem && (p.name === module || p.products.includes(module) || p.sources.some((s) => path.basename(s) === module)));
+    if (left) return `. The project has the package ${left.name}, but it cannot be used here: ${left.problem}.`;
+    return mac && module === "UIKit" ? ". UIKit exists on iPhone only. Use SwiftUI, which has the same on both." : "";
   }
 }
 

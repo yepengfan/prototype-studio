@@ -48,6 +48,8 @@ a { color: var(--accent); }
 .cover img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .cover.mobile { place-items: start center; padding-top: 20px; }
 .cover.mobile img { width: 200px; height: auto; border: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 4px 16px rgb(22 24 29 / 12%); }
+.cover.window { padding: 6px; }
+.cover.window img { object-fit: contain; object-position: center; }
 .card-body { display: grid; gap: 14px; padding: 18px; }
 .card-title, .detail-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .badge { flex: none; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
@@ -87,19 +89,34 @@ a { color: var(--accent); }
 .device img { display: block; width: 100%; }
 .device.phone { border-radius: var(--corner, 40px); box-shadow: 0 0 0 1px var(--line), 0 0 0 7px var(--surface), 0 0 0 8px #c9ced8, 0 12px 32px rgb(22 24 29 / 16%); }
 .device.phone img { height: 100%; user-select: none; }
+/* A window's picture brings its own frame and shadow. */
+.device.window { overflow: visible; border-radius: 0; background: none; box-shadow: none; }
+.device.window img { user-select: none; }
+.columns.wide { grid-template-columns: minmax(0, 1fr); }
+#app:has(.columns.wide) { max-width: 1640px; }
+.recorded { max-width: 72ch; margin: 0 auto; font-size: 13px; text-align: center; text-wrap: balance; }
+.button.open { min-height: 38px; padding: 0 14px; font-size: 14px; }
+.opened { margin: 0; }
 .stage:has(.phone) { padding: 10px 0; }
 .spots { position: absolute; inset: 0; }
 .spot { position: absolute; padding: 0; border: 0; border-radius: 10px; background: none; }
 .spot:focus-visible, .hints .spot { outline: 2px solid var(--accent); outline-offset: -2px; background: rgb(47 91 234 / 16%); }
 .hints .spot:hover { background: rgb(47 91 234 / 28%); }
+/* Controls of a Mac app are as low as their text, so the mark goes around them and leaves the text alone. */
+.device.window .spot { border-radius: 7px; }
+.device.window .spot:focus-visible, .hints.window .spot { outline-offset: 1px; background: none; }
+.hints.window .spot:hover { background: rgb(47 91 234 / 10%); }
 .flash .spot { animation: flash 1.2s ease-out; }
 .next.flash .go { animation: nudge 0.5s ease-out; }
 @keyframes flash { 0%, 55% { box-shadow: inset 0 0 0 2px var(--accent); background: rgb(47 91 234 / 22%); } 100% { box-shadow: inset 0 0 0 2px transparent; background: transparent; } }
+.flash.window .spot { animation-name: flash-around; }
+@keyframes flash-around { 0%, 55% { box-shadow: 0 0 0 2px var(--accent); } 100% { box-shadow: 0 0 0 2px transparent; } }
 @keyframes nudge { 30% { transform: scale(1.05); } }
 .next { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; min-height: 42px; font-size: 14px; }
 .step { min-height: 38px; padding: 0 14px; font-size: 14px; }
 .step.go { border-color: var(--accent); background: var(--accent); color: #fff; }
-.hint { margin-left: auto; }
+/* What follows the switches stays on the right, whichever of it is there. */
+.segmented:not(:has(+ .segmented:not([hidden]))) { margin-right: auto; }
 .device p { padding: 48px 16px; text-align: center; }
 
 .side { display: grid; gap: 20px; min-width: 0; }
@@ -141,6 +158,7 @@ textarea { display: block; min-height: 96px; resize: vertical; }
 
 @media (max-width: 1080px) {
   .columns { grid-template-columns: minmax(0, 1fr); }
+  .wider { display: none; }
 }
 @media (max-width: 600px) {
   #app { padding: 20px 16px 40px; }
@@ -152,6 +170,7 @@ textarea { display: block; min-height: 96px; resize: vertical; }
   .segmented { display: flex; width: 100%; }
   .segmented button { flex: 1; min-height: 38px; padding: 0 6px; }
   .hint { margin: 0 auto; min-height: 40px; }
+  .button.open { width: 100%; min-height: 44px; }
   .step { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {

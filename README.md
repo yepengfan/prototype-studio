@@ -7,10 +7,13 @@ An agent skill that turns a short description into a clickable, multi-page proto
 - **Your agent writes the pages.** The skill gives it the workflow, the actual component list and a checker that rejects components that do not exist.
 - **Web and mobile.** shadcn/ui, React Native Paper, most typed npm libraries, or the components already in your project. Compose is not supported yet.
 - **iPhone, in SwiftUI.** Apple's own components, or the ones in your project's Swift package. It is built and tapped through in a simulator; you review it as clickable screenshots in light, dark and larger text, without Xcode.
+- **Mac apps, in SwiftUI.** Clicked through on your Mac without a window ever showing, in a small and a large window, light and dark. When you want to feel it, "Open the app" starts the real thing.
 - **Your components first.** The agent lists which of your project's components can be used and which cannot, you choose once, and the checker holds every prototype to it.
 - **Separate from your code.** Everything lives in `.prototypes/`; nothing else in the project is touched.
 
 ![An iPhone prototype as clickable screenshots](docs/swiftui.png)
+
+![A Mac prototype on its review page](docs/swiftui-mac.png)
 
 ## Install
 
@@ -24,6 +27,7 @@ npx -y skills add yepengfan/prototype-studio#latest --skill design-prototype -a 
 |---|---|
 | Web, mobile (React Native) | Chrome, Edge or a browser the skill tells you to install |
 | iPhone (SwiftUI) | a Mac with Xcode 26 or newer and its iOS simulator; about 5 GB. No Apple account |
+| Mac (SwiftUI) | macOS 26 and Xcode 26, or newer. No simulator, no Apple account |
 
 Or paste this to your agent:
 
@@ -54,7 +58,19 @@ git clone https://github.com/yepengfan/prototype-studio && cd prototype-studio
 npm run example
 ```
 
-This prepares a sample shop with three prototypes, checks each one in a browser and prints the address of the collection. If it reports that no browser was found, run the command it prints and start again. `npm run example:swiftui` does the same for one iPhone prototype and takes a few minutes. To stop a server: `cd examples/shop && node ../../skills/design-prototype/scripts/proto.mjs stop`, and the same in `examples/garden`.
+This prepares a sample shop with three prototypes, checks each one in a browser and prints the address of the collection. If it reports that no browser was found, run the command it prints and start again. `npm run example:swiftui` does the same for one iPhone prototype and takes a few minutes; `npm run example:mac` for one Mac prototype. To stop a server: `cd examples/shop && node ../../skills/design-prototype/scripts/proto.mjs stop`, and the same in `examples/garden` or `examples/calendar`.
+
+### Mac prototypes: what to know
+
+The pictures come from the real app, but not everything in them is proven:
+
+- Open menus are drawn from their real items, so they look slightly different from Apple's.
+- The app only pretends to be the active one. How it looks behind other windows is not shown.
+- Hovering, dragging, resizing, and the open, save and print panels are not in the pictures. Use "Open the app".
+- To stay out of your way, the app replaces some AppKit methods inside itself, a few of them undocumented. A new macOS can break that. Every check tests for it first and stops with a message instead of publishing wrong pictures.
+- While pictures are taken, the app has no network and cannot reach printers, notifications, your location or your Desktop, Documents and Downloads folders, so macOS does not ask you for permissions. An app you open yourself has no such limits.
+
+Tested with macOS 26.7 and Xcode 26.6 on GitHub's machines, and by hand with macOS 27.3 and Xcode 27.3.
 
 ## Develop
 
@@ -66,7 +82,7 @@ npm run test:e2e      # real installs, a real browser and, on a Mac with Xcode, 
 
 The skill is in `skills/design-prototype`. Scripts are plain JavaScript with JSDoc types and no build step; core code reaches the browser only through the runner interface in `scripts/runners/index.mjs`, which is where another platform would plug in. The end-to-end test needs the browser from `npx playwright-core install --only-shell chromium`. Set `PROTO_E2E_DIR` to reuse its project and `PROTO_E2E_SHOTS` to an existing folder to collect screenshots.
 
-CI runs the SwiftUI example on a Mac with Xcode 26. Newer Xcode versions are only tested by hand, last with 27.3, because their simulators are not reliable on GitHub's machines yet.
+CI runs both SwiftUI examples on macOS 26 with Xcode 26. Newer Xcode versions are only tested by hand, last with 27.3, because their simulators are not reliable on GitHub's machines yet.
 
 ## Release
 

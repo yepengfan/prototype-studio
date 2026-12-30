@@ -1,0 +1,127 @@
+// "Open the app": starts a Mac prototype as a normal app, so a reviewer can drag, hover,
+// type and resize for real. Only when a person asks for it. It opens the build the
+// pictures were taken of, kept after each full check, or builds the same sources again.
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { UserError, prototypeDir, writeJson } from "../../lib/workspace.mjs";
+import { buildProblem, withBuild } from "./build.mjs";
+import { contentOf } from "./checker.mjs";
+import { WALK_LOCK, cloneApp, forget, language, running, setInfo, stop } from "./mac-walk.mjs";
+import { HOME, megabytes, run, tryLock, unavailable } from "./tools.mjs";
+import { fingerprint } from "./walk.mjs";
+
+/**
+ * @typedef {import("../../lib/workspace.mjs").Workspace} Workspace
+ * @typedef {import("../../lib/workspace.mjs").Prototype} Prototype
+ */
+
+const APPS = path.join(HOME, "open");
+/** Prototypes whose app is kept. Each takes a few megabytes. */
+const KEEP = 10;
+
+/** An expected failure. The review page has its own words for each code. */
+export class OpenError extends UserError {
+  constructor(/** @type {string} */ code, /** @type {string} */ message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** The kept build, the copy that runs, and the identifier that keeps its settings apart from everything else. */
+function placeOf(/** @type {Workspace} */ ws, /** @type {string} */ id) {
+  const hash = createHash("sha256").update(HOME).update(ws.dir).update(id).digest("hex").slice(0, 10);
+  const dir = path.join(APPS, `${id}-${hash}`);
+  return { dir, kept: path.join(dir, "kept/Prototype.app"), open: path.join(dir, "open/Prototype.app"), bundle: `local.design-prototype.open.${hash}` };
+}
+
+const stampOf = (/** @type {string} */ app) => {
+  const file = path.join(path.dirname(app), "source.json");
+  return fs.existsSync(app) && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).source : null;
+};
+
+function put(/** @type {string} */ from, /** @type {string} */ to, /** @type {string} */ source) {
+  fs.rmSync(path.dirname(to), { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  cloneApp(from, to);
+  // Last: its presence marks a complete copy.
+  writeJson(path.join(path.dirname(to), "source.json"), { source });
+}
+
+/** After a full check: the app of exactly these pictures. */
+export function keepForOpening(/** @type {Workspace} */ ws, /** @type {Prototype} */ info, /** @type {import("./build.mjs").Build} */ build, /** @type {string} */ source) {
+  const { dir, kept } = placeOf(ws, info.id);
+  put(path.join(build.products, "Prototype.app"), kept, source);
+  const age = (/** @type {string} */ other) => fs.statSync(other).mtimeMs;
+  const others = fs.readdirSync(APPS).map((name) => path.join(APPS, name)).filter((other) => other !== dir && !running(path.join(other, "open/Prototype.app")).length);
+  for (const other of others.sort((a, b) => age(b) - age(a)).slice(KEEP - 1)) fs.rmSync(other, { recursive: true, force: true });
+}
+
+/** @returns {Promise<{ built: boolean }>}  `built`: the kept app was gone, so the same sources were built again. */
+export async function open(/** @type {Workspace} */ ws, /** @type {Prototype} */ info) {
+  if (process.platform !== "darwin") throw new OpenError("not-mac", "This is a Mac app, and this is not a Mac. Open it on a Mac with Xcode; the pictures can be reviewed anywhere.");
+  const recording = path.join(prototypeDir(ws, info.id), "screens/walk.json");
+  const source = fs.existsSync(recording) ? JSON.parse(fs.readFileSync(recording, "utf8")).source : null;
+  if (!source) throw new OpenError("unchecked", `"${info.id}" has no pictures yet. Run: check ${info.id}`);
+
+  const place = placeOf(ws, info.id);
+  // Never during a walk or a check, and never two at once.
+  const walks = await tryLock(WALK_LOCK);
+  if (!walks) throw new OpenError("busy", "A Mac prototype is being checked right now. Try again when that is done.");
+  const own = await tryLock(`open-${path.basename(place.dir)}`);
+  if (!own) {
+    walks();
+    throw new OpenError("busy", `"${info.id}" is already being opened.`);
+  }
+  try {
+    const built = stampOf(place.kept) !== source;
+    if (built) await buildAgain(ws, info, source, place.kept);
+
+    // Still open from before: bring that one to the front. An older version makes room.
+    if (stampOf(place.open) !== source || !running(place.open).length) {
+      stop(place.open);
+      put(place.kept, place.open, source);
+      forget(place.bundle);
+      setInfo(place.open, { CFBundleIdentifier: place.bundle, CFBundleName: info.name, CFBundleDisplayName: info.name, LSUIElement: null });
+    }
+    const start = () => run("open", [place.open, "--args", ...language(info.locale ?? "en_US")], { timeout: 60_000 });
+    let { code, out } = await start();
+    if (code && /_LSOpenURLs/.test(out)) {
+      stop(place.open);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      ({ code, out } = await start());
+    }
+    for (let i = 0; i < 20 && !running(place.open).length; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    if (code || !running(place.open).length) throw new OpenError("failed", `macOS did not start the app: ${out.trim().slice(-300) || "it ended at once"}`);
+    return { built };
+  } finally {
+    own();
+    walks();
+  }
+}
+
+/** Only if it gives the version in the pictures. */
+async function buildAgain(/** @type {Workspace} */ ws, /** @type {Prototype} */ info, /** @type {string} */ source, /** @type {string} */ kept) {
+  const why = unavailable(info.platform);
+  if (why) throw new OpenError(/macOS/.test(why) ? "old-macos" : "no-xcode", why);
+  const content = await contentOf(ws, info);
+  if (fingerprint(content) !== source) throw new OpenError("changed", `The files of "${info.id}", or the project's components in it, changed after the pictures were taken, and the app in the pictures is not on this Mac any more. Run: check ${info.id}`);
+  await withBuild(ws, "prototype", info.id, content, async (build) => {
+    if (build.code !== 0) throw new OpenError("failed", `The app does not build on this Mac:\n${buildProblem(build.out)}`);
+    put(path.join(build.products, "Prototype.app"), kept, source);
+  });
+}
+
+const all = () => (fs.existsSync(APPS) ? fs.readdirSync(APPS) : []);
+export const openUse = () => ({ count: all().length, size: megabytes(APPS) });
+
+/** @returns {string[]} what stayed, because it is open */
+export function removeOpen() {
+  const busy = all().filter((name) => running(path.join(APPS, name, "open/Prototype.app")).length);
+  for (const name of all()) {
+    if (busy.includes(name)) continue;
+    forget(`local.design-prototype.open.${name.slice(-10)}`);
+    fs.rmSync(path.join(APPS, name), { recursive: true, force: true });
+  }
+  return busy;
+}

@@ -6,7 +6,17 @@ import os from "node:os";
 import path from "node:path";
 import { UserError } from "../../lib/workspace.mjs";
 
-export const HOME = process.env.PROTO_SWIFTUI_HOME ?? path.join(os.homedir(), "Library/Caches/design-prototype");
+/** With links followed, because macOS lists running programs by their real path. @returns {string} */
+function real(/** @type {string} */ folder) {
+  try {
+    return fs.realpathSync(folder);
+  } catch {
+    const parent = path.dirname(folder);
+    return parent === folder ? folder : path.join(real(parent), path.basename(folder));
+  }
+}
+
+export const HOME = real(process.env.PROTO_SWIFTUI_HOME ?? path.join(os.homedir(), "Library/Caches/design-prototype"));
 
 /** @type {Set<import("node:child_process").ChildProcess>} */
 const children = new Set();
@@ -59,10 +69,24 @@ export async function must(/** @type {string} */ command, /** @type {string[]} *
   return out;
 }
 
+/** What a small tool prints, or "". */
+export const spawnText = (/** @type {string} */ command, /** @type {string[]} */ args) => (spawnSync(command, args, { encoding: "utf8" }).stdout ?? "").trim();
+
+/** Why a kind of SwiftUI prototype cannot be used on this machine, or null. */
+export function unavailable(platform = "swiftui") {
+  const why = withoutXcode();
+  if (why || platform !== "swiftui-mac") return why;
+  // An iPhone prototype brings its own iOS. A Mac prototype runs on this Mac itself.
+  const version = spawnText("sw_vers", ["-productVersion"]);
+  return Number.parseInt(version, 10) >= OLDEST_MACOS ? null : `Mac prototypes need macOS ${OLDEST_MACOS} or newer, because they run on this Mac itself; it has ${version}. iPhone, web and mobile prototypes work here.`;
+}
+
+/** The oldest macOS a Mac prototype can run on: the first with this look and these components. */
+const OLDEST_MACOS = 26;
+
 /** @type {string | null | undefined} */
 let reason;
-/** Why SwiftUI cannot be used on this machine, or null. */
-export function unavailable() {
+function withoutXcode() {
   if (reason !== undefined) return reason;
   const hint = "Web and mobile prototypes work without it.";
   if (process.platform !== "darwin") reason = `SwiftUI prototypes need a Mac with Xcode; this is not a Mac. ${hint}`;
@@ -74,8 +98,8 @@ export function unavailable() {
   return reason;
 }
 
-export function requireXcode() {
-  const why = unavailable();
+export function requireXcode(/** @type {string} */ platform) {
+  const why = unavailable(platform);
   if (why) throw new UserError(why);
 }
 
