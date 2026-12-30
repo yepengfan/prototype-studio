@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { UserError, listFiles, prototypeDir, readSystem, revisionOf, systemDir, toPosix } from "../../lib/workspace.mjs";
 import { sourcesOf } from "./inventory.mjs";
-import { aliases, matchPattern } from "./resolve.mjs";
+import { aliasesFor, libraryOf, matchPattern, stylesOf } from "./resolve.mjs";
 import { loadTools, packageDir, prepare, reactDirs } from "./tooling.mjs";
 
 /**
@@ -18,9 +18,8 @@ import { loadTools, packageDir, prepare, reactDirs } from "./tooling.mjs";
 /** Everything that affects the bundle: the prototype, its system and the runtime. */
 function buildKey(/** @type {Workspace} */ ws, /** @type {Prototype} */ info, /** @type {System} */ system) {
   const hash = createHash("sha256").update(revisionOf(ws, info.id));
-  const dir = systemDir(ws, system.id);
-  const styles = system.styles.map((style) => path.resolve(dir, style));
-  const files = [dir, path.join(ws.dir, "runtime"), ...sourcesOf(ws, system).dirs].flatMap(listFiles);
+  const styles = stylesOf(ws, system);
+  const files = [systemDir(ws, system.id), ...(system.library ? [systemDir(ws, system.library)] : []), path.join(ws.dir, "runtime"), ...sourcesOf(ws, system).dirs].flatMap(listFiles);
   for (const file of new Set([...files, ...styles, path.join(ws.dir, "package.json")])) hash.update(file).update(fs.readFileSync(file));
   return hash.digest("hex");
 }
@@ -47,7 +46,6 @@ async function buildOnce(/** @type {Workspace} */ ws, /** @type {Prototype} */ i
   const { vite, react, tailwind } = await loadTools(ws);
   const root = writeEntry(ws, info, system);
   const dirs = reactDirs(ws, system);
-  const paths = aliases(ws, system);
   const css = tailwindSetup(ws, info, system);
   const mobile = system.platform === "mobile";
   fs.rmSync(stamp, { force: true });
@@ -59,7 +57,7 @@ async function buildOnce(/** @type {Workspace} */ ws, /** @type {Prototype} */ i
       logLevel: "silent",
       base: "./",
       publicDir: false,
-      plugins: [systemAliases(paths), react(), ...(css.version === 4 ? [tailwind()] : [])],
+      plugins: [systemAliases(ws, system), react(), ...(css.version === 4 ? [tailwind()] : [])],
       css: { postcss: css.postcss },
       resolve: {
         alias: [
@@ -81,13 +79,13 @@ async function buildOnce(/** @type {Workspace} */ ws, /** @type {Prototype} */ i
 }
 
 /** Host aliases such as `@/components`, resolved by Vite so CSS and images work too. */
-function systemAliases(/** @type {Record<string, string[]>} */ paths) {
+function systemAliases(/** @type {Workspace} */ ws, /** @type {System} */ system) {
   return {
     name: "prototype-system-aliases",
     enforce: /** @type {const} */ ("pre"),
     /** @this {any} */
     async resolveId(/** @type {string} */ source, /** @type {string | undefined} */ importer) {
-      for (const [pattern, targets] of Object.entries(paths)) {
+      for (const [pattern, targets] of Object.entries(aliasesFor(ws, system, importer?.split("?")[0] ?? ""))) {
         const rest = matchPattern(pattern, source);
         if (rest === null) continue;
         for (const target of targets) {
@@ -109,19 +107,20 @@ function writeEntry(/** @type {Workspace} */ ws, /** @type {Prototype} */ info, 
   const flow = ["flow.tsx", "flow.jsx"].map((name) => path.join(prototypeDir(ws, info.id), name)).find((file) => fs.existsSync(file));
   if (!flow) throw new UserError(`.prototypes/${info.id}/flow.tsx is missing.`);
 
-  const css = system.styles.map((style) => `@import ${from(path.resolve(dir, style))};`);
+  const css = stylesOf(ws, system).map((style) => `@import ${from(style)};`);
   if (tailwindVersion(ws, system) === 4)
     // Name the folders: Tailwind does not look into dot folders or outside the root by itself.
-    css.push(...[prototypeDir(ws, info.id), dir, ...sourcesOf(ws, system).dirs].map((source) => `@source ${from(source)};`));
+    css.push(...[prototypeDir(ws, info.id), dir, ...(system.library ? [systemDir(ws, system.library)] : []), ...sourcesOf(ws, system).dirs].map((source) => `@source ${from(source)};`));
+  const setups = [system, libraryOf(ws, system)].flatMap((s) => (s?.setup ? [path.resolve(systemDir(ws, s.id), s.setup)] : []));
   fs.writeFileSync(path.join(root, "styles.css"), `${css.join("\n")}\n`);
   fs.writeFileSync(
     path.join(root, "main.js"),
     [
       `import "./styles.css";`,
-      system.setup ? `import { Provider } from ${from(path.resolve(dir, system.setup))};` : "const Provider = undefined;",
+      ...setups.map((setup, i) => `import { Provider as P${i} } from ${from(setup)};`),
       `import { mount } from "@prototype/runtime";`,
       `import flow from ${from(flow)};`,
-      `mount(flow, Provider);`,
+      `mount(flow, [${setups.map((_, i) => `P${i}`).join(", ")}]);`,
     ].join("\n"),
   );
   // React Native lays out with flex, so its root must fill the viewport.
@@ -147,8 +146,8 @@ function writeEntry(/** @type {Workspace} */ ws, /** @type {Prototype} */ info, 
   return root;
 }
 
-function tailwindVersion(/** @type {Workspace} */ ws, /** @type {System} */ system) {
-  const text = system.styles.map((style) => fs.readFileSync(path.resolve(systemDir(ws, system.id), style), "utf8")).join("\n");
+export function tailwindVersion(/** @type {Workspace} */ ws, /** @type {System} */ system) {
+  const text = stylesOf(ws, system).map((style) => fs.readFileSync(style, "utf8")).join("\n");
   if (/@import\s+["']tailwindcss/.test(text)) return 4;
   return /@tailwind\s+(base|utilities)/.test(text) ? 3 : null;
 }

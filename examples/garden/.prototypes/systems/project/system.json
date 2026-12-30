@@ -1,0 +1,13 @@
+{
+  "name": "garden components",
+  "platform": "swiftui",
+  "kind": "project",
+  "sources": [
+    {
+      "dir": "../../../Packages/GardenKit"
+    }
+  ],
+  "setup": "Setup.swift",
+  "confirm": true,
+  "discovered": true
+}

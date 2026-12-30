@@ -1,6 +1,6 @@
 // Preview runtime, copied from the design-prototype skill. Do not edit: it is
 // refreshed on every run. Prototypes import it as "@prototype/runtime".
-import { Component, Fragment, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { Component, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 export type Params = Record<string, string>;
@@ -90,7 +90,7 @@ function Preview({ flow }: { flow: Flow }) {
   return <Page key={page} />;
 }
 
-export function mount(flow: Flow, Provider: ComponentType<{ children: ReactNode }> = Fragment as never) {
+export function mount(flow: Flow, providers: ComponentType<{ children: ReactNode }>[]) {
   start = flow.start;
   (window as unknown as { __prototype: unknown }).__prototype = { start, pages: Object.keys(flow.pages) };
   show(readHash());
@@ -101,9 +101,7 @@ export function mount(flow: Flow, Provider: ComponentType<{ children: ReactNode 
   });
   createRoot(document.getElementById("root")!).render(
     <Boundary>
-      <Provider>
-        <Preview flow={flow} />
-      </Provider>
+      {providers.reduceRight<ReactNode>((page, Provider) => <Provider>{page}</Provider>, <Preview flow={flow} />)}
     </Boundary>,
   );
 }

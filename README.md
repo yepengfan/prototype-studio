@@ -5,8 +5,12 @@ An agent skill that turns a short description into a clickable, multi-page proto
 ![The collection page with three prototypes](docs/collection.png)
 
 - **Your agent writes the pages.** The skill gives it the workflow, the actual component list and a checker that rejects components that do not exist.
-- **Web and mobile.** shadcn/ui, React Native Paper, most typed npm libraries, or the components already in your project. SwiftUI and Compose are not supported yet.
+- **Web and mobile.** shadcn/ui, React Native Paper, most typed npm libraries, or the components already in your project. Compose is not supported yet.
+- **iPhone, in SwiftUI.** Apple's own components, or the ones in your project's Swift package. It is built and tapped through in a simulator; you review it as clickable screenshots in light, dark and larger text, without Xcode.
+- **Your components first.** The agent lists which of your project's components can be used and which cannot, you choose once, and the checker holds every prototype to it.
 - **Separate from your code.** Everything lives in `.prototypes/`; nothing else in the project is touched.
+
+![An iPhone prototype as clickable screenshots](docs/swiftui.png)
 
 ## Install
 
@@ -15,6 +19,11 @@ From the project folder, with Node 22.20 or newer. It asks nothing and works for
 ```sh
 npx -y skills add yepengfan/prototype-studio#latest --skill design-prototype -a claude-code -a codex -y
 ```
+
+| To make prototypes for | you also need |
+|---|---|
+| Web, mobile (React Native) | Chrome, Edge or a browser the skill tells you to install |
+| iPhone (SwiftUI) | a Mac with Xcode 26 or newer and its iOS simulator; about 5 GB. No Apple account |
 
 Or paste this to your agent:
 
@@ -45,17 +54,19 @@ git clone https://github.com/yepengfan/prototype-studio && cd prototype-studio
 npm run example
 ```
 
-This prepares a sample shop with three prototypes, checks each one in a browser and prints the address of the collection. If it reports that no browser was found, run the command it prints and start again. To stop the server: `cd examples/shop && node ../../skills/design-prototype/scripts/proto.mjs stop`.
+This prepares a sample shop with three prototypes, checks each one in a browser and prints the address of the collection. If it reports that no browser was found, run the command it prints and start again. `npm run example:swiftui` does the same for one iPhone prototype and takes a few minutes. To stop a server: `cd examples/shop && node ../../skills/design-prototype/scripts/proto.mjs stop`, and the same in `examples/garden`.
 
 ## Develop
 
 ```sh
 npm ci
 npm run lint && npm run typecheck && npm test
-npm run test:e2e      # real installs and a real browser
+npm run test:e2e      # real installs, a real browser and, on a Mac with Xcode, a real simulator
 ```
 
 The skill is in `skills/design-prototype`. Scripts are plain JavaScript with JSDoc types and no build step; core code reaches the browser only through the runner interface in `scripts/runners/index.mjs`, which is where another platform would plug in. The end-to-end test needs the browser from `npx playwright-core install --only-shell chromium`. Set `PROTO_E2E_DIR` to reuse its project and `PROTO_E2E_SHOTS` to an existing folder to collect screenshots.
+
+CI runs the SwiftUI example on a Mac with Xcode 26. Newer Xcode versions are only tested by hand, last with 27.3, because their simulators are not reliable on GitHub's machines yet.
 
 ## Release
 

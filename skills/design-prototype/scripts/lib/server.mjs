@@ -140,6 +140,9 @@ export function readCollection(/** @type {Workspace} */ ws) {
         status: statusOf(history, revision),
         history,
         screens,
+        // Without a live preview, the walk's recording is what the user reviews.
+        live: Boolean(runnerFor(info.platform).preview),
+        walk: readWalk(dir),
       });
     } catch (error) {
       broken.push({ id, error: /** @type {Error} */ (error).message });
@@ -147,6 +150,12 @@ export function readCollection(/** @type {Workspace} */ ws) {
   }
   prototypes.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return { project: path.basename(ws.project), prototypes, broken };
+}
+
+/** Clickable screenshots, if this prototype has them. */
+function readWalk(/** @type {string} */ screens) {
+  const file = path.join(screens, "walk.json");
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).sets : null;
 }
 
 async function readBody(/** @type {http.IncomingMessage} */ request) {
@@ -171,12 +180,14 @@ export async function startCollection(/** @type {Workspace} */ ws, port = 0) {
     const [, id, ...rest] = url.pathname.split("/");
     if (!listPrototypeIds(ws).includes(id)) throw new HttpError(404, "Not found");
     const info = readPrototype(ws, id);
+    const { preview: build } = runnerFor(info.platform);
+    if (!build) throw new HttpError(404, "This platform is reviewed through screenshots");
     const name = rest.join("/") || "index.html";
     response.setHeader("Content-Security-Policy", `frame-ancestors http://${HOST}:${collection.port} http://localhost:${collection.port}`);
     let dir = path.join(ws.cache, id, "dist");
     if (name === "index.html") {
       try {
-        dir = await runnerFor(info.platform).build(ws, info);
+        dir = await build(ws, info);
       } catch (error) {
         console.error(error);
         response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });

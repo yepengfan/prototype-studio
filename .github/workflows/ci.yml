@@ -56,10 +56,34 @@ jobs:
           name: screenshots
           path: screenshots
 
+  # Real Xcode and a real iPhone simulator. The default Xcode 26 of this image is
+  # used on purpose: the Xcode 27 images leave their simulators overloaded
+  # (actions/runner-images#15609). So Xcode 27 is only tested by hand.
+  swiftui:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      PROTO_E2E_SHOTS: ${{ github.workspace }}/screenshots
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: xcodebuild -version && xcrun simctl list runtimes
+      - run: mkdir -p screenshots
+      - run: node --test --test-timeout=1800000 tests/e2e/swiftui.test.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-swiftui
+          path: screenshots
+
   # Merging a new version is the release. Any other merge finds nothing to do.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [check, e2e]
+    needs: [check, e2e, swiftui]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # One release at a time, and none dropped while it waits.

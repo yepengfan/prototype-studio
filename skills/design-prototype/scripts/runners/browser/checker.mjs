@@ -3,8 +3,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isInside, listFiles, prototypeDir, readSystem, toPosix } from "../../lib/workspace.mjs";
+import { changesInProject } from "./find.mjs";
 import { collectComponents, createProgram } from "./inventory.mjs";
-import { aliases, matchPattern } from "./resolve.mjs";
+import { askFirst, chosenNames, unconfirmed } from "../../lib/choices.mjs";
+import { aliases, allowed, matchPattern } from "./resolve.mjs";
 import { loadTools } from "./tooling.mjs";
 
 /**
@@ -72,15 +74,20 @@ const CLICK = /^on(Click|DoubleClick|PointerDown|MouseDown|KeyDown)$/;
 
 /** @returns {Promise<import("../index.mjs").Findings>} */
 export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} */ info) {
-  const { typescript: ts } = await loadTools(ws);
   const system = readSystem(ws, info.system);
+  if (unconfirmed(ws, system)) return { errors: [{ rule: "not-confirmed", message: askFirst(system.id) }], warnings: [] };
+  const { typescript: ts } = await loadTools(ws);
+  const allow = allowed(ws, system);
   const dir = fs.realpathSync(prototypeDir(ws, info.id));
   const files = listFiles(dir).filter((file) => /\.[cm]?[jt]sx?$/.test(file) && path.relative(dir, file) !== "walk.mjs");
   const built = createProgram(ts, ws, system, files);
   const { program, options, host } = built;
   const checker = program.getTypeChecker();
   const paths = aliases(ws, system);
-  const components = collectComponents(ts, built, paths);
+  const all = collectComponents(ts, built, paths);
+  const chosen = chosenNames(ws, system);
+  const refused = new Map(all.filter((c) => c.own && chosen && !chosen.has(c.key)).map((c) => [c.symbol, c.key]));
+  const components = all.filter((c) => !refused.has(c.symbol));
   // Compound parts count under both spellings: Card.Title and CardTitle.
   const names = new Set(components.flatMap((c) => [c.name.replace(" (default)", ""), ...c.members.map((m) => `${c.name}.${m}`)]));
 
@@ -110,6 +117,16 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
   for (const gap of info.missing)
     if (names.has(gap.name)) report("errors", null, "not-missing", `prototype.json lists "${gap.name}" as missing, but the design system exports it.`);
 
+  const changes = await changesInProject(ws, system);
+  if (changes) report("warnings", null, "project-components", changes);
+
+  /** The component behind a name, however it was imported or re-exported. */
+  const refuse = (/** @type {Node} */ node, /** @type {import("typescript").Symbol | undefined} */ symbol) => {
+    const key = symbol && refused.get(symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol);
+    if (key) report("errors", node, "not-chosen", `The user did not choose the project's "${key}" for prototypes. Use another component, or ask the user and run: confirm ${system.id} ${key}`);
+    return Boolean(key);
+  };
+
   const suggest = (/** @type {string} */ wanted) => {
     const text = wanted.toLowerCase();
     const close = [...names].filter((name) => name.toLowerCase().includes(text) || text.includes(name.toLowerCase()) || distance(name.toLowerCase(), text) <= 2);
@@ -128,7 +145,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
       if (isInside(dir, file)) return "other";
       if (built.dirs.some((d) => isInside(d, file))) return "system";
     }
-    return system.allow.some((pattern) => matchPattern(pattern, specifier) !== null || specifier.startsWith(`${pattern}/`)) ? "other" : null;
+    return allow.some((pattern) => matchPattern(pattern, specifier) !== null || specifier.startsWith(`${pattern}/`)) ? "other" : null;
   };
 
   const checkImport = (/** @type {import("typescript").ImportDeclaration | import("typescript").ExportDeclaration} */ node, /** @type {string} */ from) => {
@@ -151,10 +168,11 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
       const real = new Set(checker.getExportsOfModule(module).map((s) => s.name));
       for (const element of specifiers) {
         const name = (element.propertyName ?? element.name).text;
+        if (refuse(element, checker.getSymbolAtLocation(element.propertyName ?? element.name) ?? checker.getSymbolAtLocation(element.name))) continue;
         if (!real.has(name)) report("errors", element, "unknown-component", `"${name}" is not exported by "${specifier}".${suggest(name)}`);
         else if (origin === "native" && NATIVE[name]) handmade(element, `react-native's ${name}`, NATIVE[name]);
       }
-      if (clause?.name && !real.has("default")) report("errors", clause, "unknown-component", `"${specifier}" has no default export.`);
+      if (clause?.name && !refuse(clause, checker.getSymbolAtLocation(clause.name)) && !real.has("default")) report("errors", clause, "unknown-component", `"${specifier}" has no default export.`);
     }
   };
 
@@ -168,6 +186,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
   const checkElement = (/** @type {import("typescript").JsxOpeningLikeElement} */ element) => {
     const tag = element.tagName.getText();
     const intrinsic = /^[a-z]/.test(tag) && !tag.includes(".");
+    if (tag.includes(".")) refuse(element, checker.getSymbolAtLocation(element.tagName));
     if (intrinsic && system.platform === "mobile") return report("errors", element, "html-in-mobile", `<${tag}> is HTML; a mobile prototype uses ${system.name} and react-native layout primitives.`);
     if (intrinsic || tag === "View") {
       const role = attribute(element, "role") ?? attribute(element, "accessibilityRole");
@@ -177,7 +196,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
       else if (HTML[tag]) handmade(element, `<${tag}>`, HTML[tag]);
       else if (role && ROLES[role]) handmade(element, `<${tag} role="${role}">`, ROLES[role]);
       else if (click) handmade(element, `<${tag} ${click.name?.getText()}>`, HTML.button);
-      else if (tag === "svg") report("warnings", element, "handmade-icon", `Hand-drawn <svg>. Use an icon from the design system's icon set${system.allow.length ? ` (${system.allow[0]})` : ""}.`);
+      else if (tag === "svg") report("warnings", element, "handmade-icon", `Hand-drawn <svg>. Use an icon from the design system's icon set${allow.length ? ` (${allow[0]})` : ""}.`);
       looksStyled(element, `${attribute(element, "className") ?? ""}`);
     }
     if (attribute(element, "dangerouslySetInnerHTML")) report("errors", element, "raw-html", "dangerouslySetInnerHTML hides markup from this check. Build it from components.");

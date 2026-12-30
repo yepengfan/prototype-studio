@@ -2,10 +2,11 @@
   "name": "prototype-studio",
   "private": true,
   "type": "module",
-  "description": "The design-prototype agent skill, its example project and its tests.",
+  "description": "The design-prototype agent skill, its example projects and its tests.",
   "engines": { "node": ">=22.13" },
   "scripts": {
     "example": "node examples/setup.mjs",
+    "example:swiftui": "node examples/setup.mjs swiftui",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/*.test.mjs\"",

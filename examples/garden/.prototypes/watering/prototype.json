@@ -1,0 +1,75 @@
+{
+  "id": "watering",
+  "name": "Watering",
+  "description": "See which plants are thirsty, check one and log a watering.",
+  "platform": "swiftui",
+  "system": "project",
+  "pages": [
+    {
+      "id": "plants",
+      "title": "My plants",
+      "states": [
+        {
+          "id": "no-match",
+          "title": "No match"
+        },
+        {
+          "id": "empty",
+          "title": "No plants yet"
+        }
+      ]
+    },
+    {
+      "id": "plant",
+      "title": "Plant",
+      "states": [
+        {
+          "id": "remind",
+          "title": "Remind me later"
+        },
+        {
+          "id": "watered",
+          "title": "Just watered"
+        }
+      ]
+    },
+    {
+      "id": "log",
+      "title": "Log watering",
+      "states": [
+        {
+          "id": "error",
+          "title": "Amount missing"
+        }
+      ]
+    }
+  ],
+  "flow": [
+    {
+      "from": "plants",
+      "to": "plant",
+      "action": "Tap a plant"
+    },
+    {
+      "from": "plant",
+      "to": "log",
+      "action": "Tap Log watering"
+    },
+    {
+      "from": "log",
+      "to": "plant",
+      "action": "Save the amount"
+    },
+    {
+      "from": "plant",
+      "to": "plants",
+      "action": "Go back"
+    }
+  ],
+  "missing": [
+    {
+      "name": "Moisture history chart",
+      "note": "GardenKit has no chart. The page shows the last waterings as a list for now."
+    }
+  ]
+}

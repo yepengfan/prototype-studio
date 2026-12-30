@@ -8,4 +8,4 @@ examples/shop/.prototypes/*
 !examples/shop/.prototypes/refund-desk/
 !examples/shop/.prototypes/class-booking/
 !examples/shop/.prototypes/restock/
-examples/shop/.prototypes/*/screens/
+examples/*/.prototypes/*/screens/

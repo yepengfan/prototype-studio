@@ -42,8 +42,8 @@ before(async () => {
     git("add", "-A");
     git("-c", "user.name=test", "-c", "user.email=test@localhost", "commit", "-qm", "start");
   }
-  for (const args of [["shadcn"], ["paper"], ["project", "--platform", "web", "--dir", "src/components"]]) {
-    const { code, out } = await proto("add-system", ...args);
+  for (const args of [["add-system", "shadcn"], ["add-system", "paper"], ["find", "--platform", "web"], ["confirm", "project", "--all"]]) {
+    const { code, out } = await proto(...args);
     assert.equal(code, 0, out);
   }
 });
@@ -154,7 +154,87 @@ describe("design-prototype", { concurrency: true }, () => {
       const { code, out } = await proto("create", "wrong", "--platform", "mobile", "--system", "shadcn");
       assert.equal(code, 2);
       assert.match(out, /does not fit platform "mobile"/);
-      assert.match((await proto("create", "wrong", "--platform", "swiftui", "--system", "shadcn")).out, /not supported yet/);
+      assert.match((await proto("create", "wrong", "--platform", "swiftui", "--system", "shadcn")).out, /does not fit platform "swiftui"/);
+    });
+  });
+
+  // On a copy of the project's system, because the other groups use the real one.
+  describe("the project's own components, chosen by the user", { concurrency: 1 }, () => {
+    const page = (/** @type {string} */ body) => `import { ActionButton, Panel, StockTag } from "~/components";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@library/components/ui/select";
+import { Switch } from "@library/components/ui/switch";
+export const Home = () => <Panel title="Restock">${body}</Panel>;`;
+    const rest = `<Select defaultValue="a"><SelectTrigger aria-label="Supplier"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="a">Harbour Foods</SelectItem></SelectContent></Select><Switch aria-label="Urgent" /><ActionButton>Order</ActionButton>`;
+    before(() => {
+      const { discovered: _discovered, ...system } = JSON.parse(read("systems/project/system.json"));
+      write("systems/own/system.json", JSON.stringify({ ...system, id: "own" }));
+      write("systems/own/setup.tsx", read("systems/project/setup.tsx"));
+      write("mixed/prototype.json", JSON.stringify({ id: "mixed", name: "Mixed", platform: "web", system: "own", pages: [{ id: "home", title: "Home" }], flow: [], missing: [] }));
+      write("mixed/flow.tsx", 'import { defineFlow } from "@prototype/runtime";\nimport { Home } from "./home";\nexport default defineFlow({ start: "home", pages: { home: Home } });\n');
+      write("mixed/walk.mjs", 'export default async ({ page }) => {\n  await page.getByRole("button", { name: "Order" }).waitFor();\n};\n');
+    });
+    after(() => {
+      for (const dir of ["mixed", "systems/own"]) fs.rmSync(path.join(project, ".prototypes", dir), { recursive: true, force: true });
+    });
+
+    test("one component's needs are not put on the others in the same index file", async () => {
+      const folder = path.join(project, "src/feed");
+      fs.mkdirSync(folder);
+      fs.writeFileSync(path.join(folder, "index.ts"), 'export { Badge } from "./badge";\nexport { Feed } from "./feed";\nexport { Title } from "./title";\nexport { Crumbs } from "./crumbs";\n');
+      fs.writeFileSync(path.join(folder, "badge.tsx"), "export const Badge = ({ text }: { text: string }) => <b>{text}</b>;\n");
+      fs.writeFileSync(path.join(folder, "title.tsx"), 'import { Badge } from ".";\nexport const Title = ({ text }: { text: string }) => <h1><Badge text={text} /></h1>;\n');
+      fs.writeFileSync(path.join(folder, "use-feed.ts"), 'export const useFeed = () => fetch("/api/feed");\n');
+      fs.writeFileSync(path.join(folder, "feed.tsx"), 'import { Badge } from ".";\nimport { useFeed } from "./use-feed";\nexport function Feed() {\n  useFeed();\n  return <Badge text="x" />;\n}\n');
+      fs.writeFileSync(path.join(folder, "crumbs.tsx"), 'import { Feed } from ".";\nexport const Crumbs = () => <Feed />;\n');
+      // A project file that passes on the framework's own, next to something harmless.
+      const link = path.join(project, "node_modules/next");
+      const router = path.join(project, "node_modules/wouter");
+      for (const [dir, name] of [[link, "link"], [router, "index"]]) {
+        fs.mkdirSync(dir);
+        fs.writeFileSync(path.join(dir, `${name}.d.ts`), "export interface LinkProps { href: string }\nexport declare const Link: (props: LinkProps) => null;\nexport default Link;\n");
+      }
+      fs.writeFileSync(path.join(folder, "routes.ts"), 'export { default as Link } from "next/link";\nexport { size } from "./size";\n');
+      fs.writeFileSync(path.join(folder, "size.ts"), "export const size = 4;\n");
+      fs.writeFileSync(path.join(folder, "every.ts"), 'export * from "./deeper";\nexport * from "./size";\n');
+      fs.writeFileSync(path.join(folder, "deeper.ts"), 'export * from "wouter";\n');
+      fs.writeFileSync(path.join(folder, "types.ts"), 'export type { LinkProps } from "next/link";\n');
+      fs.writeFileSync(path.join(folder, "card.tsx"), 'import { LinkProps } from "./types";\nimport type { LinkProps as Same } from "next/link";\nimport { size } from "./every";\nexport const Card = ({ href }: LinkProps & Same) => <i title={href}>{size}</i>;\n');
+      fs.writeFileSync(path.join(folder, "nav.tsx"), 'import { Link } from "./routes";\nexport const Nav = () => <Link href="/" />;\n');
+      fs.writeFileSync(path.join(folder, "menu.tsx"), 'import { Link } from "./every";\nexport const Menu = () => <Link href="/" />;\n');
+      fs.writeFileSync(path.join(folder, "gap.tsx"), 'import { size } from "./routes";\nexport const Gap = () => <i style={{ margin: size }} />;\n');
+      write("systems/feed/system.json", read("systems/own/system.json").replace('"id":"own"', '"id":"feed"').replace("src/components", "src/feed"));
+      const { out } = await proto("find", "feed");
+      for (const dir of [folder, link, router]) fs.rmSync(dir, { recursive: true });
+      fs.rmSync(path.join(project, ".prototypes/systems/feed"), { recursive: true });
+      assert.match(out, /Can be used in prototypes: 5\n/, out);
+      assert.match(out, /\n {2}needs its framework's server or router \(next\/link\): Nav\n/, out);
+      assert.match(out, /Menu\n +needs a router \(wouter\)/, out);
+      assert.doesNotMatch(out, /(Card|Gap|Title|Badge)\b.*\n +needs/, out);
+      assert.match(out, /\n {2}needs the app's data, network or login \(fetch\): Crumbs, Feed\n/);
+    });
+
+    test("found with their parameters, and refused until the user chose", async () => {
+      const { out } = await proto("find", "own");
+      assert.match(out, /ActionButton {2}children\?, tone\?/);
+      assert.match(out, /Show the user this list/);
+      const early = await proto("create", "early", "--platform", "web", "--system", "own");
+      assert.equal(early.code, 2);
+      assert.match(early.out, /has not chosen/);
+      assert.match((await proto("confirm", "own", "ActionButton", "Panel")).out, /may use 2: ActionButton, Panel/);
+    });
+
+    test("the project's own first, then the chosen library, and nothing else", async () => {
+      assert.match((await proto("confirm", "own", "--library", "paper")).out, /must be a public library for web/);
+      assert.equal((await proto("confirm", "own", "--library", "shadcn")).code, 0);
+      assert.match((await proto("components", "own")).out, /"~\/components": ActionButton, Panel\n[\s\S]*"@library\/components\/ui\/select": Select,/);
+      write("mixed/home.tsx", page(`<StockTag level="low">Low</StockTag>${rest}`));
+      const refused = await proto("check", "mixed", "--static");
+      assert.equal(refused.code, 1, refused.out);
+      assert.match(refused.out, /not-chosen: The user did not choose the project's "StockTag"/);
+      write("mixed/home.tsx", page(rest).replace(", StockTag", ""));
+      const { code, out } = await proto("check", "mixed");
+      assert.equal(code, 0, out);
+      if (shots) fs.cpSync(path.join(project, ".prototypes/mixed/screens"), path.join(shots, "mixed"), { recursive: true });
     });
   });
 

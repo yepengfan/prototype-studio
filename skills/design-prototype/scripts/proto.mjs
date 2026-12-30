@@ -6,10 +6,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { askFirst, describeFound, readChoice, saveChoice, unconfirmed } from "./lib/choices.mjs";
 import { readHistory, resubmit, statusOf } from "./lib/reviews.mjs";
 import { startCollection } from "./lib/server.mjs";
 import {
-  UserError, WORKSPACE_DIR, assertId, findProject, listPrototypeIds, markChecked, prototypeDir, readPrototype, readSystem, revisionOf, skillVersion, workspaceAt, writeJson,
+  UserError, WORKSPACE_DIR, assertId, findProject, listPrototypeIds, listSystems, markChecked, prototypeDir, readPrototype, readSystem, revisionOf, skillVersion, workspaceAt, writeJson,
 } from "./lib/workspace.mjs";
 import { allRunners, runnerFor } from "./runners/index.mjs";
 
@@ -17,36 +18,57 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
        node proto.mjs --version
 
   systems                          List design systems that fit this project, with a recommendation
-  add-system shadcn | paper        Set up a public library
-  add-system project --platform web|mobile --dir <folder> [--dir ...] [--style <css>]
-                                   Use this project's own components, read in place
+  add-system shadcn | paper | apple
+                                   Set up a public library, or Apple's SwiftUI components
   add-system npm --platform web|mobile --package <name> [--with <peer> ...]
                                    Use any npm library that ships types
-  components <system> [Name ...]   Real components and style variables, or the props of some
-  create <id> --name <text> --platform web|mobile --system <system>
-  check <id> [--static]            Check components, build, walk the flow, take screenshots
+  find --platform web|mobile|swiftui [--dir <folder> ...] [--style <css>]
+                                   This project's own components: which can be used, which cannot and why
+  confirm <system> <Name ...> | --all | --none [--remove <Name> ...] [--library <system>]
+                                   Record which of them the user chose, and the library that fills the gaps
+  components <system> [Name ...] [--all]
+                                   Real components and style variables, or the parameters of some
+  create <id> --name <text> --platform web|mobile|swiftui --system <system>
+  check <id> [--static | --light]  Check components, build, walk the flow, take screenshots
+                                   --static: components only. --light: SwiftUI in light mode only.
+                                   Only a full check puts a prototype in the collection.
   serve | stop                     Start the collection page and print its address, or stop it
   reviews [id]                     Prototypes the user wants changed, with every comment
-  resubmit <id> --note <text>      Return a revised prototype to the user for review`;
+  resubmit <id> --note <text>      Return a revised prototype to the user for review
+  storage [--clean]                Space used by the SwiftUI simulator and build files, or remove them`;
 
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    project: { type: "string" },
-    platform: { type: "string" },
-    system: { type: "string" },
-    name: { type: "string" },
-    note: { type: "string" },
-    package: { type: "string" },
-    dir: { type: "string", multiple: true },
-    style: { type: "string", multiple: true },
-    with: { type: "string", multiple: true },
-    static: { type: "boolean" },
-    foreground: { type: "boolean" },
-    help: { type: "boolean", short: "h" },
-    version: { type: "boolean" },
-  },
+const OPTIONS = /** @type {const} */ ({
+  project: { type: "string" },
+  platform: { type: "string" },
+  system: { type: "string" },
+  name: { type: "string" },
+  note: { type: "string" },
+  package: { type: "string" },
+  dir: { type: "string", multiple: true },
+  style: { type: "string", multiple: true },
+  with: { type: "string", multiple: true },
+  library: { type: "string" },
+  remove: { type: "string", multiple: true },
+  all: { type: "boolean" },
+  none: { type: "boolean" },
+  clean: { type: "boolean" },
+  static: { type: "boolean" },
+  light: { type: "boolean" },
+  foreground: { type: "boolean" },
+  help: { type: "boolean", short: "h" },
+  version: { type: "boolean" },
 });
+
+function readArgs() {
+  try {
+    return parseArgs({ allowPositionals: true, options: OPTIONS });
+  } catch (error) {
+    console.error(`${/** @type {Error} */ (error).message.split(". ")[0]}.\n\n${HELP}`);
+    process.exit(2);
+  }
+}
+
+const { values, positionals } = readArgs();
 const [command, ...args] = positionals;
 const ws = workspaceAt(values.project ?? findProject(process.cwd()));
 const serverFile = path.join(ws.cache, "server.json");
@@ -58,27 +80,70 @@ const requireArg = (/** @type {string | undefined} */ value, /** @type {string} 
   return value;
 };
 
+/** One project can have components for more than one platform; the first keeps the short id. */
+function projectSystem(/** @type {string} */ platform) {
+  const systems = listSystems(ws);
+  const own = systems.find((s) => s.kind === "project" && s.platform === platform);
+  return own?.id ?? (systems.some((s) => s.id === "project") ? `project-${platform}` : "project");
+}
+
 /** @type {Record<string, () => unknown>} */
 const commands = {
-  systems() {
+  async systems() {
     if (values.platform) runnerFor(values.platform);
-    const options = allRunners().flatMap((r) => r.discoverSystems(ws)).filter((o) => !values.platform || o.platform === values.platform);
+    const options = (await Promise.all(allRunners().map((r) => r.discoverSystems(ws)))).flat().filter((o) => !values.platform || o.platform === values.platform);
     console.log(`Design systems for ${ws.project}\nShow these to the user and let them choose.\n`);
     for (const o of options) console.log(`${o.recommended ? "* " : "  "}[${o.platform}] ${o.label}${o.note ? ` (${o.note})` : ""}\n      ${o.command}`);
     console.log("\n* recommended for that platform");
   },
 
-  "add-system"() {
+  async "add-system"() {
     const kind = requireArg(args[0], "design system");
-    if (values.platform) runnerFor(values.platform);
-    const id = allRunners()[0].addSystem(ws, kind, values);
+    if (kind === "project" && !values.platform) throw new UserError("Say which platform the components are for: find --platform web, mobile or swiftui");
+    const runner = values.platform ? runnerFor(values.platform) : (allRunners().find((r) => r.kinds.includes(kind)) ?? allRunners()[0]);
+    const id = await runner.addSystem(ws, kind, { ...values, ...(kind === "project" ? { id: projectSystem(values.platform ?? "") } : {}) });
     const system = readSystem(ws, id);
-    console.log(`Ready: "${id}" (${system.name}, ${system.platform}). Settings: ${WORKSPACE_DIR}/systems/${id}/system.json\nNext: components ${id}`);
+    console.log(`Ready: "${id}" (${system.name}, ${system.platform}). Settings: ${WORKSPACE_DIR}/systems/${id}/system.json\nNext: ${unconfirmed(ws, system) ? "find" : "components"} ${id}`);
+  },
+
+  async find() {
+    const known = args[0] ? readSystem(ws, args[0]) : null;
+    const platform = known?.platform ?? requireArg(values.platform, "--platform: web, mobile or swiftui");
+    const runner = runnerFor(platform);
+    if (known && known.kind !== "project") throw new UserError(`"${known.id}" is a public library. Every component of it may be used; see: components ${known.id}`);
+    const id = known?.id ?? projectSystem(platform);
+    // Look for component folders again, unless someone named them on purpose.
+    const refresh = Boolean(values.dir) || Boolean(listSystems(ws).find((s) => s.id === id)?.discovered);
+    await runner.addSystem(ws, "project", { ...values, platform, id, refresh });
+    const system = readSystem(ws, id);
+    const { components, notes } = await runner.findComponents(ws, id);
+    const choice = readChoice(ws, id);
+    console.log(describeFound(system, components, choice, notes));
+    if (!choice)
+      console.log(
+        `\n${system.confirm ? "" : "Set up before version 0.2.0, so prototypes may use all of these until the user chooses.\n"}Show the user this list, also what cannot be used and why, and let them choose. Then record it once for this project:\n  confirm ${id} <Name ...>    or: confirm ${id} --all`,
+      );
+    else console.log(`\nThe user chose on ${choice.at.slice(0, 10)}. Do not ask again, except about components marked [new].`);
+  },
+
+  async confirm() {
+    const id = requireArg(args[0], "design system (project)");
+    const system = readSystem(ws, id);
+    if (system.kind !== "project") throw new UserError(`"${id}" is a public library; there is nothing to confirm.`);
+    const runner = runnerFor(system.platform);
+    if (values.library) await runner.setLibrary(ws, id, values.library);
+    const { components } = await runner.findComponents(ws, id);
+    if (!values.library || args.length > 1 || values.all || values.none || values.remove) {
+      const { use, leave } = saveChoice(ws, system, components, { names: args.slice(1), all: values.all, none: values.none, remove: values.remove });
+      console.log(`Prototypes may use ${use.length}: ${use.join(", ") || "none"}\nLeft out: ${leave.join(", ") || "none"}\nSaved in ${WORKSPACE_DIR}/systems/${id}/choice.json. Commit it, so nobody has to ask again.`);
+    }
+    if (values.library) console.log(`"${values.library}" fills the gaps of "${id}".`);
+    console.log(`Next: components ${id}`);
   },
 
   async components() {
     const id = requireArg(args[0], "design system");
-    console.log(await runnerFor(readSystem(ws, id).platform).describeComponents(ws, id, args.slice(1)));
+    console.log(await runnerFor(readSystem(ws, id).platform).describeComponents(ws, id, args.slice(1), values.all));
   },
 
   create() {
@@ -90,28 +155,35 @@ const commands = {
     if (fs.existsSync(path.join(prototypeDir(ws, id), "prototype.json"))) throw new UserError(`"${id}" already exists. Edit it in place, or choose another id.`);
     /** @type {import("./lib/workspace.mjs").Prototype} */
     const info = { id, name: values.name ?? id, description: "", platform, system: system.id, pages: [{ id: "home", title: "Home" }], flow: [], missing: [] };
+    if (unconfirmed(ws, system)) throw new UserError(askFirst(system.id));
+    const why = runner.unavailable();
+    if (why) throw new UserError(why);
     runner.prepare(ws);
     writeJson(path.join(prototypeDir(ws, id), "prototype.json"), info);
     runner.create(ws, info);
-    console.log(`Created ${path.join(ws.dir, id)}\nFill in prototype.json, the pages, data.ts and walk.mjs, then run: check ${id}`);
+    console.log(`Created ${path.join(ws.dir, id)}\nFill in prototype.json, ${runner.files.join(", ")}, then run: check ${id}`);
   },
 
   async check() {
     const info = readPrototype(ws, requireArg(args[0], "prototype id"));
     const runner = runnerFor(info.platform);
     if (readSystem(ws, info.system).platform !== info.platform) throw new UserError(`"${info.system}" does not fit platform "${info.platform}".`);
+    const why = runner.unavailable();
+    if (why) throw new UserError(why);
+    if (values.light && !runner.quickNote) throw new UserError(`--light is only for SwiftUI. Run: check ${info.id}`);
     runner.prepare(ws);
     const report = (/** @type {import("./runners/index.mjs").Findings} */ found) => {
       for (const [mark, list] of /** @type {const} */ ([["ERROR", found.errors], ["warn ", found.warnings]]))
-        for (const f of list) console.log(`${mark} ${f.file ? `${info.id}/${f.file}:${f.line}  ` : ""}${f.rule}: ${f.message}`);
+        for (const f of list) console.log(`${mark} ${f.file ? `${path.posix.join(info.id, f.file)}:${f.line}  ` : ""}${f.rule}: ${f.message}`);
       return found.errors.length;
     };
     const failed = report(await runner.check(ws, info));
     if (failed) return fail(`\nComponent check failed with ${failed} error(s).`);
     console.log("Component check passed.");
     if (values.static) return;
-    const walked = await runner.walk(ws, info);
+    const walked = await runner.walk(ws, info, { quick: Boolean(values.light) });
     if (report(walked)) return fail(`\nWalkthrough failed. Nothing was added to the collection.`);
+    if (values.light) return console.log(`Quick walkthrough passed (${runner.quickNote}). Look at the screenshots:\n${walked.screens.map((s) => `  ${s}`).join("\n")}\nThe collection is unchanged. When you are done, run the full check: check ${info.id}`);
     markChecked(ws, info.id);
     console.log(`Walkthrough passed. Look at every screenshot before you show the user:\n${walked.screens.map((s) => `  ${s}`).join("\n")}`);
     console.log(`"${info.id}" is in the collection (${statusOf(readHistory(ws, info.id), revisionOf(ws, info.id))}).`);
@@ -122,7 +194,9 @@ const commands = {
     if (running && running.version === VERSION) return console.log(`Collection: ${running.url}`);
     // Started by another version of the skill: replace it.
     if (running) await stopServer(running.pid);
-    for (const runner of allRunners()) runner.prepare(ws);
+    // Only what the prototypes here need: reviewing SwiftUI takes neither npm packages nor Xcode.
+    const used = new Set(listPrototypeIds(ws).flatMap((id) => platformOf(id) ?? []));
+    for (const runner of allRunners()) if (runner.preview && runner.platforms.some((p) => used.has(p))) runner.prepare(ws);
     if (values.foreground) {
       // A stable port per project keeps bookmarks working.
       const port = 41000 + (createHash("sha256").update(ws.project).digest().readUInt16BE(0) % 4000);
@@ -169,7 +243,8 @@ const commands = {
         const latest = index === history.length - 1 ? "  <- answer this" : "";
         if (entry.type === "revision") return console.log(`  ${entry.at}  revised: ${entry.note}`);
         console.log(`  ${entry.at}  ${entry.verdict === "changes" ? `needs changes${latest}` : "approved"}`);
-        for (const comment of entry.comments) console.log(`    - ${comment.page ? `page ${comment.page} (${title.get(comment.page) ?? "removed page"})` : "whole flow"}: ${comment.text.replace(/\n/g, "\n      ")}`);
+        const where = (/** @type {import("./lib/reviews.mjs").Comment} */ c) => (c.page ? `page ${c.page} (${title.get(c.page) ?? "removed page"})${c.state ? `, state ${c.state}` : ""}` : "whole flow");
+        for (const comment of entry.comments) console.log(`    - ${where(comment)}: ${comment.text.replace(/\n/g, "\n      ")}`);
       });
       console.log("");
     }
@@ -181,7 +256,30 @@ const commands = {
     resubmit(ws, id, values.note ?? "");
     console.log(`"${id}" is waiting for the user's review again.`);
   },
+
+  async storage() {
+    /** @type {string[]} */
+    const lines = [];
+    for (const { storage } of allRunners()) {
+      if (!storage) continue;
+      if (values.clean) await storage.clean();
+      lines.push(...(await storage.use()));
+    }
+    if (!lines.length) return console.log("Nothing is stored outside the project: SwiftUI prototypes are not available on this machine.");
+    console.log(lines.join("\n"));
+    if (values.clean) console.log("Removed. Prototypes, screenshots and reviews are untouched; the next SwiftUI check makes the simulator again.");
+    else console.log("Remove both with: storage --clean");
+  },
 };
+
+/** Without validating it: one broken prototype must not stop the collection. */
+function platformOf(/** @type {string} */ id) {
+  try {
+    return readPrototype(ws, id).platform;
+  } catch {
+    return null;
+  }
+}
 
 function fail(/** @type {string} */ message) {
   console.log(message);

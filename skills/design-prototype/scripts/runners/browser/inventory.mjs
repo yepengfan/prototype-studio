@@ -2,22 +2,29 @@
 // system. Nothing here comes from documentation or from the agent's memory.
 import fs from "node:fs";
 import path from "node:path";
-import { UserError, listFiles, readSystem, systemDir } from "../../lib/workspace.mjs";
-import { aliases, importPath } from "./resolve.mjs";
+import { UserError, isInside, listFiles, readSystem, systemDir, toPosix } from "../../lib/workspace.mjs";
+import { askFirst, chosenNames, unconfirmed } from "../../lib/choices.mjs";
+import { aliases, aliasesFor, allowed, importPath, libraryOf, stylesOf } from "./resolve.mjs";
 import { loadTools, prepare, reactDirs } from "./tooling.mjs";
 
 /**
  * @typedef {import("typescript")} TS
  * @typedef {import("../../lib/workspace.mjs").Workspace} Workspace
  * @typedef {import("../../lib/workspace.mjs").System} System
- * @typedef {{ name: string, from: string, file: string, members: string[], type: import("typescript").Type }} ComponentEntry
+ * @typedef {{ name: string, key: string, own: boolean, symbol: import("typescript").Symbol, from: string, file: string, members: string[], type: import("typescript").Type }} ComponentEntry
+ *   `key` is the name the user's choice is stored under; `own` marks the project's components.
  */
 
 const SOURCE = /\.[cm]?[jt]sx?$/;
 const NOT_COMPONENTS = /\.(test|spec|stories|story|d)\.[cm]?[jt]sx?$/;
 
-/** Absolute component folders and package names of a system. */
+/** Absolute component folders and package names of a system, and of its library. */
 export function sourcesOf(/** @type {Workspace} */ ws, /** @type {System} */ system) {
+  const [own, library] = [system, libraryOf(ws, system)].map((s) => (s ? sourcesIn(ws, s) : { dirs: [], packages: [] }));
+  return { dirs: [...own.dirs, ...library.dirs], packages: [...own.packages, ...library.packages], ownDirs: system.kind === "project" ? own.dirs : [] };
+}
+
+function sourcesIn(/** @type {Workspace} */ ws, /** @type {System} */ system) {
   const dirs = system.sources.flatMap((s) => ("dir" in s ? [fs.realpathSync(path.resolve(systemDir(ws, system.id), s.dir))] : []));
   const packages = system.sources.flatMap((s) => ("package" in s ? [s.package] : []));
   return { dirs, packages };
@@ -25,7 +32,7 @@ export function sourcesOf(/** @type {Workspace} */ ws, /** @type {System} */ sys
 
 /** A program over the design system plus any prototype files. */
 export function createProgram(/** @type {TS} */ ts, /** @type {Workspace} */ ws, /** @type {System} */ system, /** @type {string[]} */ prototypeFiles = []) {
-  const { dirs, packages } = sourcesOf(ws, system);
+  const { dirs, packages, ownDirs } = sourcesOf(ws, system);
   const react = reactDirs(ws, system);
   const componentFiles = dirs.flatMap((dir) => listFiles(dir)).filter((file) => SOURCE.test(file) && !NOT_COMPONENTS.test(file));
   // A tiny file that imports each package, so the compiler loads its declarations.
@@ -59,9 +66,19 @@ export function createProgram(/** @type {TS} */ ts, /** @type {Workspace} */ ws,
   host.fileExists = (file) => file === probe || fileExists(file);
   host.readFile = (file) => (file === probe ? probeText : readFile(file));
   host.getSourceFile = (file, ...rest) => (file === probe ? ts.createSourceFile(file, probeText, rest[0]) : getSourceFile(file, ...rest));
+  if (system.library) {
+    const inside = new Map();
+    const optionsFor = (/** @type {string} */ file) => {
+      const paths = aliasesFor(ws, system, file);
+      const key = JSON.stringify(paths);
+      if (!inside.has(key)) inside.set(key, { ...options, paths: { ...options.paths, ...paths } });
+      return inside.get(key);
+    };
+    host.resolveModuleNameLiterals = (literals, file) => literals.map((literal) => ts.resolveModuleName(literal.text, file, optionsFor(file), host));
+  }
   const roots = [...componentFiles, ...prototypeFiles, path.join(ws.dir, "runtime", "assets.d.ts"), ...(packages.length ? [probe] : [])];
   const program = ts.createProgram({ rootNames: roots, options, host });
-  return { program, options, host, componentFiles, dirs, packages, probe };
+  return { program, options, host, componentFiles, dirs, ownDirs, packages, probe, project: ws.project };
 }
 
 /** Every component the system really exports. */
@@ -103,10 +120,14 @@ export function collectComponents(/** @type {TS} */ ts, /** @type {ReturnType<ty
       const key = module.file ? target : `${module.from}:${name}`;
       const known = components.get(key);
       if (known && known.from.length <= module.from.length) continue;
-      components.set(key, { name: exported.name === "default" ? `${name} (default)` : name, from: module.from, file: module.file, members, type });
+      const own = Boolean(module.file) && built.ownDirs.some((dir) => isInside(dir, module.file));
+      components.set(key, { name: exported.name === "default" ? `${name} (default)` : name, key: name, own, symbol: target, from: module.from, file: module.file, members, type });
     }
   }
-  return [...components.values()].sort((a, b) => a.from.localeCompare(b.from) || a.name.localeCompare(b.name));
+  const all = [...components.values()];
+  // Two components of the project with one name are told apart by their file.
+  for (const entry of all) if (entry.own && all.some((o) => o !== entry && o.own && o.key.split("@")[0] === entry.key)) entry.key = `${entry.key}@${toPosix(path.relative(built.project, entry.file))}`;
+  return all.sort((a, b) => a.from.localeCompare(b.from) || a.name.localeCompare(b.name));
 }
 
 function defaultName(/** @type {import("typescript").Symbol} */ symbol, /** @type {string} */ file) {
@@ -126,7 +147,7 @@ function isComponentType(/** @type {TS} */ ts, /** @type {import("typescript").T
 }
 
 /** Props the design system itself declares; inherited DOM and React Native props are only counted. */
-function propsOf(/** @type {TS} */ ts, /** @type {import("typescript").TypeChecker} */ checker, /** @type {import("typescript").Type} */ type) {
+export function propsOf(/** @type {TS} */ ts, /** @type {import("typescript").TypeChecker} */ checker, /** @type {import("typescript").Type} */ type) {
   const signature = type.getCallSignatures()[0] ?? type.getConstructSignatures()[0];
   const parameter = signature?.parameters[0];
   if (!parameter) return { own: [], inherited: 0 };
@@ -157,8 +178,8 @@ function propsOf(/** @type {TS} */ ts, /** @type {import("typescript").TypeCheck
 function cssTokens(/** @type {Workspace} */ ws, /** @type {System} */ system) {
   /** @type {Map<string, string>} */
   const tokens = new Map();
-  for (const style of system.styles) {
-    const text = fs.readFileSync(path.resolve(systemDir(ws, system.id), style), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const style of stylesOf(ws, system)) {
+    const text = fs.readFileSync(style, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     for (const [, name, value] of text.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) if (!tokens.has(name)) tokens.set(name, value.trim());
   }
   return tokens;
@@ -200,11 +221,14 @@ function helperExports(/** @type {TS} */ ts, /** @type {ReturnType<typeof create
 
 export async function describeComponents(/** @type {Workspace} */ ws, /** @type {string} */ systemId, /** @type {string[]} */ names) {
   const system = readSystem(ws, systemId);
+  if (unconfirmed(ws, system)) throw new UserError(askFirst(systemId));
   prepare(ws);
   const { typescript: ts } = await loadTools(ws);
   const built = createProgram(ts, ws, system);
-  const components = collectComponents(ts, built, aliases(ws, system));
-  if (!components.length) throw new UserError(`No exported components found for "${systemId}". Check "sources" in .prototypes/systems/${systemId}/system.json.`);
+  const all = collectComponents(ts, built, aliases(ws, system));
+  const chosen = chosenNames(ws, system);
+  const components = all.filter((c) => !c.own || !chosen || chosen.has(c.key));
+  if (!all.length) throw new UserError(`No exported components found for "${systemId}". Check "sources" in .prototypes/systems/${systemId}/system.json.`);
   const checker = built.program.getTypeChecker();
 
   if (names.length) {
@@ -212,6 +236,7 @@ export async function describeComponents(/** @type {Workspace} */ ws, /** @type 
       .map((wanted) => {
         const [root, member] = wanted.split(".");
         const entry = components.find((c) => c.name.replace(" (default)", "") === root);
+        if (!entry && all.some((c) => c.key === root || c.name === root)) return `${wanted}: NOT CHOSEN by the user. Ask, then: confirm ${systemId} ${root}`;
         if (!entry || (member && !entry.members.includes(member))) return `${wanted}: NOT IN THIS SYSTEM. Record it under "missing" if the flow needs it.`;
         const memberSymbol = member ? entry.type.getProperty(member) : undefined;
         const { own, inherited } = propsOf(ts, checker, memberSymbol ? checker.getTypeOfSymbol(memberSymbol) : entry.type);
@@ -227,15 +252,18 @@ export async function describeComponents(/** @type {Workspace} */ ws, /** @type 
 
   /** @type {Map<string, string[]>} */
   const byModule = new Map();
-  for (const c of components) byModule.set(c.from, [...(byModule.get(c.from) ?? []), c.members.length ? `${c.name} {${c.members.join(", ")}}` : c.name]);
+  // The project's own come first, as they do in a prototype.
+  for (const c of components.toSorted((a, b) => Number(b.own) - Number(a.own))) byModule.set(c.from, [...(byModule.get(c.from) ?? []), c.members.length ? `${c.name} {${c.members.join(", ")}}` : c.name]);
   const tokens = [...cssTokens(ws, system)].filter(([, value]) => !/^var\(--[\w-]+\)$/.test(value));
   const helpers = helperExports(ts, built, aliases(ws, system));
   const themes = themeTokens(built, ts);
+  const library = libraryOf(ws, system);
   return [
     `${system.name}: ${components.length} components (platform: ${system.platform})`,
+    ...(library ? [`Use the project's own first. What it lacks comes from ${library.name}${library.sources.some((s) => "dir" in s) ? ', imported from "@library/..."' : ""}.`] : []),
     ...[...byModule].map(([from, list]) => `  "${from}": ${list.join(", ")}`),
     ...(helpers.length ? ["", "Helpers:", ...helpers] : []),
-    ...(system.allow.length ? ["", `Also importable: ${system.allow.join(", ")}`] : []),
+    ...(allowed(ws, system).length ? ["", `Also importable: ${allowed(ws, system).join(", ")}`] : []),
     ...(tokens.length ? ["", "Style variables:", `  ${tokens.map(([name, value]) => `${name}: ${value}`).join("; ")}`] : []),
     ...(themes.length ? ["", "Theme tokens (read them with the library's theme hook):", ...themes.map((t) => `  ${t}`)] : []),
     "",
