@@ -58,6 +58,7 @@ nonisolated func walk(_ walk: Walk) throws {
     try walk.see("Saved New name")
     try walk.type("Second line", into: "Note", replacing: true)
     try walk.gone("First line")
+    // The first click after writing: macOS 26 lost it while the walk clicked into the text.
     try walk.scroll(.right, in: "Swatch 1")
     try walk.click("Swatch 38")
     try walk.see("Swatch 38 used")

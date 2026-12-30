@@ -175,22 +175,7 @@ nonisolated final class Walk: @unchecked Sendable {
 
     // MARK: - Doing it
 
-    nonisolated(unsafe) static var settles = true
-    /// Where it is once it no longer moves: a click on something that is still scrolling or sliding in gets lost.
-    private func settled(_ node: Node) -> Node {
-        guard Self.settles else { return node }
-        var (last, same) = (node, 0)
-        for _ in 0..<40 where same < 2 {
-            Thread.sleep(forTimeInterval: 0.05)
-            guard let now = nodes().first(where: { $0.object === node.object }) else { return last }
-            same = now.frame == last.frame ? same + 1 : 0
-            last = now
-        }
-        return last
-    }
-
     private func press(_ node: Node, _ file: String, _ line: Int) throws {
-        let node = settled(node)
         if node.role == "AXSlider" { throw fail("\"\(node.name)\" is a slider, and a walk cannot drag. The user can move it with Open the app.", file, line) }
         try hit(node, file, line)
         on { Desk.menu = nil }
@@ -202,50 +187,50 @@ nonisolated final class Walk: @unchecked Sendable {
         } else if node.role == "AXDisclosureTriangle" {
             try turn(node, file, line)
         } else if let text = node.object as? NSTextView {
-            guard on({ self.post(node, to: text) }) else { throw fail("\"\(node.name)\" is covered by something else", file, line) }
+            guard on({ self.focus(text, node) }) else { throw fail("\"\(node.name)\" is covered by something else", file, line) }
         } else {
-            let look = { (when: String) in
-                let now = self.nodes().first { $0.object === node.object }
-                self.on { NSLog("PRESS %@ %@ clicked %@ now %@ hit %@ key %d first %@", when, node.name, "\(node.frame)", "\(now.map { "\($0.frame)" } ?? "gone")", "\(node.window.contentView?.superview?.hitTest(node.window.convertPoint(fromScreen: node.frame.middle)).map { "\(Swift.type(of: $0))" } ?? "nothing")", node.window === Desk.key ? 1 : 0, "\(node.window.firstResponder.map { "\(Swift.type(of: $0))" } ?? "none")") }
-            }
-            look("before")
             post(node.frame.middle, node.window)
-            look("after")
-            Thread.sleep(forTimeInterval: 0.3)
-            look("later")
         }
         try step(["kind": "tap", "label": node.name, "frame": inCanvas(node.frame)], file, line)
         if on({ Desk.menu != nil }) { throw fail("\"\(node.name)\" opens a menu. Use walk.menu(\"\(node.name)\"), then click an item.", file, line) }
     }
 
     private var number = 0
-    nonisolated(unsafe) static var pressTime = 0.06
     private func post(_ place: CGPoint, _ window: NSWindow) {
         on {
             if window !== Desk.key, window.canBecomeKey { window.orderFront(nil) }
-            // Into this app's own queue, which a control that tracks the mouse reads as well.
-            NSApp.postEvent(self.event(.leftMouseDown, place, window), atStart: false)
+            // Into this app's own queue: a control that tracks the mouse finds the button going up there.
+            for event in self.events(place, window) { NSApp.postEvent(event, atStart: false) }
         }
-        // As a finger does. Up at the same instant, SwiftUI on macOS 26 sometimes misses the click.
-        Thread.sleep(forTimeInterval: Self.pressTime)
-        on { NSApp.postEvent(self.event(.leftMouseUp, place, window), atStart: false) }
     }
 
-    @MainActor private func event(_ type: NSEvent.EventType, _ place: CGPoint, _ window: NSWindow) -> NSEvent {
-        if type == .leftMouseDown { number += 1 }
-        return NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+    @MainActor private func events(_ place: CGPoint, _ window: NSWindow) -> [NSEvent] {
+        number += 1
+        return [(NSEvent.EventType.leftMouseDown, Float(1)), (.leftMouseUp, 0)].compactMap { type, pressure in
+            NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: pressure)
+        }
     }
 
-    /// Since macOS 27, tables, their headers and text views wait for the real mouse before they accept a click
+    /// A text view gets the focus without a click, and the caret at the end. On macOS 26 a click from here leaves
+    /// it waiting for the mouse, and the next click anywhere is lost.
+    @MainActor private func focus(_ text: NSTextView, _ node: Node) -> Bool {
+        let window = node.window
+        if window !== Desk.key, window.canBecomeKey { window.orderFront(nil) }
+        guard let root = window.contentView?.superview, let hit = root.hitTest(window.convertPoint(fromScreen: node.frame.middle)), hit.isDescendant(of: text) else { return false }
+        text.setSelectedRange(NSRange(location: text.string.utf16.count, length: 0))
+        return window.makeFirstResponder(text)
+    }
+
+    /// Since macOS 27, tables and their headers wait for the real mouse before they accept a click
     /// from the queue, so they get it directly. False if something else lies over the place.
     @MainActor private func post(_ node: Node, to view: NSView) -> Bool {
         if node.window !== Desk.key, node.window.canBecomeKey { node.window.orderFront(nil) }
-        let (down, up) = (event(.leftMouseDown, node.frame.middle, node.window), event(.leftMouseUp, node.frame.middle, node.window))
-        guard let root = node.window.contentView?.superview, let hit = root.hitTest(down.locationInWindow), hit.isDescendant(of: view) else { return false }
+        let events = events(node.frame.middle, node.window)
+        guard let root = node.window.contentView?.superview, events.count == 2, let hit = root.hitTest(events[0].locationInWindow), hit.isDescendant(of: view) else { return false }
         // What a window does with a click: first the focus, then the event.
         if view.acceptsFirstResponder { node.window.makeFirstResponder(view) }
-        NSApp.postEvent(up, atStart: false)
-        view.mouseDown(with: down)
+        NSApp.postEvent(events[1], atStart: false)
+        view.mouseDown(with: events[0])
         return true
     }
 
