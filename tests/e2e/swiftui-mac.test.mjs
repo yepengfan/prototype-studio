@@ -197,7 +197,7 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
       const found = await proto("find", "--platform", "swiftui-mac");
       assert.equal(found.code, 0, found.out);
       // Not with --all: find says that it needs the network.
-      assert.match(found.out, /Nosy[^\n]*network/);
+      assert.match(found.out, /network or login[\s\S]*Nosy|Nosy[\s\S]*network or login/);
       assert.equal((await proto("confirm", "project", "Nosy")).code, 0);
       const made = await proto("create", "nosy", "--name", "Nosy", "--platform", "swiftui-mac", "--system", "project");
       assert.equal(made.code, 0, made.out);
