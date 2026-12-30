@@ -91,7 +91,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: sw_vers && xcodebuild -version && sysctl hw.ncpu && system_profiler SPDisplaysDataType
-      - run: node tests/probe/run.mjs --build --runs 3
+      - run: sh tests/probe/tree.sh "$PWD/tests/probe"
+      - run: node tests/probe/run.mjs --build --runs 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
