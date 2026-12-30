@@ -47,6 +47,9 @@ nonisolated func walk(_ walk: Walk) throws {
     try walk.scroll(to: "Board 9, Shelf 0")
     try walk.click("Board 9, Shelf 0")
     try walk.see("Chosen: 9")
+    // The header of a wide column is clicked where it shows.
+    try walk.click("Origin")
+    try walk.see("By mill")
 
     try walk.restart()
     try walk.click("place-Notes")

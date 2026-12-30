@@ -3,6 +3,7 @@ import SwiftUI
 struct Item: Identifiable {
     let id: Int
     var name: String { "Board \(id)" }
+    var origin: String { "Mill \(id % 7)" }
     var place: String { "Shelf \(id % 9)" }
 }
 
@@ -15,9 +16,10 @@ struct StockPage: View {
         VStack(alignment: .leading) {
             Table(items, selection: $chosen, sortOrder: $order) {
                 TableColumn("Name", value: \.name)
-                TableColumn("Place", value: \.place)
+                TableColumn("Place", value: \.place).width(300)
+                TableColumn("Origin", value: \.origin).width(700)
             }
-            Text(order.first?.keyPath == \Item.place ? "By shelf" : "By number")
+            Text(order.first?.keyPath == \Item.place ? "By shelf" : order.first?.keyPath == \Item.origin ? "By mill" : "By number")
             Text(chosen.map { "Chosen: \($0)" } ?? "Nothing chosen").padding(8)
         }
         .navigationTitle("Stock")
