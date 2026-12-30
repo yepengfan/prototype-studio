@@ -1,0 +1,29 @@
+{
+  "id": "calendar",
+  "name": "Calendar",
+  "description": "A calendar for the Mac: look at the month or the week, open an event, add one, and see the totals in a second window.",
+  "platform": "swiftui-mac",
+  "system": "apple",
+  "pages": [
+    { "id": "month", "title": "Month", "states": [
+      { "id": "event", "title": "Event open" },
+      { "id": "menu", "title": "Context menu" },
+      { "id": "jump", "title": "Go to date" },
+      { "id": "added", "title": "Event added" },
+      { "id": "search", "title": "Search" },
+      { "id": "empty", "title": "No calendars" }
+    ] },
+    { "id": "week", "title": "Week" },
+    { "id": "editor", "title": "New event", "states": [{ "id": "error", "title": "Title missing" }] },
+    { "id": "totals", "title": "Totals window" },
+    { "id": "settings", "title": "Settings window", "states": [{ "id": "alerts", "title": "Alerts" }] }
+  ],
+  "flow": [
+    { "from": "month", "to": "editor", "action": "Click Add event" },
+    { "from": "editor", "to": "month", "action": "Save" },
+    { "from": "month", "to": "week", "action": "Choose Week" },
+    { "from": "month", "to": "totals", "action": "Click Totals" },
+    { "from": "month", "to": "settings", "action": "Press Command-comma" }
+  ],
+  "missing": [{ "name": "Month grid", "note": "SwiftUI has no month view with events. The page builds it from Grid and Button." }]
+}
