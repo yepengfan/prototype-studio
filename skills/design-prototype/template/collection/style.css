@@ -116,7 +116,7 @@ a { color: var(--accent); }
 .step { min-height: 38px; padding: 0 14px; font-size: 14px; }
 .step.go { border-color: var(--accent); background: var(--accent); color: #fff; }
 /* What follows the switches stays on the right, whichever of it is there. */
-.segmented:not(:has(+ .segmented)) { margin-right: auto; }
+.segmented:not(:has(+ .segmented:not([hidden]))) { margin-right: auto; }
 .device p { padding: 48px 16px; text-align: center; }
 
 .side { display: grid; gap: 20px; min-width: 0; }

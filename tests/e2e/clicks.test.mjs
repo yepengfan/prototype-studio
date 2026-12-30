@@ -77,6 +77,10 @@ const shoot = async (/** @type {import("playwright-core").Page} */ page, /** @ty
   if (shots) await page.screenshot({ path: path.join(shots, `clicks-${name}.png`), fullPage: true });
 };
 
+/** How far a button ends from the right edge of the controls. */
+const fromRight = (/** @type {import("playwright-core").Page} */ page, /** @type {string} */ name) =>
+  page.getByRole("button", { name }).evaluate((node) => Math.round(/** @type {HTMLElement} */ (node.closest(".controls")).getBoundingClientRect().right - node.getBoundingClientRect().right));
+
 test("the walk can be clicked through, and comments follow the screen", async (t) => {
   const { ws, url } = await start(t);
   const page = await open(t, url);
@@ -85,6 +89,7 @@ test("the walk can be clicked through, and comments follow the screen", async (t
 
   // A click beside every control shows where it would have worked.
   await image("light/list.png");
+  assert.equal(await fromRight(page, "Show where to click"), 0);
   const lit = () => page.locator(".spot").evaluate((node) => node.getAnimations().length > 0);
   assert.equal(await lit(), false);
   await page.locator(".phone").click({ position: { x: 20, y: 20 } });
@@ -206,6 +211,8 @@ test("a Mac window has two sizes, marks that leave text readable, and an app to 
   await image("dark-large/entry.avif");
   for (const step of ["Continue: scroll down", "Continue: close the menu", "Continue: press ⌘N"]) await press(step);
   await image("dark-large/steps/002.avif");
+  // Also on a screen without anything to click.
+  assert.equal(await fromRight(page, "Open the app"), 0);
 
   // A comment keeps which of the four looks it is about.
   await page.getByLabel("Comment", { exact: true }).fill("Too dark");
