@@ -44,6 +44,7 @@ enum MenuDrawing {
 private struct MenuList: View {
     let items: [NSMenuItem]
     let choose: (NSMenuItem) -> Void
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let marked = items.contains { $0.state != .off }
@@ -72,8 +73,8 @@ private struct MenuList: View {
             }
         }
         .font(.system(size: 13))
-        // As dark as in a real menu. On the material, `.primary` turns grey.
-        .foregroundStyle(Color(nsColor: .labelColor).opacity(1))
+        // As dark as in a real menu. On the material, `.primary` and the system's label colours turn grey.
+        .foregroundStyle(scheme == .dark ? Color.white : Color.black.opacity(0.85))
         .padding(.vertical, 6)
         .fixedSize()
         .background(.regularMaterial, in: .rect(cornerRadius: 12))
