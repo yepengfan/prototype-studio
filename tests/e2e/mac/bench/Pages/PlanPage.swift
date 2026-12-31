@@ -98,7 +98,7 @@ private struct Dial: NSViewRepresentable {
 
     final class Face: NSView {
         var turned: (Int) -> Void = { _ in }
-        override func draw(_ dirtyRect: NSRect) { NSColor.systemGray.setFill(); NSBezierPath(ovalIn: bounds).fill() }
+        override func draw(_ dirtyRect: NSRect) { NSColor.systemGray.setFill(); bounds.fill() }
         override func isAccessibilityElement() -> Bool { true }
         override func accessibilityRole() -> NSAccessibility.Role? { .image }
         override func accessibilityLabel() -> String? { "Dial" }
