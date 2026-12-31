@@ -55,8 +55,9 @@ nonisolated final class Walk: @unchecked Sendable {
             if let (table, _) = node.row {
                 guard on({ self.post(node, to: table, clicks: clicks) }) else { throw fail("the row \"\(node.name)\" is covered by something else", file, line) }
             } else {
+                number += 1
                 on { Desk.takeClicks(at: node.frame.middle, in: node.window) }
-                post(node.frame.middle, node.window, clicks: clicks)
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { send(type, node.frame.middle, node.window, clicks: clicks) }
             }
             drain()
         }
@@ -303,19 +304,41 @@ nonisolated final class Walk: @unchecked Sendable {
         return true
     }
 
-    /// One event of a drag.
-    private func send(_ type: NSEvent.EventType, _ place: CGPoint, _ window: NSWindow) {
+    /// How the app took the last press.
+    @MainActor private final class Press { var begun = false, done = false }
+    private var press: Press?
+
+    /// One event of a drag or a double click, handed to the app directly: on macOS 26 a DragGesture gets nothing from
+    /// the app's queue. Some views keep a press until the button goes up, and take the rest from the queue themselves.
+    private func send(_ type: NSEvent.EventType, _ place: CGPoint, _ window: NSWindow, clicks: Int = 1) {
+        let kept = press
+        let queue = type != .leftMouseDown && kept.map { press in on { !press.done } } ?? false
+        let sent = on { Press() }
         on {
-            guard let event = NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { return }
-            NSApp.postEvent(event, atStart: false)
+            guard let event = NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1) else { return sent.begun = true }
+            if queue { return NSApp.postEvent(event, atStart: false) }
+            // Not from the main queue, which would stand still for as long as a view keeps the press.
+            RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { sent.begun = true; NSApp.sendEvent(event); sent.done = true } }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
         }
-        drain()
+        if queue {
+            drain()
+            if type == .leftMouseUp, let kept { soon { kept.done } }
+        } else {
+            soon { sent.begun }
+            if type == .leftMouseDown { press = sent }
+        }
     }
 
     /// Waits until the app has taken all events. Under load they would pile up, and a drag would lose its steps.
     private func drain() {
+        soon { NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp], until: nil, inMode: .eventTracking, dequeue: false) == nil }
+    }
+
+    /// For what takes milliseconds.
+    private func soon(_ test: @escaping @MainActor () -> Bool) {
         let end = Date().addingTimeInterval(2)
-        repeat { Thread.sleep(forTimeInterval: 0.008) } while Date() < end && on({ NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp], until: nil, inMode: .eventTracking, dequeue: false) != nil })
+        repeat { Thread.sleep(forTimeInterval: 0.008) } while Date() < end && !on(test)
     }
 
     private static func slider(_ node: Node) -> String { "\"\(node.name)\" is a slider, and a walk cannot move one. The user can, with Open the app." }

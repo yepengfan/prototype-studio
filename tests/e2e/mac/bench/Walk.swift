@@ -116,4 +116,7 @@ nonisolated func walk(_ walk: Walk) throws {
     // A drag that begins with a long press.
     try walk.drag("Knob", by: CGSize(width: 40, height: 0), hold: 0.6)
     try walk.see("Turned")
+    // One that follows the mouse in a loop of its own.
+    try walk.drag("Dial", by: CGSize(width: 24, height: 0))
+    try walk.see("Dial at 24")
 }

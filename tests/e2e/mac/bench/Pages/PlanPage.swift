@@ -33,6 +33,7 @@ struct PlanPage: View {
                 Text("Shelf").frame(width: 80, height: 30).background(.quaternary).dropDestination(for: String.self) { items, _ in dropped = "Dropped \(items.count)"; return true }
                 Text("Knob").padding(6).background(.quaternary, in: .capsule).gesture(LongPressGesture(minimumDuration: 0.4).sequenced(before: DragGesture()).onEnded { if case .second(true, _?) = $0 { turned = "Turned" } })
                 Text(turned)
+                Dial { turned = "Dial at \($0)" }.frame(width: 60, height: 24)
             }
             .padding(8)
             HStack(spacing: 0) {
@@ -86,5 +87,28 @@ struct PlanPage: View {
         moved.day = min(max(entry.day + moving.days, 0), Self.days.count - 1)
         moved.start = min(max(entry.start + moving.quarters, 0), 48 - entry.length)
         return moved
+    }
+}
+
+/// Follows the mouse in a loop of its own, as many older controls of the Mac do.
+private struct Dial: NSViewRepresentable {
+    let turned: (Int) -> Void
+    func makeNSView(context: Context) -> Face { Face() }
+    func updateNSView(_ view: Face, context: Context) { view.turned = turned }
+
+    final class Face: NSView {
+        var turned: (Int) -> Void = { _ in }
+        override func draw(_ dirtyRect: NSRect) { NSColor.systemGray.setFill(); NSBezierPath(ovalIn: bounds).fill() }
+        override func isAccessibilityElement() -> Bool { true }
+        override func accessibilityRole() -> NSAccessibility.Role? { .image }
+        override func accessibilityLabel() -> String? { "Dial" }
+        override func mouseDown(with event: NSEvent) {
+            var steps = 0
+            while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), next.type != .leftMouseUp {
+                steps += 1
+                turned(Int(next.locationInWindow.x - event.locationInWindow.x))
+            }
+            if steps < 5 { turned(-1) }
+        }
     }
 }
