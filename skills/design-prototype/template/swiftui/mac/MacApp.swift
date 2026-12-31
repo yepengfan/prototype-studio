@@ -8,7 +8,7 @@ struct PrototypeApp: App {
     @NSApplicationDelegateAdaptor private var delegate: PrototypeDelegate
     init() {
         // These two need no window, and end the app here.
-        if let file = Desk.setting("walk-plan") { WalkPlan.write(to: file) }
+        if let file = Desk.setting("walk-plan") { Desk.crashQuietly(); WalkPlan.write(to: file) }
         if let folder = Desk.setting("walk-finish") { Pictures.finish(URL(fileURLWithPath: folder)) }
         if Desk.walking { Desk.install() }
     }

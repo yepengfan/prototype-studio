@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { format } from "node:util";
 import { UserError, prototypeDir, revisionOf, toPosix } from "../../lib/workspace.mjs";
 import { serveFiles } from "../../lib/server.mjs";
 import { build } from "./build.mjs";
@@ -47,9 +48,18 @@ export async function walk(/** @type {Workspace} */ ws, /** @type {Prototype} */
   fs.rmSync(shots, { recursive: true, force: true });
   /** @type {import("../index.mjs").Finding[]} */
   const errors = [];
+  // Node only prints a failed console.assert and goes on. In walk.mjs it is a check like any other.
+  const { assert } = console;
+  console.assert = (ok, ...data) => {
+    if (ok) return;
+    const line = Number(/walk\.mjs\?v=[^:]*:(\d+)/.exec(new Error().stack ?? "")?.[1]);
+    const message = `Assertion failed${data.length ? `: ${format(...data)}` : ""}`;
+    if (!errors.some((e) => e.line === line && e.message === message)) errors.push({ ...(line ? { file: "walk.mjs", line } : {}), rule: "walk", message });
+  };
   try {
     errors.push(...(await Promise.all(SIZES[info.platform].map((size) => walkAt(browser, site.url, info, steps, size, shots)))).flat());
   } finally {
+    console.assert = assert;
     await browser.close();
     await site.close();
   }
@@ -86,7 +96,11 @@ async function walkAt(
   context.setDefaultTimeout(STEP_TIMEOUT);
   const page = await context.newPage();
   page.on("pageerror", (error) => fail("page-error", error.message));
-  page.on("console", (message) => message.type() === "error" && fail("console-error", message.text().slice(0, 500)));
+  page.on("console", (message) => {
+    if (message.type() === "error") fail("console-error", message.text().slice(0, 500));
+    // The browser gives no text for one without a message.
+    if (message.type() === "assert") fail("console-error", `Assertion failed: ${message.text().slice(0, 500)}`);
+  });
 
   const settle = async (/** @type {string} */ id) => {
     try {

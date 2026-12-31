@@ -119,9 +119,12 @@ async function recordAll(app, copies, folder, dir, wanted, locale, kept) {
   const program = path.join(app, "Contents/MacOS/Prototype");
   // Without a window, so it needs none of the care below.
   const planFile = path.join(folder, "plan.json");
-  await must(program, ["-walk-plan", planFile, "-walk-sets", wanted.join(",")], { timeout: 60_000 });
-  /** @type {Record<string, string[]>} */
-  const plan = JSON.parse(fs.readFileSync(planFile, "utf8"));
+  const planned = await run(program, ["-walk-plan", planFile, "-walk-sets", wanted.join(",")], { timeout: 60_000 });
+  /** @type {Record<string, string[]> & { error?: string }} */
+  const plan = fs.existsSync(planFile) ? JSON.parse(fs.readFileSync(planFile, "utf8")) : {};
+  const last = lastWords(planned.out);
+  if (planned.code !== 0 && !last) throw new UserError(`Walk.swift could not be read for its restarts:\n${planned.out.trim().slice(-2000)}`);
+  if (planned.code !== 0 || plan.error) return { recordings: new Map(), errors: [{ ...at(last?.line), rule: "walk", message: `Walk.swift stopped with: ${last?.text ?? plan.error}. ${OWN_CHECK}` }], warnings: [], absent: [] };
 
   const jobs = wanted.flatMap((set) => plan[set].map((state, part) => ({ set, part, state })));
   /** @type {Map<string, Part[]>} */
@@ -180,6 +183,16 @@ async function recordAll(app, copies, folder, dir, wanted, locale, kept) {
   return { recordings, errors, warnings, absent };
 }
 
+const OWN_CHECK = 'Walk.swift also runs once without the app, to find its restarts, so a check of your own cannot look at the app. Write try walk.see("text") or try walk.gone("text").';
+
+/** What Swift or AppKit said when the app stopped by itself, and the line if that was in Walk.swift. */
+function lastWords(/** @type {string} */ out) {
+  const [, file, line, text] = /(?:([^\s/]+\.swift):(\d+): )?((?:Fatal error|Assertion failed|Precondition failed|Terminating app).*)/.exec(out) ?? [];
+  return text ? { text: text.slice(0, 500), line: file === "Walk.swift" ? Number(line) : undefined } : undefined;
+}
+
+const at = (/** @type {number | undefined} */ line) => (line ? { file: "Walk.swift", line } : {});
+
 /** One start of the app, for one part of the walk. */
 async function start(/** @type {{ app: string, id: string }} */ copy, /** @type {string} */ folder, /** @type {{ set: string, part: number, state: string }} */ { set, part, state }, /** @type {string} */ locale) {
   const [look, size] = set.split("-");
@@ -208,7 +221,7 @@ async function start(/** @type {{ app: string, id: string }} */ copy, /** @type 
 
   const place = path.join(folder, `place-${part}.json`);
   const at = fs.existsSync(place) ? JSON.parse(fs.readFileSync(place, "utf8")) : {};
-  const said = fs.existsSync(log) ? /(?:Fatal error|Terminating app).*/.exec(fs.readFileSync(log, "utf8"))?.[0].slice(0, 500) : "";
+  const said = fs.existsSync(log) ? lastWords(fs.readFileSync(log, "utf8"))?.text : "";
   const message = code ? `macOS could not start the app: ${out.trim().slice(-300)}` : `The app stopped during this step.${said ? `\n    ${said}` : " It crashed or quit."}`;
   return { part: /** @type {Part} */ ({ size: [0, 0], brightness: 0, screens: [], restless: [], error: { message, ...at } }), retried };
 }
