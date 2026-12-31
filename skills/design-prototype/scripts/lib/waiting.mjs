@@ -137,6 +137,8 @@ function starters() {
  */
 export async function waitForNews(/** @type {Workspace} */ ws, minutes) {
   const file = waitingFile(ws);
+  // Before anyone hears that it listens: an agent killed after that has to be known already.
+  const [parent, above] = [process.ppid, starters()];
   // Approvals given before anyone ever listened are settled.
   if (!fs.existsSync(toldFile(ws))) markTold(ws, []);
   // One at a time: a second one takes over, and the first ends by itself.
@@ -148,7 +150,6 @@ export async function waitForNews(/** @type {Workspace} */ ws, minutes) {
       leave();
       process.exit(0);
     });
-  const [parent, above] = [process.ppid, starters()];
   const until = Date.now() + minutes * 60_000;
   try {
     for (;;) {
