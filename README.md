@@ -85,6 +85,8 @@ The skill is in `skills/design-prototype`. Scripts are plain JavaScript with JSD
 
 CI runs both SwiftUI examples on macOS 26 with Xcode 26. Newer Xcode versions are only tested by hand, last with 27.3, because their simulators are not reliable on GitHub's machines yet.
 
+GitHub has few Macs, so test locally, open the pull request when it is finished, and collect review fixes into one push. Open it early, as a draft, only for an answer that needs GitHub's older Xcode or macOS: the Mac jobs wait until it is marked ready for review. They also skip changes to documentation only, and a run that got no Mac is restarted up to three times.
+
 ## Release
 
 Raise `version` in `skills/design-prototype/SKILL.md` in a pull request and merge it. Once CI passes on `main`, `scripts/release.mjs` tags that commit `vX.Y.Z`, publishes a GitHub Release with generated notes and moves the `latest` tag to it. Merges without a new version release nothing. If a release stops halfway, rerun the job. Never create or move these tags by hand.
