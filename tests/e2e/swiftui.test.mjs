@@ -65,6 +65,24 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  test("a simulator with our name that the skill did not make is neither used nor deleted", async () => {
+    const { devicetypes } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devicetypes", "-j"], { encoding: "utf8" }));
+    execFileSync("xcrun", ["simctl", "create", name, devicetypes.find((/** @type {any} */ d) => d.productFamily === "iPhone").identifier]);
+    const theirs = simulator(name);
+    try {
+      assert.match((await proto("storage")).out, /Left alone, because nothing shows that this skill made it/);
+      assert.equal((await proto("storage", "--clean")).code, 0);
+      // After cleaning up, so that the tests below find what this one builds.
+      const { code, out } = await proto("check", "watering", "--light");
+      assert.equal(code, 2, out);
+      assert.match(out, /nothing shows that the skill made it\. It was left alone:/);
+      assert.deepEqual(simulator(name), theirs);
+    } finally {
+      // Made right here, so this test may delete it.
+      execFileSync("xcrun", ["simctl", "delete", /** @type {string} */ (/\(([\dA-F-]{36})\)/.exec(theirs[0])?.[1])]);
+    }
+  });
+
   test("the package's components are found, with the reason when one cannot be used", async () => {
     const { code, out } = await proto("find", "project");
     assert.equal(code, 0, out);
@@ -114,22 +132,32 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     assert.equal(fs.existsSync(file("screens")), false);
   });
 
-  test("a failed assertion in Walk.swift fails the quick walk, once and with its line", async () => {
-    const { code, out } = await changed("Walk.swift", 'try walk.page("plants")\n', 'try walk.page("plants")\n    XCTExpectFailure("known") { XCTFail("not counted") }\n    XCTAssertEqual(1, 2, "one plant is thirsty")\n', "check", "watering", "--light");
+  test("a failed assertion fails the quick walk with its line, and the walk goes on; one that scrolled first shows both screens", async () => {
+    const notes = path.join(project, ".prototypes/notes");
+    fs.cpSync(path.join(repo, "tests/e2e/phone/notes"), notes, { recursive: true });
+    const flow = path.join(notes, "Flow.swift");
+    fs.writeFileSync(flow, fs.readFileSync(flow, "utf8").replace(/^ *Button\("Remind me"\).*\n/m, "$&                ForEach(1..<40) { Text(\"Note \\($0)\") }\n"));
+    fs.writeFileSync(path.join(notes, "Walk.swift"), 'import XCTest\n\n@MainActor\nfunc walk(_ walk: Walk) throws {\n    try walk.page("list")\n    XCTExpectFailure("known") { XCTFail("not counted") }\n    XCTAssertEqual(1, 2, "one note is new")\n    try walk.see("Never there")\n}\n');
+    const { code, out } = await proto("check", "notes", "--light");
     assert.equal(code, 1, out);
-    assert.match(out, /ERROR watering\/Walk\.swift:10 {2}walk: \[light\] XCTAssertEqual failed: \("1"\) is not equal to \("2"\) - one plant is thirsty\n/);
-    assert.equal(out.match(/^ERROR/gm)?.length, 1, out);
+    const pictures = /ERROR notes\/Walk\.swift:7 {2}walk: \[light\] XCTAssertEqual failed: \("1"\) is not equal to \("2"\) - one note is new\n {4}Screenshot: (.+)\nERROR notes\/Walk\.swift:8 {2}walk: \[light\] never saw "Never there"\n {4}Screenshot as the step began, before the walk scrolled: (.+)\n {4}Screenshot when it gave up, after scrolling: (.+)\n/.exec(out);
+    assert.ok(pictures, out);
+    if (shots) for (const picture of pictures.slice(1)) fs.cpSync(picture, path.join(shots, path.basename(picture)));
+    assert.equal(new Set(pictures.slice(1).map((picture) => fs.readFileSync(picture, "base64"))).size, 3);
+    assert.equal(out.match(/^ERROR/gm)?.length, 2, out);
     assert.doesNotMatch(out, /trying again|not counted/);
-    assert.equal(fs.existsSync(file("screens")), false);
+    assert.equal(fs.existsSync(path.join(notes, "screens")), false);
   });
 
   test("the full check fails for an assertion in the last set only, on another thread", async () => {
+    // Three whole walks took 13 minutes on GitHub's machines, and only the failure matters here.
     const check = `
-    if walk.set == "large" {
+    if walk.look == "large" {
         let done = DispatchSemaphore(value: 0)
         DispatchQueue.global().async { XCTFail("only in larger text"); done.signal() }
         done.wait()
     }
+    if !walk.look.isEmpty { return }
 `;
     const { code, out } = await changed("Walk.swift", 'try walk.page("plants")\n', `try walk.page("plants")${check}`, "check", "watering");
     assert.equal(code, 1, out);
@@ -189,10 +217,35 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     assert.match(wrong.out, /Walk\.swift:7 {2}walk: \[light\] dragging "Nothing stored" changed nothing/);
   });
 
+  test("a small iPhone, states only in light, and nothing of iOS in the pictures", async () => {
+    const notes = path.join(project, ".prototypes/notes");
+    fs.cpSync(path.join(repo, "tests/e2e/phone/notes"), notes, { recursive: true });
+    const { code, out } = await proto("check", "notes");
+    if (shots) fs.cpSync(path.join(project, ".prototypes/.cache/notes"), path.join(shots, "notes"), { recursive: true, filter: (at) => !at.includes("/xcode") });
+    assert.equal(code, 0, out);
+    const { sets } = JSON.parse(fs.readFileSync(path.join(notes, "screens/walk.json"), "utf8"));
+    assert.deepEqual(Object.entries(sets).map(([set, { size }]) => `${set} ${size.join("x")}`), ["light 402x874", "dark 402x874", "large 402x874", "light-375x667 375x667", "dark-375x667 375x667", "large-375x667 375x667"]);
+    for (const [set, { screens }] of Object.entries(sets)) {
+      const images = screens.map((/** @type {any} */ s) => s.image).filter((/** @type {string} */ image) => !image.startsWith("steps/")).sort();
+      assert.deepEqual(images, ["editor", "editor--typed", "list", "list--alert", ...(set.startsWith("light") ? ["list--menu", "list--sheet"] : [])], set);
+    }
+    assert.equal(simulator(`${name} 375x667`).length, 1);
+
+    const wrong = async (/** @type {string} */ body) => {
+      fs.writeFileSync(path.join(notes, "Walk.swift"), `import XCTest\n\n@MainActor\nfunc walk(_ walk: Walk) throws {\n    try walk.page("list")\n${body}\n}\n`);
+      const { code, out } = await proto("check", "notes", "--light");
+      assert.equal(code, 1, out);
+      return out;
+    };
+    // A field without a name used to be left out: "no controls at all".
+    assert.match(await wrong('    try walk.tap("Shopping")\n    try walk.type("x", into: "Note")'), /no text field named "Note"\. On the screen: "Title", a text field without a name, showing "Bread and milk"\. If it is[^\n]*\.accessibilityLabel\("Note"\)/);
+    assert.match(await wrong('    try walk.tap("Remind me")\n    try walk.see("Never there")'), /iOS itself shows "[^\n]*Notifications" over the prototype/);
+  });
+
   test("storage shows what is used and removes it", async () => {
     assert.match((await proto("storage")).out, /MB|GB/);
     assert.equal((await proto("storage", "--clean")).code, 0);
-    assert.deepEqual([simulator(name), simulator(bystander)], [[], other]);
+    assert.deepEqual([simulator(name), simulator(`${name} 375x667`), simulator(bystander)], [[], [], other]);
     assert.ok(fs.existsSync(file("screens/walk.json")), "screenshots stay");
   });
 });

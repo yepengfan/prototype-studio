@@ -6,7 +6,7 @@ import { t } from "./strings.js";
 export const pageTitle = (p, id) => p.pages.find((x) => x.id === id)?.title ?? id;
 export const stateTitle = (p, page, id) => p.pages.find((x) => x.id === page)?.states?.find((x) => x.id === id)?.title ?? id;
 /** In words. */
-export const describeTarget = (p, { page, state, set }) => (!page ? t.wholeFlow : state ? `${pageTitle(p, page)}: ${stateTitle(p, page, state)}` : pageTitle(p, page)) + (set ? ` (${setName(set)})` : "");
+export const describeTarget = (p, { page, state, set }) => (!page ? t.wholeFlow : state ? `${pageTitle(p, page)}: ${stateTitle(p, page, state)}` : pageTitle(p, page)) + (set ? ` (${setName(p, set)})` : "");
 
 /** As the server takes it. */
 export const toSend = ({ page, state, set, text }) => ({ page: page || null, ...(state ? { state } : {}), ...(set ? { set } : {}), text: text.trim() });
@@ -16,6 +16,7 @@ export function dropMissing(p, draft, none) {
   const page = p.pages.find((x) => x.id === draft.page);
   if (!page) draft.page = none;
   if (draft.state && !page?.states?.some((x) => x.id === draft.state)) delete draft.state;
+  if (draft.set && !p.walk?.[draft.set]) delete draft.set;
 }
 
 /** A choice of all of them. */

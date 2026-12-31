@@ -84,7 +84,7 @@ export async function open(/** @type {Workspace} */ ws, /** @type {Prototype} */
       forget(place.bundle);
       setInfo(place.open, { CFBundleIdentifier: place.bundle, CFBundleName: info.name, CFBundleDisplayName: info.name, LSUIElement: null });
     }
-    const start = () => run("open", [place.open, "--args", ...language(info.locale ?? "en_US")], { timeout: 60_000 });
+    const start = () => run("open", [place.open, "--args", ...(info.window ? ["-prototype-window", info.window] : []), ...language(info.locale ?? "en_US")], { timeout: 60_000 });
     let { code, out } = await start();
     if (code && /_LSOpenURLs/.test(out)) {
       stop(place.open);

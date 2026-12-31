@@ -1,4 +1,4 @@
-import { createClicks } from "./clicks.js";
+import { createClicks, setName } from "./clicks.js";
 import { fill, h, option, screenUrl, sync } from "./dom.js";
 import { createQuestions, questionMarks } from "./questions.js";
 import { createReview } from "./review.js";
@@ -130,7 +130,7 @@ function card(p) {
   const size = p.walk ? Object.keys(p.walk)[0] : p.platform === "mobile" ? "phone" : "desktop";
   const cover = p.screens[size]?.find((name) => name === p.pages[0].id) ?? p.screens[size]?.[0];
   return h("a", { className: "card", href: `#/p/${p.id}` },
-    h("div", { className: `cover ${{ web: "web", "swiftui-mac": "window" }[p.platform] ?? "mobile"}` }, cover ? h("img", { src: screenUrl(p, size, cover), alt: t.screenshotAlt(p.name, t.sizes[size] ?? t.sets[size.split("-")[0]]) }) : h("span", { className: "muted" }, t.noScreenshot)),
+    h("div", { className: `cover ${{ web: "web", "swiftui-mac": "window" }[p.platform] ?? "mobile"}` }, cover ? h("img", { src: screenUrl(p, size, cover), alt: t.screenshotAlt(p.name, t.sizes[size] ?? setName(p, size)) }) : h("span", { className: "muted" }, t.noScreenshot)),
     h("div", { className: "card-body" }, h("div", { className: "card-title" }, h("h2", {}, p.name), badge(p.status)), questionMarks(data.project, p), facts(p)));
 }
 
@@ -184,7 +184,7 @@ function createDetail(initial) {
     fill(pageBar, ...shown.pages.map((x) => option(x.title, x.id === page, () => open(x.id))));
     const states = shown.pages.find((x) => x.id === page)?.states ?? [];
     stateBar.hidden = states.length === 0;
-    fill(stateBar, h("span", { className: "muted" }, t.states), ...[{ id: "", title: t.defaultState }, ...states].map((s) => option(s.title, s.id === state, () => open(page, s.id))));
+    fill(stateBar, h("span", { className: "muted" }, t.states), ...[{ id: "", title: t.defaultState }, ...states].map((s) => option([s.title, viewer.lightOnly?.(page, s.id) && h("span", { className: "only" }, t.lightOnly)], s.id === state, () => open(page, s.id))));
     howTo.draw(shown, page, state);
     viewer.draw();
     layout();

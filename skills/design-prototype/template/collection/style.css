@@ -82,12 +82,14 @@ a { color: var(--accent); }
 .tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); font-weight: 600; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .alone { margin-left: auto; font-size: 14px; }
-.segmented { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--well); }
+.segmented { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 3px; border-radius: 10px; background: var(--well); }
 .segmented button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 14px; white-space: nowrap; }
 .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgb(22 24 29 / 14%); }
+.segmented button:disabled { opacity: 0.45; cursor: not-allowed; }
 .states { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
 .states button { min-height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
 .states button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.states .only { margin-left: 8px; padding-left: 8px; border-left: 1px solid currentcolor; font-size: 12px; opacity: 0.7; }
 .howto { display: grid; align-items: start; }
 .howto > div { display: flex; grid-area: 1 / 1; gap: 4px 20px; padding: 12px 16px; border-radius: 10px; background: var(--accent-soft); visibility: hidden; }
 .howto > .on { visibility: visible; }
@@ -230,6 +232,7 @@ textarea { display: block; min-height: 96px; resize: vertical; }
   .tabs { flex-wrap: nowrap; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
   .tabs button { min-height: 44px; }
   .segmented { display: flex; width: 100%; }
+  .segmented:has(:nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; }
   .segmented button { flex: 1; min-height: 38px; padding: 0 6px; }
   .hint { margin: 0 auto; min-height: 40px; }
   .button.open { width: 100%; min-height: 44px; }

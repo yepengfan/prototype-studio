@@ -7,7 +7,7 @@ import { UserError, isInside, listFiles, prototypeDir, readSystem, systemDir, to
 import { askFirst, chosenNames, readChoice, changesSince, unconfirmed } from "../../lib/choices.mjs";
 import { buildProblem, withBuild } from "./build.mjs";
 import { packagesFor, readInventory, tryPackages, usablePackages } from "./packages.mjs";
-import { isMac } from "./platforms.mjs";
+import { isMac, targetOf } from "./platforms.mjs";
 import { appleSdk, symbolNames } from "./sdk.mjs";
 import { codeOnly, lineAt } from "./source.mjs";
 import { requireXcode } from "./tools.mjs";
@@ -72,6 +72,15 @@ export function filesOf(/** @type {Workspace} */ ws, /** @type {Prototype} */ in
   return { dir, walk, all, code: all.filter((file) => file.endsWith(".swift") && file !== walk), catalogs: [...catalogs] };
 }
 
+/**
+ * Which optional parts a Mac prototype has. A prototype from before Menus.swift can have a type of
+ * that name, or put its commands on a window itself. Then they must not come twice. Exported for the tests.
+ */
+export function conditionsOf(/** @type {string[]} */ texts) {
+  const has = (/** @type {RegExp} */ pattern) => texts.some((text) => pattern.test(text));
+  return [...(has(/\bstruct Windows\s*:/) ? ["PROTOTYPE_WINDOWS"] : []), ...(has(/\bstruct Menus\s*:[^{]*\bCommands\b/) && !has(/\bMenus\s*\(/) ? ["PROTOTYPE_MENUS"] : [])];
+}
+
 /** What withBuild needs for a prototype. */
 export async function contentOf(/** @type {Workspace} */ ws, /** @type {Prototype} */ info) {
   const system = readSystem(ws, info.system);
@@ -85,7 +94,7 @@ export async function contentOf(/** @type {Workspace} */ ws, /** @type {Prototyp
     // A Mac app walks itself, so its walk is part of it.
     app: mac ? [path.join(runtime, "Prototype.swift"), ...listFiles(path.join(TEMPLATE, "mac")), setup, ...code, walk, ...catalogs] : [path.join(runtime, "PrototypeApp.swift"), path.join(runtime, "Prototype.swift"), setup, ...code, ...catalogs],
     walk: mac ? [] : [path.join(runtime, "PrototypeWalk.swift"), walk],
-    conditions: mac && code.some((file) => /\bstruct Windows\s*:/.test(codeOnly(fs.readFileSync(file, "utf8")))) ? ["PROTOTYPE_WINDOWS"] : [],
+    conditions: mac ? conditionsOf(code.map((file) => codeOnly(fs.readFileSync(file, "utf8")))) : [],
     /** What was written for this prototype, without the skill's part. */
     own: [setup, ...all.filter((file) => file !== path.join(dir, "prototype.json"))],
     packages: system.kind === "project" ? usablePackages(await packagesFor(ws, system)) : [],
@@ -106,6 +115,10 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
 
   /** @type {import("../index.mjs").Findings} */
   const findings = { errors: [], warnings: [] };
+  for (const size of info.sizes ?? []) {
+    const problem = await targetOf(info.platform).refuses(size);
+    if (problem) findings.errors.push({ rule: "sizes", message: problem });
+  }
   const relative = (/** @type {string} */ file) => toPosix(path.relative(dir, file));
   const texts = new Map([...code, walk].map((file) => [file, fs.readFileSync(file, "utf8")]));
 
@@ -147,7 +160,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
     const names = found?.components ?? [];
     for (const { file, line, message } of build.errors) {
       const where = isInside(ws.dir, file) ? relative(file) : null;
-      if (isInside(TEMPLATE, file)) throw new UserError(`The prototype does not fit the skill's own code (${path.basename(file)}:${line}): ${message}\nCheck that it has "struct Flow: View", that Windows.swift, if it exists, has "struct Windows: Scene", and that no type of it is called ${mac ? "Walk, Desk, Fence, Pictures, Node, Area, Keys or Prototype" : "Prototype"}.`);
+      if (isInside(TEMPLATE, file)) throw new UserError(`The prototype does not fit the skill's own code (${path.basename(file)}:${line}): ${message}\nCheck that it has "struct Flow: View", that Windows.swift, if it exists, has "struct Windows: Scene", that Menus.swift, if it exists, has "struct Menus: Commands", and that no type of it is called ${mac ? "Walk, Desk, Fence, Pictures, Node, Area, Keys or Prototype" : "Prototype"}.`);
       if (!where) throw new UserError(`The project's own package does not build, at ${toPosix(path.relative(ws.project, file))}:${line}: ${message}\nThis is the project's code, or it needs a newer ${mac ? "macOS than this Mac" : "iOS than the simulator"} has. Tell the user; do not change it for a prototype.`);
       const wanted = /cannot find (?:type )?'(\w+)' in scope/.exec(message)?.[1];
       const own = names.find((c) => c.name === wanted && c.impossible);

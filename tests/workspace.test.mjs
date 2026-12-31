@@ -23,6 +23,18 @@ test("info files are validated with clear instructions", () => {
   assert.match(problems, /needs "name" and "note"/);
 });
 
+test("sizes, the window and light-only states are checked, and old files need none of them", () => {
+  const mac = { id: "demo", name: "Demo", platform: "swiftui-mac", system: "apple-mac", pages: [{ id: "home", title: "Home", states: [{ id: "empty", title: "Empty" }] }], flow: [], missing: [] };
+  const problems = (/** @type {object} */ more) => infoProblems({ ...mac, ...more }, "demo");
+  assert.deepEqual(problems({}), []);
+  assert.deepEqual(problems({ window: "1000x700", sizes: ["1000x700", "1920x1080"], pages: [{ id: "home", title: "Home", states: [{ id: "empty", title: "Empty", lightOnly: true }] }] }), []);
+  for (const sizes of ["1000x700", [], ["1000 x 700"], [[1000, 700]], ["1000x70"], ["1", "2"], ["600x500", "601x500", "602x500", "603x500", "604x500"]]) assert.match(problems({ sizes }).join(), /^"sizes" must list 1 to 4 further sizes in points, written "WIDTHxHEIGHT", such as "1000x700"$/, JSON.stringify(sizes));
+  assert.match(problems({ sizes: ["1000x700", "1000x700"] }).join(), /lists the same size twice/);
+  for (const window of [{ width: 1000 }, "large", "1000"]) assert.match(problems({ window }).join(), /^"window" must be the size the app opens with/);
+  assert.match(problems({ pages: [{ id: "home", title: "Home", lightOnly: true }] }).join(), /"lightOnly" is for states/);
+  assert.match(problems({ pages: [{ id: "home", title: "Home", states: [{ id: "empty", title: "Empty", lightOnly: "yes" }] }] }).join(), /state "empty": "lightOnly" must be true or false/);
+});
+
 test("the revision follows sources and ignores generated output", (t) => {
   const ws = makeWorkspace(t);
   const before = revisionOf(ws, "demo");

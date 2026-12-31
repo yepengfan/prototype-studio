@@ -2,13 +2,16 @@
 // every action uses a real control through real events of this app, and records a picture.
 import SwiftUI
 
-nonisolated struct WalkError: Error { let message: String; let file: String; let line: Int }
+/// `before`: the picture from before the walk scrolled to look for something, if it did.
+nonisolated struct WalkError: Error { let message: String; let file: String; let line: Int; var before: String? }
 private nonisolated struct NextPart: Error {}
 
 /// The helpers a Mac prototype's Walk.swift uses.
 nonisolated final class Walk: @unchecked Sendable {
-    /// "light-small", "dark-small", "light-large" or "dark-large".
+    /// "light-small", "dark-small", "light-large", "dark-large", or with a size of prototype.json: "light-1000x700".
     let set: String
+    /// "light" or "dark". A state that is only taken in light goes into: if walk.look == "light" { ... }
+    var look: String { String(set.prefix { $0 != "-" }) }
 
     // MARK: Pages and states
 
@@ -35,6 +38,8 @@ nonisolated final class Walk: @unchecked Sendable {
         }
         part += 1
         plan.append(state)
+        starts[line, default: 0] += 1
+        if part == wanted { start = "\(line)#\(starts[line]!)" }
     }
 
     // MARK: Actions
@@ -124,6 +129,28 @@ nonisolated final class Walk: @unchecked Sendable {
         guard !on({ Desk.unheard }), changed(since: before) else { throw fail("nothing reacts to the key \(text). A list or a field needs the focus first: click it", file, line) }
     }
 
+    /// Choose a command that the prototype put into the menu bar, by its name: `command("Mark as Paid")`. If two
+    /// menus have one of that name, with its menu: `command("Entry > Mark as Paid")`. The menu bar stays closed.
+    func command(_ name: String, file: String = #filePath, line: Int = #line) throws {
+        guard try begin(file, line) else { return }
+        let wanted = name.components(separatedBy: " > ").map { $0.lowercased() }
+        var all: [MenuDrawing.Command] = []
+        let search = { () -> [MenuDrawing.Command] in
+            all = self.on { MenuDrawing.commands }
+            return all.filter { $0.path.map { $0.lowercased() }.suffix(wanted.count) == wanted[...] }
+        }
+        guard wait({ !search().isEmpty }) else {
+            let own = on { all.filter { $0.own }.map { "\"\($0.name)\"" } }
+            throw fail("no command named \"\(name)\" in the menu bar. The prototype has: \(own.isEmpty ? "none. Commands go into Menus.swift" : own.joined(separator: ", "))", file, line)
+        }
+        let found = search()
+        guard found.count == 1, let command = found.first else { throw fail("\"\(name)\" is in the menu bar \(found.count) times: \(found.map { "\"\($0.name)\"" }.joined(separator: ", ")). Write it with its menu.", file, line) }
+        guard on({ command.own }) else { throw fail("\"\(command.name)\" is a command of macOS and not of the prototype, so a walk cannot choose it. The user can, with Open the app.", file, line) }
+        guard on({ command.item.isEnabled }) else { throw fail("the command \"\(command.name)\" is disabled", file, line) }
+        on { command.run() }
+        try step(["kind": "command", "label": command.name], file, line)
+    }
+
     /// Type into a field, found by its label, placeholder or identifier. `replacing` empties
     /// it first; `submit` presses Return afterwards.
     func type(_ text: String, into field: String, replacing: Bool = false, submit: Bool = false, file: String = #filePath, line: Int = #line) throws {
@@ -186,7 +213,7 @@ nonisolated final class Walk: @unchecked Sendable {
     }
 
     /// Drag something by a distance in points: to the right and down, or with minus to the left and up.
-    /// `distance(from:to:)` measures one that fits both window sizes.
+    /// `distance(from:to:)` measures one that fits every window size.
     func drag(_ name: String, by distance: CGSize, hold: Double = 0, file: String = #filePath, line: Int = #line, during: (() throws -> Void)? = nil) throws {
         guard try begin(file, line) else { return }
         let node = try control(name, as: .anything, file, line)
@@ -197,6 +224,7 @@ nonisolated final class Walk: @unchecked Sendable {
     func distance(from: String, to: String, file: String = #filePath, line: Int = #line) throws -> CGSize {
         guard try begin(file, line, looking: true) else { return .zero }
         let (a, b) = (try control(from, as: .anything, reveal: false, file, line), try control(to, as: .anything, reveal: false, file, line))
+        origins = []
         return CGSize(width: b.frame.midX - a.frame.midX, height: a.frame.midY - b.frame.midY)
     }
 
@@ -210,6 +238,7 @@ nonisolated final class Walk: @unchecked Sendable {
         // Prefer one that shows already.
         found = search().first { $0.visible } ?? found
         guard reveal(found, again: search) != nil else { throw fail("\"\(text)\" is there, but it cannot be scrolled into view", file, line) }
+        origins = []
         refresh()
     }
 
@@ -227,7 +256,7 @@ nonisolated final class Walk: @unchecked Sendable {
     @available(*, unavailable, message: "On the Mac, click what leads back, or use closeMenu() or shortcut(.escape, [])") func back() throws {}
     @available(*, unavailable, message: "A Mac walk cannot move a slider. The user can, with Open the app") func slide(_ name: String, to position: Double) throws {}
     @available(*, unavailable, message: "A Mac walk cannot hover. The user can, with Open the app") func hover(_ name: String) throws {}
-    @available(*, unavailable, message: "A Mac walk has no other actions than click, doubleClick, menu, rightClick, drag, type, shortcut and scroll") func other(_ text: String, _ action: () throws -> Void) throws {}
+    @available(*, unavailable, message: "A Mac walk has no other actions than click, doubleClick, menu, rightClick, command, drag, type, shortcut and scroll") func other(_ text: String, _ action: () throws -> Void) throws {}
 
     // MARK: - Doing it
 
@@ -259,7 +288,7 @@ nonisolated final class Walk: @unchecked Sendable {
         try hit(node, file, line)
         let start = node.frame.middle
         let problem: String? = on {
-            guard node.window.frame.contains(end) else { return "ends outside the window, \(Int(end.x - start.x)) points to the right and \(Int(start.y - end.y)) down. Measure with distance(from:to:), so it fits both window sizes" }
+            guard node.window.frame.contains(end) else { return "ends outside the window, \(Int(end.x - start.x)) points to the right and \(Int(start.y - end.y)) down. Measure with distance(from:to:), so it fits every window size" }
             if let top = Desk.windows.first(where: { $0.frame.contains(end) }), top !== node.window { return "ends on another window" }
             return nil
         }
@@ -444,6 +473,7 @@ nonisolated final class Walk: @unchecked Sendable {
 
     private func move(_ area: Area, _ direction: Direction, _ points: Double) {
         let before = on { area.position }
+        if !origins.contains(where: { $0.area.view === area.view }) { origins.append((area, before)) }
         on { area.turn(direction, points) }
         // SwiftUI applies it with its next update.
         _ = wait({ self.on { area.position != before } }, seconds: 0.6)
@@ -493,11 +523,13 @@ nonisolated final class Walk: @unchecked Sendable {
         if let direction = scrolled {
             scrolled = nil
             screens[screens.count - 1]["action"] = ["kind": "scroll", "label": direction.rawValue]
-            record(key: "\(wanted).\(steps)+")
+            record(key: key("+"))
         }
         return node.visible ? node : nil
     }
     private var scrolled: Direction?
+    /// What the running step has scrolled so far, and where it was before.
+    private var origins: [(area: Area, position: CGPoint)] = []
 
     // MARK: - Finding
 
@@ -565,8 +597,11 @@ nonisolated final class Walk: @unchecked Sendable {
         }
         guard let found = find(search) else {
             if kind != .anything, named(name).contains(where: { $0.role == "AXStaticText" || $0.role == "AXImage" }) { throw fail("\"\(name)\" is on the screen, but it is not a real control. Use Button, Toggle, a list with a selection or another SwiftUI control instead of a tap gesture.", file, line) }
-            let names = shown().map(\.name).filter { !$0.isEmpty }.prefix(60).map { "\"\($0)\"" }
-            throw fail("\(kind == .anything ? "nothing" : "no control") named \"\(name)\". On the screen: \(names.isEmpty ? "no controls at all" : names.joined(separator: ", "))", file, line)
+            // A field without a name is said too: leaving it out would read as if it were not there.
+            let all = shown().filter { !$0.name.isEmpty || Self.fields.contains($0.role) }.prefix(60)
+            let names = all.map { $0.name.isEmpty ? "a text field without a name\($0.value.isEmpty ? "" : ", showing \"\($0.value.replacingOccurrences(of: "\n", with: " ").prefix(40))\"")" : "\"\($0.name)\"" }
+            let hint = kind != .anything && all.contains { $0.name.isEmpty } ? ". If it is the one without a name, add .accessibilityLabel(\"\(name)\") to it" : ""
+            throw fail("\(kind == .anything ? "nothing" : kind == .field ? "no text field" : "no control") named \"\(name)\". \(names.isEmpty ? "There is none at all on the screen" : "On the screen: \(names.joined(separator: ", "))\(hint)")", file, line)
         }
         if several.count > 1 { throw fail("\"\(name)\" fits several controls: \(several.prefix(8).map { "\"\($0.name)\"" }.joined(separator: ", "))\(several.count > 8 ? " and \(several.count - 8) more" : ""). Use a longer text or an identifier.", file, line) }
         guard shows else { return found }
@@ -580,8 +615,9 @@ nonisolated final class Walk: @unchecked Sendable {
     // MARK: - Recording
 
     private var screens: [[String: Any]] = []
-    private var steps = 0
     private var brightness = 0.0
+    /// Per picture, how far it reaches beyond the window and its shadow.
+    private var reaches: [String: [Double]] = [:]
     private var pictures: Pictures!
     /// Pages whose picture never came to rest.
     private var restless: Set<String> = []
@@ -590,6 +626,7 @@ nonisolated final class Walk: @unchecked Sendable {
     @discardableResult
     private func begin(_ file: String, _ line: Int, looking: Bool = false) throws -> Bool {
         guard part == wanted else { return false }
+        self.line = line
         if holding, !looking { throw fail("the mouse button is still down here. During a drag, use only page, state, see, gone and distance.", file, line) }
         // If the app stops, this is where.
         try? JSONSerialization.data(withJSONObject: ["file": file, "line": line]).write(to: folder.appending(path: "place-\(wanted).json"))
@@ -612,7 +649,7 @@ nonisolated final class Walk: @unchecked Sendable {
         // The same moment can be both a page and a state; the second name gets its own screen.
         if let last = screens.last, last["named"] as? Bool == true, last["page"] as? String != page || last["state"] as? String != state {
             screens[screens.count - 1]["action"] = ["kind": "same", "label": ""]
-            record(key: "\(wanted).\(steps)=")
+            record(key: key("="))
         }
         screens[screens.count - 1]["page"] = page
         screens[screens.count - 1]["state"] = state
@@ -621,8 +658,9 @@ nonisolated final class Walk: @unchecked Sendable {
 
     private func step(_ action: [String: Any], _ file: String, _ line: Int) throws {
         screens[screens.count - 1]["action"] = action
-        steps += 1
-        record(key: "\(wanted).\(steps)")
+        ran[line, default: 0] += 1
+        origins = []
+        record(key: key())
         try alive(file, line)
     }
 
@@ -640,6 +678,7 @@ nonisolated final class Walk: @unchecked Sendable {
     private func save(_ image: CGImage?, _ shot: String) {
         guard let image else { return }
         Pictures.write(image, to: folder.appending(path: shot))
+        reaches[shot] = on { pictures.reach }
         if screens.isEmpty { brightness = Pictures.brightness(image) }
     }
 
@@ -661,16 +700,25 @@ nonisolated final class Walk: @unchecked Sendable {
         }
     }
 
+    /// From the corner of what every picture shows. Left of it or above it, in a popover, it is less than 0.
     private func inCanvas(_ frame: CGRect) -> [Double] {
-        let canvas = on { pictures.canvas }
+        let (base, canvas) = on { (pictures.base, pictures.canvas) }
         let shown = frame.intersection(canvas)
-        return [shown.minX - canvas.minX, canvas.maxY - shown.maxY, shown.width, shown.height].map { (Double($0) * 10).rounded() / 10 }
+        return [shown.minX - base.minX, base.maxY - shown.maxY, shown.width, shown.height].map { (Double($0) * 10).rounded() / 10 }
     }
 
     private func inCanvas(_ place: CGPoint) -> [Double] {
-        let canvas = on { pictures.canvas }
-        return [place.x - canvas.minX, canvas.maxY - place.y].map { (Double($0) * 10).rounded() / 10 }
+        let base = on { pictures.base }
+        return [place.x - base.minX, base.maxY - place.y].map { (Double($0) * 10).rounded() / 10 }
     }
+
+    /// The same moment has the same name in every set, also when one of them leaves a path out: the line of the
+    /// restart before it, the line of its step, and how often that line has run.
+    private func key(_ more: String = "") -> String { "\(start)/\(line)#\(ran[line] ?? 0)\(more)" }
+    private var line = 0
+    private var ran: [Int: Int] = [:]
+    private var start = "0"
+    private var starts: [Int: Int] = [:]
 
     // MARK: - Running
 
@@ -719,14 +767,30 @@ nonisolated final class Walk: @unchecked Sendable {
     private func fail(_ message: String, _ file: String, _ line: Int) -> WalkError {
         let shot = "_failed-\(wanted).png"
         if let pictures, let image = on({ pictures.take() }) { Pictures.write(image, to: folder.appending(path: shot)) }
-        return WalkError(message: message, file: file, line: line)
+        return WalkError(message: message, file: file, line: line, before: beforeSearch())
+    }
+
+    /// Goes back to where the step began and takes a picture there. Only a step that fails pays for it. Nothing if
+    /// the walk did not scroll, or went back by itself: then one picture says it all.
+    private func beforeSearch() -> String? {
+        let ends = on { origins.map { ($0.area, $0.area.position) } }
+        let away = on { origins.contains { hypot($0.area.position.x - $0.position.x, $0.area.position.y - $0.position.y) > 1 } }
+        defer { origins = [] }
+        guard away, pictures != nil else { return nil }
+        on { for origin in origins { origin.area.position = origin.position } }
+        Thread.sleep(forTimeInterval: 0.1)
+        let shot = "_before-\(wanted).png"
+        let image = settle()
+        if let image { Pictures.write(image, to: folder.appending(path: shot)) }
+        on { for (area, position) in ends { area.position = position } }
+        return image == nil ? nil : shot
     }
 
     func run() {
         let limit = 180.0
         DispatchQueue.global().asyncAfter(deadline: .now() + limit) { WalkResult.leave(["error": ["message": "The walk did not end within \(Int(limit)) seconds. The app is probably stuck.", "crashed": true]]) }
-        let size = (Desk.setting("walk-size") ?? "900x600").split(separator: "x").compactMap { Double($0) }
-        /// Room around the window for its shadow, and for popovers that reach over its edge.
+        let size = Desk.size("walk-size") ?? CGSize(width: 900, height: 600)
+        /// Room around the window for its shadow. A picture with more around it grows; see Pictures.
         let margin = 56.0
         var result: [String: Any] = [:]
         do {
@@ -734,27 +798,27 @@ nonisolated final class Walk: @unchecked Sendable {
             guard wait({ self.on { first() != nil } }, seconds: 30) else { throw WalkError(message: "the app opened no window", file: "", line: 0) }
             on {
                 let window = first()!
-                window.setFrame(CGRect(x: margin, y: NSScreen.screens[0].frame.maxY - margin - size[1], width: size[0], height: size[1]), display: true)
+                window.setFrame(CGRect(x: margin, y: NSScreen.screens[0].frame.maxY - margin - size.height, width: size.width, height: size.height), display: true)
                 Desk.home = window
             }
             Thread.sleep(forTimeInterval: 0.3)
             on {
                 // A window with a minimum or a fixed size keeps that.
-                self.pictures = Pictures(canvas: Desk.home!.frame.insetBy(dx: -margin, dy: -margin))
-                if let actual = Desk.home?.frame.size, abs(actual.width - size[0]) > 1 || abs(actual.height - size[1]) > 1 { result["actual"] = [actual.width, actual.height] }
+                self.pictures = Pictures(base: Desk.home!.frame.insetBy(dx: -margin, dy: -margin))
+                if let actual = Desk.home?.frame.size, abs(actual.width - size.width) > 1 || abs(actual.height - size.height) > 1 { result["actual"] = [actual.width, actual.height] }
             }
             _ = wait({ !self.marked().isEmpty }, seconds: 3)
-            record(key: "\(wanted).0")
+            record(key: key())
             screens[0]["starts"] = true
             do { try PrototypeWalk.run(self) } catch is NextPart {}
             try alive("", 0)
         } catch let error as WalkError {
-            result["error"] = ["message": error.message, "file": error.file, "line": error.line]
+            result["error"] = ["message": error.message, "file": error.file, "line": error.line, "before": error.before ?? ""]
         } catch {
             result["error"] = ["message": "Walk.swift stopped with: \(error)"]
         }
-        if let pictures { on { result["size"] = [pictures.canvas.width, pictures.canvas.height] } }
-        result.merge(["brightness": brightness, "screens": screens, "restless": Array(restless)]) { $1 }
+        if let pictures { on { result["size"] = [pictures.base.width, pictures.base.height] } }
+        result.merge(["brightness": brightness, "screens": screens, "reaches": reaches.filter { $1.contains { $0 > 0 } }, "restless": Array(restless)]) { $1 }
         WalkResult.leave(result)
     }
 }

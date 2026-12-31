@@ -5,8 +5,20 @@ import { t } from "./strings.js";
 
 /** Fingers are bigger than some controls; a pointer is not. */
 const TOUCH = { phone: 44, window: 0 };
-/** A set is an appearance, for a Mac window with its size: "dark" or "dark-large". */
-export const setName = (set) => set.split("-").map((part, i) => (i ? t.windowSizes : t.sets)[part] ?? part).join(", ");
+/** A set is a look, with its size where there is more than one: "dark", "dark-large" or "dark-1000x700". */
+const partsOf = (set) => {
+  const [look, size = ""] = set.split("-");
+  return { look, size };
+};
+const joined = (look, size) => (size ? `${look}-${size}` : look);
+/** Whether the pictures come in more than one size. Then the usual iPhone, whose sets do not name theirs, needs its own said too. */
+const hasSizes = (p) => new Set(Object.keys(p.walk ?? {}).map((set) => partsOf(set).size)).size > 1;
+const sizeName = (p, size, set) => t.windowSizes[size] ?? (size || (hasSizes(p) ? p.walk[set]?.size.join("x") : "") || "").replace("x", " \u00d7 ");
+export const setName = (p, set) => {
+  const { look, size } = partsOf(set);
+  return [t.sets[look] ?? look, sizeName(p, size, set)].filter(Boolean).join(", ");
+};
+const imageOf = (page, state) => (state ? `${page}--${state}` : page);
 
 /**
  * @param getPrototype  The prototype as last loaded.
@@ -14,6 +26,8 @@ export const setName = (set) => set.split("-").map((part, i) => (i ? t.windowSiz
  */
 export function createClicks(getPrototype, onMove) {
   let set = Object.keys(getPrototype().walk)[0];
+  /** What the user picked. A state that was only taken in light shows in light, and the next one is back in this. */
+  let chosen = set;
   let at = 0;
   /** Screens the user came through, for the way back. */
   let trail = [];
@@ -39,6 +53,8 @@ export function createClicks(getPrototype, onMove) {
 
   const recording = () => getPrototype().walk[set];
   const screen = () => recording().screens[at];
+  const sets = () => Object.keys(getPrototype().walk);
+  const find = (target, page, state) => getPrototype().walk[target]?.screens.findIndex((s) => s.image === imageOf(page, state)) ?? -1;
 
   function go(to) {
     trail.push(at);
@@ -104,7 +120,7 @@ export function createClicks(getPrototype, onMove) {
     const { image, page, actions } = screen();
     const url = screenUrl(p, set, image);
     if (picture.getAttribute("src") !== url) picture.src = url;
-    picture.alt = t.screenshotAlt(p.pages.find((x) => x.id === page)?.title ?? page, setName(set));
+    picture.alt = t.screenshotAlt(p.pages.find((x) => x.id === page)?.title ?? page, setName(p, set));
     const taps = actions.filter((a) => a.frame);
     // A drag needs words as well: its arrow only shows on request, and the same thing can often be clicked too.
     const drags = actions.filter((a) => a.kind === "drag");
@@ -114,17 +130,26 @@ export function createClicks(getPrototype, onMove) {
     fill(spots, ...arrows.values(), ...taps.toSorted((a, b) => Number(b.kind === "drag") - Number(a.kind === "drag") || area(b) - area(a)).map((a) => spot(a, size)));
     device.classList.toggle("hints", hints);
 
-    const [look, windowSize] = set.split("-");
-    const parts = (at) => [...new Set(Object.keys(p.walk).flatMap((s) => s.split("-")[at] ?? []))];
-    const pick = (s) => () => {
+    const { look, size: its } = partsOf(set);
+    const parts = (part) => [...new Set(sets().map((s) => partsOf(s)[part]))];
+    const pick = (s, wanted = s) => () => {
       const target = sameMoment(s, screen());
       set = s;
+      chosen = wanted;
       trail = [];
       move(target);
     };
-    fill(lookBar, ...parts(0).map((l) => option(t.sets[l] ?? l, l === look, pick(windowSize ? `${l}-${windowSize}` : l))));
-    fill(sizeBar, ...parts(1).map((s) => option(t.windowSizes[s] ?? s, s === windowSize, pick(`${look}-${s}`))));
-    sizeBar.hidden = !windowSize;
+    /** There is no such picture, on purpose: the state on show was only taken in light. */
+    const without = (s) => !image.startsWith("steps/") && !p.walk[s].screens.some((other) => other.image === image);
+    fill(lookBar, ...parts("look").map((l) => {
+      const button = option(t.sets[l] ?? l, l === look, pick(joined(l, its)));
+      button.disabled = l !== look && without(joined(l, its));
+      if (button.disabled) button.title = t.lightOnlyHint;
+      return button;
+    }));
+    // Another size leaves the look alone, also the one that waits behind a state that is only there in light.
+    fill(sizeBar, ...parts("size").map((s) => option(sizeName(p, s, joined(look, s)), s === its, pick(joined(look, s), joined(partsOf(chosen).look, s)))));
+    sizeBar.hidden = !hasSizes(p) && kind === "phone";
     fill(wideButton, wide ? t.narrower : t.wider);
     wideButton.setAttribute("aria-pressed", String(wide));
     fill(hintButton, hints ? t.hideSpots : t.showSpots);
@@ -149,30 +174,38 @@ export function createClicks(getPrototype, onMove) {
     stage,
     next,
     controls: [lookBar, sizeBar, hintButton, wideButton],
-    /** A Mac window has four looks, and a comment is often about one of them. */
-    look: () => (kind === "window" ? set : undefined),
+    /** A Mac window has four looks or more, and a comment is often about one of them. */
+    look: () => (kind === "window" || hasSizes(getPrototype()) ? set : undefined),
+    /** Some looks have no picture of this state, because the prototype asks for light mode only. */
+    lightOnly: (page, state) => sets().some((s) => find(s, page, state) < 0) && sets().some((s) => find(s, page, state) >= 0),
     /** Page and state on show. In between two named screens there is no state. */
     where: () => ({ page: screen().page, state: screen().image.startsWith("steps/") ? null : (screen().state ?? "") }),
     show(page, state) {
-      const name = state ? `${page}--${state}` : page;
-      const found = recording().screens.findIndex((s) => s.image === name);
-      if (found >= 0) at = found;
+      const { size } = partsOf(chosen);
+      const has = (s) => find(s, page, state) >= 0;
+      set = [chosen, ...sets().filter((s) => partsOf(s).size === size), ...sets()].find(has) ?? set;
+      const found = find(set, page, state);
+      at = found >= 0 ? found : Math.min(at, recording().screens.length - 1);
       trail = [];
       draw();
     },
     draw,
     layout(room, height) {
       const [w, tall] = recording().size;
+      // Phones of different sizes are drawn to one scale, so a small one looks small.
+      const tallest = Math.max(...Object.values(getPrototype().walk).map((r) => r.size[1]));
       // Nothing to gain when the picture has its full size already.
       wideButton.hidden = kind === "phone" || (!wide && room >= w);
-      const scale = Math.min(1, room / w, kind === "window" ? 1 : Math.max(480, height - 64) / tall);
+      const scale = Math.min(1, room / w, kind === "window" ? 1 : Math.max(480, height - 64) / tallest);
       device.style.width = `${w * scale}px`;
       device.style.height = `${tall * scale}px`;
-      device.style.setProperty("--corner", `${46 * scale}px`);
+      // An iPhone with a home button has a screen with square corners.
+      device.style.setProperty("--corner", `${(tall < 2 * w ? 6 : 46) * scale}px`);
     },
     /** The prototype was checked again: stay on the page if it still exists. */
     update(page, state) {
-      if (!getPrototype().walk[set]) set = Object.keys(getPrototype().walk)[0];
+      if (!getPrototype().walk[chosen]) chosen = sets()[0];
+      if (!getPrototype().walk[set]) set = chosen;
       if (at >= recording().screens.length) at = 0;
       this.show(page, state ?? "");
     },

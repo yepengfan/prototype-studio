@@ -17,7 +17,7 @@ import { requireXcode } from "./tools.mjs";
  * @typedef {import("../../lib/workspace.mjs").Workspace} Workspace
  * @typedef {import("../../lib/workspace.mjs").Prototype} Prototype
  * @typedef {import("../index.mjs").Finding} Finding
- * @typedef {{ kind: "tap" | "type" | "clear" | "swipe" | "scroll" | "rightClick" | "doubleClick" | "closeMenu" | "shortcut" | "drag" | "drop" | "same" | "other", label: string, frame?: [number, number, number, number], end?: [number, number], goal?: string }} Action  `end` and `goal`: where a drag was let go, as a point and in words.
+ * @typedef {{ kind: "tap" | "type" | "clear" | "swipe" | "scroll" | "rightClick" | "doubleClick" | "closeMenu" | "shortcut" | "command" | "drag" | "drop" | "same" | "other", label: string, frame?: [number, number, number, number], end?: [number, number], goal?: string }} Action  `end` and `goal`: where a drag was let go, as a point and in words.
  * @typedef {{ shot: string, page: string, state?: string, named?: boolean, starts?: boolean, key: string, action?: Action }} Step
  * @typedef {{ size: [number, number], brightness: number, screens: Step[] }} Recording
  * @typedef {{ image: string, page: string, state?: string, keys: string[], actions: (Action & { to: number })[] }} Screen
@@ -30,7 +30,7 @@ import { requireXcode } from "./tools.mjs";
 export async function walk(/** @type {Workspace} */ ws, /** @type {Prototype} */ info, { quick = false } = {}) {
   requireXcode(info.platform);
   const recorder = isMac(info.platform) ? mac : iphone;
-  const sets = quick ? recorder.quickSets : recorder.sets;
+  const sets = quick ? recorder.quickSets : recorder.setsOf(info);
   // Shots go to the cache first; a failed walk must not replace good screenshots.
   const cache = path.join(ws.cache, info.id);
   const folder = path.join(cache, "walk");
@@ -43,7 +43,9 @@ export async function walk(/** @type {Workspace} */ ws, /** @type {Prototype} */
     const { recordings, errors, warnings, absent } = await recorder.record({ build, info, folder, dir, fixed }, sets);
     if (!errors.length) {
       if (stuck(recordings)) (fixed ? warnings : errors).push({ rule: "appearance", message: fixed ? "The pages force one colour scheme, so light and dark look the same." : `Dark mode looks as bright as light mode${isMac(info.platform) ? "" : ", also after restarting the simulator"}. The first page probably uses fixed colours such as Color.white; use system colours.` });
-      errors.push(...unreached(info, recordings));
+      const reached = unreached(info, recordings);
+      errors.push(...reached.errors);
+      warnings.push(...reached.warnings);
     }
     for (const { kind, name } of absent) errors.push({ ...whereIs(content.app, dir, name), rule: `unknown-${kind}`, message: `There is no ${kind === "symbol" ? "SF Symbol" : kind} "${name}"; the app shows an empty space.` });
     if (errors.length) return { errors, warnings, screens: [] };
@@ -84,14 +86,29 @@ function stuck(/** @type {Map<string, Recording>} */ recordings) {
 
 const named = (/** @type {Recording | undefined} */ recording) => (recording?.screens ?? []).filter((s, i, all) => s.named && all.findIndex((o) => o.named && o.page === s.page && o.state === s.state) === i);
 
-function unreached(/** @type {Prototype} */ info, /** @type {Map<string, Recording>} */ recordings) {
+/** A step that scrolls to look for something ends on another screen than it began on, so then there are two. */
+export function failurePictures(/** @type {string | undefined} */ end, /** @type {string | undefined} */ before) {
+  if (!end) return "";
+  return before ? `\n    Screenshot as the step began, before the walk scrolled: ${toPosix(before)}\n    Screenshot when it gave up, after scrolling: ${toPosix(end)}` : `\n    Screenshot: ${toPosix(end)}`;
+}
+
+/** The first part of a set's name: "light", "dark" or, for an iPhone, "large" for larger text. */
+const lookOf = (/** @type {string} */ set) => set.split("-")[0];
+
+/** What the walk left out, or recorded without need. Exported for the tests. */
+export function unreached(/** @type {Prototype} */ info, /** @type {Map<string, Recording>} */ recordings) {
   /** @type {Finding[]} */
   const errors = [];
+  /** @type {Finding[]} */
+  const warnings = [];
+  const lightOnly = new Set(info.pages.flatMap((page) => (page.states ?? []).filter((state) => state.lightOnly).map((state) => `${page.id}/${state.id}`)));
+  const again = new Set([...recordings].filter(([set]) => lookOf(set) !== "light").flatMap(([, recording]) => named(recording).map((s) => `${s.page}/${s.state ?? ""}`)).filter((key) => lightOnly.has(key)));
+  if (again.size) warnings.push({ rule: "walk", message: `Marked "lightOnly", but Walk.swift takes it in the other looks too, which costs the time it should save: ${[...again].join(", ")}. Put that path into: if walk.look == "light" { ... }` });
   for (const [set, recording] of recordings) {
     const seen = new Set(named(recording).map((s) => `${s.page}/${s.state ?? ""}`));
     const listed = new Set(info.pages.flatMap((page) => [`${page.id}/`, ...(page.states ?? []).map((state) => `${page.id}/${state.id}`)]));
     for (const key of listed) {
-      if (seen.has(key)) continue;
+      if (seen.has(key) || (lightOnly.has(key) && lookOf(set) !== "light")) continue;
       const [page, state] = key.split("/");
       errors.push({ rule: "walk", message: state ? `[${set}] Walk.swift never recorded state "${state}" of page "${page}": walk.state("${page}", "${state}")` : `[${set}] Walk.swift never recorded page "${page}": walk.page("${page}")` });
     }
@@ -99,10 +116,10 @@ function unreached(/** @type {Prototype} */ info, /** @type {Map<string, Recordi
       const [page, state] = key.split("/");
       if (!listed.has(key)) errors.push({ rule: "walk", message: `[${set}] Walk.swift records ${state ? `state "${state}" of ` : ""}page "${page}", but prototype.json does not list it` });
     }
-    // The same list for every set; once is enough.
+    // Mostly the same list for every set; once is enough.
     if (errors.length) break;
   }
-  return errors;
+  return { errors, warnings };
 }
 
 /**

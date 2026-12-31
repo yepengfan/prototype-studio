@@ -5,6 +5,11 @@ import SwiftUI
 
 enum Desk {
     nonisolated static func setting(_ name: String) -> String? { UserDefaults.standard.string(forKey: name) }
+    /// Points, written as in prototype.json: "1000x700".
+    nonisolated static func size(_ name: String) -> CGSize? {
+        let sides = (setting(name) ?? "").split(separator: "x").compactMap { Double($0) }
+        return sides.count == 2 ? CGSize(width: sides[0], height: sides[1]) : nil
+    }
     nonisolated static let walking = setting("walk-folder") != nil
     /// Below the wallpaper. The window server still draws the windows, so they can be captured.
     static let level = Int(CGWindowLevelForKey(.desktopWindow)) - 1
@@ -12,6 +17,8 @@ enum Desk {
     static weak var key: NSWindow?
     /// The prototype's first window.
     static weak var home: NSWindow?
+    /// What the glass of a popover beside the window shows. No window of the prototype.
+    static var ground: NSWindow?
     /// A menu the app wanted to open. It would follow the real pointer, so it is not opened.
     static var menu: NSMenu?
     /// Something that would leave the app and show on the user's screen. It was stopped.
@@ -44,7 +51,7 @@ enum Desk {
         ("NSWindow", ["setLevel:", "orderWindow:relativeTo:", "constrainFrameRect:toScreen:", "_hasActiveAppearanceForStandardWindowButton:", "backingScaleFactor", "toggleFullScreen:", "miniaturize:", setActive] + looks),
         ("NSResponder", ["noResponderFor:"]),
         ("NSView", [changedKey, firstClick, "beginDraggingSessionWithItems:event:source:"]),
-        ("NSScreen", ["backingScaleFactor"]),
+        ("NSScreen", ["backingScaleFactor", "frame", "visibleFrame"]),
         ("NSApplication", ["isActive", "keyWindow", "mainWindow", "activateIgnoringOtherApps:", "activate", "hide:", "requestUserAttention:", listControls]),
         ("NSMenu", [popUp]),
         ("NSSavePanel", ["runModal", "beginWithCompletionHandler:", "beginSheetModalForWindow:completionHandler:"]),
@@ -104,6 +111,14 @@ enum Desk {
         // Always sharp, whatever display is connected.
         replace("NSWindow", "backingScaleFactor") { _ in { (_: NSWindow) in 2 } as @convention(block) (NSWindow) -> CGFloat }
         replace("NSScreen", "backingScaleFactor") { _ in { (_: NSScreen) in 2 } as @convention(block) (NSScreen) -> CGFloat }
+        // A window can be larger than the display. A popover would then open somewhere on the display, far from its button.
+        typealias Frame = @convention(c) (NSScreen, Selector) -> CGRect
+        for name in ["frame", "visibleFrame"] { replace("NSScreen", name) { old in
+            { (screen: NSScreen) in
+                let real = unsafeBitCast(old, to: Frame.self)(screen, NSSelectorFromString(name))
+                return home.map { real.union($0.frame) } ?? real
+            } as @convention(block) (NSScreen) -> CGRect
+        } }
         replace("NSApplication", "isActive") { _ in { (_: NSApplication) in true } as @convention(block) (NSApplication) -> Bool }
         for name in ["keyWindow", "mainWindow"] { replace("NSApplication", name) { _ in { (_: NSApplication) in key } as @convention(block) (NSApplication) -> NSWindow? } }
         replace("NSApplication", "activateIgnoringOtherApps:") { _ in { (_: NSApplication, _: Bool) in } as @convention(block) (NSApplication, Bool) -> Void }
@@ -155,6 +170,10 @@ enum Desk {
         replace("NSWindow", "toggleFullScreen:") { _ in { (_: NSWindow, _: AnyObject?) in refuse("full screen") } as @convention(block) (NSWindow, AnyObject?) -> Void }
         replace("NSWindow", "miniaturize:") { _ in { (_: NSWindow, _: AnyObject?) in refuse("the Dock, to put the window away") } as @convention(block) (NSWindow, AnyObject?) -> Void }
         replace("NSApplication", "hide:") { _ in { (_: NSApplication, _: AnyObject?) in refuse("nothing: it hides the app") } as @convention(block) (NSApplication, AnyObject?) -> Void }
+        // Standard commands of the menu bar that reach further than this app.
+        for (name, what) in [("hideOtherApplications:", "nothing: it hides the user's other apps"), ("unhideAllApplications:", "the user's other apps"), ("orderFrontCharacterPalette:", "the emoji panel"), ("startDictation:", "dictation")] {
+            replace("NSApplication", name) { _ in { (_: NSApplication, _: AnyObject?) in refuse(what) } as @convention(block) (NSApplication, AnyObject?) -> Void }
+        }
     }
 
     private static func refuse(_ what: String) { refused = refused ?? what }
@@ -165,7 +184,7 @@ enum Desk {
     static var windows: [NSWindow] {
         let order = (NSWindow.windowNumbers(options: []) ?? []).map(\.intValue)
         let rank = { (window: NSWindow) in order.firstIndex(of: window.windowNumber) ?? .max }
-        return NSApp.windows.filter { $0.isVisible && $0.alphaValue > 0 && $0.frame.width > 1 }.sorted { rank($0) < rank($1) }
+        return NSApp.windows.filter { $0 !== ground && $0.isVisible && $0.alphaValue > 0 && $0.frame.width > 1 }.sorted { rank($0) < rank($1) }
     }
 
     /// A popover shares the focus with the window it points at.

@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { addUnrecorded } from "../skills/design-prototype/scripts/runners/swiftui/iphone-walk.mjs";
+import { addUnrecorded, setsOf as phoneSets } from "../skills/design-prototype/scripts/runners/swiftui/iphone-walk.mjs";
 import { compileErrors } from "../skills/design-prototype/scripts/runners/swiftui/build.mjs";
-import { handmade } from "../skills/design-prototype/scripts/runners/swiftui/checker.mjs";
+import { conditionsOf, handmade } from "../skills/design-prototype/scripts/runners/swiftui/checker.mjs";
+import { moved, setsOf as macSets } from "../skills/design-prototype/scripts/runners/swiftui/mac-walk.mjs";
 import { parseInterface } from "../skills/design-prototype/scripts/runners/swiftui/sdk.mjs";
 import { codeOnly } from "../skills/design-prototype/scripts/runners/swiftui/source.mjs";
 import { unavailable } from "../skills/design-prototype/scripts/runners/swiftui/tools.mjs";
 import { whyNot } from "../skills/design-prototype/scripts/runners/swiftui/packages.mjs";
-import { publish } from "../skills/design-prototype/scripts/runners/swiftui/walk.mjs";
+import { failurePictures, publish, unreached } from "../skills/design-prototype/scripts/runners/swiftui/walk.mjs";
 import { makeWorkspace } from "./helpers.mjs";
 
 test("SDK text that cannot be understood is an error, not a short list", () => {
@@ -104,4 +105,48 @@ test("a failure that only xcodebuild noticed is an error; an unfinished set is n
   // What the walk recorded itself is not said twice.
   const own = { message: "never saw it", file: "", line: 0 };
   assert.deepEqual(errors([["light", recording({ errors: [own] })]], ["light"], 65, failed("test1Light")), [["light", [":0 never saw it"]]]);
+});
+
+/** @returns {import("../skills/design-prototype/scripts/lib/workspace.mjs").Prototype} */
+const garden = (more = {}) => ({ id: "garden", name: "Garden", platform: "swiftui", system: "apple", pages: [{ id: "list", title: "List", states: [{ id: "empty", title: "Empty", lightOnly: true }, { id: "search", title: "Searching" }] }], flow: [], missing: [], ...more });
+
+test("further sizes add sets of their own, and without any the sets are those of older versions", () => {
+  assert.deepEqual(phoneSets(garden()), ["light", "dark", "large"]);
+  assert.deepEqual(phoneSets(garden({ sizes: ["375x667"] })), ["light", "dark", "large", "light-375x667", "dark-375x667", "large-375x667"]);
+  assert.deepEqual(macSets(garden()), ["light-small", "dark-small", "light-large", "dark-large"]);
+  assert.deepEqual(macSets(garden({ sizes: ["1000x700"] })).slice(4), ["light-1000x700", "dark-1000x700"]);
+});
+
+test("a state marked as light only is demanded in light, in every size, and nowhere else", () => {
+  const walked = (/** @type {Record<string, string[]>} */ sets) => new Map(Object.entries(sets).map(([set, names]) => [set, { size: /** @type {[number, number]} */ ([1, 1]), brightness: 1, screens: names.map((name) => ({ shot: "", key: "", named: true, page: "list", ...(name ? { state: name } : {}) })) }]));
+  const every = ["", "empty", "search"], others = ["", "search"];
+  assert.deepEqual(unreached(garden(), walked({ light: every, dark: others, large: others, "light-375x667": every, "dark-375x667": others })), { errors: [], warnings: [] });
+  const messages = (/** @type {Record<string, string[]>} */ sets) => unreached(garden(), walked(sets)).errors.map((e) => e.message).join();
+  assert.match(messages({ light: every, dark: others, "light-375x667": others }), /^\[light-375x667\] Walk\.swift never recorded state "empty"/);
+  assert.match(messages({ light: every, dark: [""] }), /^\[dark\] Walk\.swift never recorded state "search"/);
+  // Taken all the same: nothing is wrong with the pictures, but it saves no time.
+  const { errors, warnings } = unreached(garden(), walked({ light: every, dark: every }));
+  assert.deepEqual(errors, []);
+  assert.match(warnings[0].message, /list\/empty\. Put that path into: if walk\.look == "light"/);
+});
+
+test("Menus.swift is used once, and an older prototype with that name keeps working", () => {
+  const menus = "struct Menus: Commands { var body: some Commands { EmptyCommands() } }";
+  assert.deepEqual(conditionsOf(["struct Flow: View {}"]), []);
+  assert.deepEqual(conditionsOf([menus]), ["PROTOTYPE_MENUS"]);
+  assert.deepEqual(conditionsOf(["struct Windows: Scene {}", menus]), ["PROTOTYPE_WINDOWS", "PROTOTYPE_MENUS"]);
+  assert.deepEqual(conditionsOf(["struct Windows: Scene { var body: some Scene { Settings {}.commands { Menus() } } }", menus]), ["PROTOTYPE_WINDOWS"]);
+  assert.deepEqual(conditionsOf(["struct Menus: View {}"]), []);
+});
+
+test("what was clicked moves with a picture that grew for a popover", () => {
+  assert.deepEqual(moved({ kind: "tap", label: "Apply", frame: [-120, 40, 60, 20] }, [200, 10, 0, 90]), { kind: "tap", label: "Apply", frame: [80, 50, 60, 20] });
+  assert.deepEqual(moved({ kind: "drag", label: "Rent", frame: [1, 2, 3, 4], end: [5, 6] }, [10, 20, 0, 0]).end, [15, 26]);
+  assert.deepEqual(moved({ kind: "shortcut", label: "N" }, [10, 20, 0, 0]), { kind: "shortcut", label: "N" });
+});
+
+test("a failed step names its picture, and both if the walk scrolled away from where the step began", () => {
+  assert.equal(failurePictures(undefined, undefined), "");
+  assert.equal(failurePictures("/walk/light/_failed.png", undefined), "\n    Screenshot: /walk/light/_failed.png");
+  assert.equal(failurePictures("/walk/light/_failed.png", "/walk/light/_before.png"), "\n    Screenshot as the step began, before the walk scrolled: /walk/light/_before.png\n    Screenshot when it gave up, after scrolling: /walk/light/_failed.png");
 });

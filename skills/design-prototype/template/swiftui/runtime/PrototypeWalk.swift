@@ -8,14 +8,18 @@ struct WalkError: Error {
     let file: String
     let line: Int
     var crashed = false
+    /// The screen before the walk scrolled to look for something, if it did, as a PNG.
+    var before: Data?
 }
 
 /// The helpers a prototype's Walk.swift uses. Each action waits for the screen to
 /// settle, scrolls to the control if needed, and records a screenshot.
 @MainActor
 final class Walk {
-    /// "light", "dark" or "large" (larger text).
+    /// "light", "dark" or "large" (larger text), and for a further size of prototype.json with its name: "dark-375x667".
     let set: String
+    /// "light", "dark" or "large", whatever the size. A state that is only taken in light goes into: if walk.look == "light" { ... }
+    var look: String { String(set.prefix { $0 != "-" }) }
     /// The running app, for anything the helpers below do not cover.
     let app = XCUIApplication()
 
@@ -29,6 +33,7 @@ final class Walk {
             throw fail("expected page \"\(id)\", but \(shown.isEmpty ? "no page with .prototypePage(...) is showing" : "the app shows \(shown)")", file, line)
         }
         try alive(file, line)
+        try uncovered(file, line)
         current = id
         name(id, nil)
     }
@@ -40,6 +45,7 @@ final class Walk {
         guard shown.contains(page) || shown.isEmpty && current == page else {
             throw fail("state \"\(state)\" belongs to page \"\(page)\", but the app shows \"\(shown.first ?? current)\"", file, line)
         }
+        try uncovered(file, line)
         current = page
         name(page, state)
     }
@@ -49,6 +55,11 @@ final class Walk {
         app.launchArguments = arguments + ["-prototype-state", state]
         app.launch()
         try alive(file, line)
+        if !screens.isEmpty {
+            starts[line, default: 0] += 1
+            (start, ran) = ("\(line)#\(starts[line]!)", [:])
+        }
+        place.line = 0
         record(starts: true)
     }
 
@@ -116,6 +127,7 @@ final class Walk {
     /// How far it is from the middle of one thing to the middle of another, to the right and down.
     func distance(from: String, to: String, file: String = #filePath, line: Int = #line) throws -> CGSize {
         let (a, b) = (try thing(from, reveal: false, file, line).frame, try thing(to, reveal: false, file, line).frame)
+        searched = nil
         return CGSize(width: b.midX - a.midX, height: b.midY - a.midY)
     }
 
@@ -138,6 +150,7 @@ final class Walk {
     func see(_ text: String, file: String = #filePath, line: Int = #line) throws {
         place = (file, line)
         guard arrive({ self.showing(text) }, scrolling: true) else { throw fail("never saw \"\(text)\"", file, line) }
+        searched = nil
     }
 
     /// Wait until a text is no longer on the screen, or fail.
@@ -179,7 +192,7 @@ final class Walk {
             if text.exists, types.count > Self.fields.count {
                 throw fail("\"\(name)\" is on the screen, but it is not a real control. Use Button, NavigationLink, Toggle or another SwiftUI control instead of a tap gesture.", file, line)
             }
-            throw fail("no control named \"\(name)\". On the screen: \(visible(types))", file, line)
+            throw fail("no \(types.count > Self.fields.count ? "control" : "text field") named \"\(name)\". \(visible(types, wanted: name))", file, line)
         }
         if !several.isEmpty { throw fail("\"\(name)\" fits several controls: \(several.map { "\"\($0.label)\"" }.joined(separator: ", ")). Use a longer text or an identifier.", file, line) }
         return element
@@ -240,7 +253,7 @@ final class Walk {
 
     /// Lists only create the rows near the screen, so look further down before giving up.
     private func scrolled(to search: () -> Bool) -> Bool {
-        let start = thumbnail()
+        let start = thumbnail(searching: true)
         var swipes = 0
         while swipes < 6 {
             let before = thumbnail()
@@ -265,10 +278,18 @@ final class Walk {
         return false
     }
 
-    private func visible(_ types: [XCUIElement.ElementType]) -> String {
-        let labels = app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@ AND elementType != %d", types.map(\.rawValue), XCUIElement.ElementType.key.rawValue)).allElementsBoundByIndex
-            .prefix(40).map { $0.label.isEmpty ? $0.placeholderValue ?? $0.identifier : $0.label }.filter { !$0.isEmpty }
-        return labels.isEmpty ? "no controls at all" : labels.map { "\"\($0)\"" }.joined(separator: ", ")
+    /// What there is instead. One without a name is said too: leaving it out would read as if it were not there.
+    private func visible(_ types: [XCUIElement.ElementType], wanted: String) -> String {
+        let all = app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@ AND elementType != %d", types.map(\.rawValue), XCUIElement.ElementType.key.rawValue)).allElementsBoundByIndex.prefix(40)
+        var nameless = false
+        let names = all.map { element -> String in
+            if let name = [element.label, element.placeholderValue ?? "", element.identifier].first(where: { !$0.isEmpty }) { return "\"\(name)\"" }
+            nameless = true
+            let text = (element.value as? String ?? "").replacingOccurrences(of: "\n", with: " ")
+            return (Self.fields.contains(element.elementType) ? "a text field" : "a control") + " without a name" + (text.isEmpty ? "" : ", showing \"\(text.prefix(40))\(text.count > 40 ? "..." : "")\"")
+        }
+        if names.isEmpty { return "There is none at all on the screen" }
+        return "On the screen: \(names.joined(separator: ", "))" + (nameless ? ". If it is one of those without a name, add .accessibilityLabel(\"\(wanted)\") to it: a TextEditor has no placeholder, and a TextField for several lines does not say its own once it has text" : "")
     }
 
     private func tap(_ element: XCUIElement, as name: String, _ file: String, _ line: Int) throws {
@@ -325,7 +346,7 @@ final class Walk {
         if element.isHittable { return }
         for direction in [Direction.up, .down] {
             for _ in 0..<8 {
-                let before = thumbnail()
+                let before = thumbnail(searching: true)
                 direction == .up ? app.swipeUp(velocity: .slow) : app.swipeDown(velocity: .slow)
                 settle()
                 if element.exists && element.isHittable { return moved() }
@@ -357,9 +378,14 @@ final class Walk {
     private var current = ""
     /// The line of Walk.swift that is running.
     private var place = (file: "", line: 0)
-    private var steps = 0
+    /// The last restart, and how often each line of a step and of a restart has run.
+    private var start = "0"
+    private var ran: [Int: Int] = [:]
+    private var starts: [Int: Int] = [:]
     /// The last control that was tapped, if the screen stayed the same.
     private var idle: (name: String, element: XCUIElement, before: [UInt8])?
+    /// The screen before the running step first scrolled to look for something.
+    private var searched: CGImage?
     /// Controls that only reacted to a second tap.
     private var ignored: [String] = []
     private let folder: URL
@@ -382,7 +408,7 @@ final class Walk {
         // The same moment can be both a page and a state; the second name gets its own screen.
         if let last = screens.last, last.named, last.page != page || last.state != state {
             screens[screens.count - 1].action = ["kind": "same", "label": ""]
-            record(starts: false)
+            record(starts: false, key: key("="))
         }
         screens[screens.count - 1].page = page
         screens[screens.count - 1].state = state
@@ -391,24 +417,50 @@ final class Walk {
 
     private func step(_ action: [String: Any], _ file: String, _ line: Int) throws {
         screens[screens.count - 1].action = action
-        steps += 1
+        ran[line, default: 0] += 1
         idle = nil
+        searched = nil
         try alive(file, line)
         record(starts: false)
+        try uncovered(file, line)
+    }
+
+    /// Something of iOS itself lies over the prototype, and would be in the picture: a request for a permission, a
+    /// message, a tip. The prototype's alerts, sheets, menus and its keyboard belong to the app and are none of these.
+    private func uncovered(_ file: String, _ line: Int) throws {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let alert = system.alerts.firstMatch
+        if alert.exists {
+            throw fail("iOS itself shows \"\(alert.label)\" over the prototype. If the prototype asks for a permission or a login, show invented content instead", file, line)
+        }
+        // A message goes away by itself.
+        let message = system.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch
+        if message.exists {
+            guard wait(until: { !message.exists }) else { throw fail("a message of iOS lies over the prototype: \"\(message.label)\"", file, line) }
+            save(settle())
+        }
+        // Part of the app's own tree, because the keyboard is, and named after its class.
+        let tip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier MATCHES %@", "(UI|TI|KB)\\w*(Introduction|Tip|Tutorial|Onboarding|Education)\\w*")).firstMatch
+        if tip.exists {
+            throw fail("iOS shows a tip over the keyboard: \"\(tip.staticTexts.firstMatch.label)\". It does that only once, so run the check again", file, line)
+        }
     }
 
     /// The walk had to scroll by itself: a step of its own, so the next frame fits its screenshot.
     private func moved() {
         screens[screens.count - 1].action = ["kind": "swipe", "label": "up"]
-        record(starts: false, key: "\(steps)+")
+        record(starts: false, key: key("+"))
     }
 
+    /// The same moment has the same name in every set, also when one of them leaves a path out: the line of the
+    /// restart before it, the line of its step, and how often that line has run.
+    private func key(_ more: String = "") -> String { "\(start)/\(place.line)#\(ran[place.line] ?? 0)\(more)" }
+
     private func record(starts: Bool, key: String? = nil) {
-        if starts { steps += screens.isEmpty ? 0 : 1 }
         let picture = settle()
         let shown = marked()
         if let page = shown.first, !shown.contains(current) { current = page }
-        screens.append(Screen(shot: "", page: current, starts: starts, key: key ?? "\(steps)"))
+        screens.append(Screen(shot: "", page: current, starts: starts, key: key ?? self.key()))
         save(picture)
         if screens.count == 1 { brightness = Double(Self.gray(picture, 1, 1)[0]) / 255 }
     }
@@ -459,10 +511,19 @@ final class Walk {
         var result: [String: Any] = ["size": [size.width, size.height], "brightness": brightness, "retries": retries, "ignored": ignored, "screens": list]
         let errors = failures + (error.map { [$0] } ?? [])
         if !errors.isEmpty {
-            result["errors"] = errors.map { ["message": $0.message, "file": $0.file, "line": $0.line, "crashed": $0.crashed] }
-            // Of the first one: a failed assertion does not stop the walk.
-            let picture = folder.appending(path: "_failed.png")
-            if !FileManager.default.fileExists(atPath: picture.path) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: picture) }
+            result["errors"] = errors.enumerated().map { i, error in
+                // A failed assertion does not stop the walk, so there can be several, and each is saved as it happens.
+                let shot = "_failed\(i == 0 ? "" : "-\(i + 1)").png"
+                let picture = folder.appending(path: shot)
+                if !FileManager.default.fileExists(atPath: picture.path) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: picture) }
+                var entry: [String: Any] = ["message": error.message, "file": error.file, "line": error.line, "crashed": error.crashed, "shot": shot]
+                if let before = error.before {
+                    let name = shot.replacingOccurrences(of: "failed", with: "before")
+                    try? before.write(to: folder.appending(path: name))
+                    entry["before"] = name
+                }
+                return entry
+            }
         }
         try? JSONSerialization.data(withJSONObject: result).write(to: folder.appending(path: "walk.json"))
     }
@@ -473,7 +534,14 @@ final class Walk {
         // Whatever was looked for, this is the reason.
         if app.state == .notRunning { return crash(file, line) }
         let hint = idle.map { ". The tap on \"\($0.name)\" just before this changed nothing: something may cover it, or it does nothing" } ?? ""
-        return WalkError(message: message + hint, file: file, line: line)
+        return WalkError(message: message + hint, file: file, line: line, before: beforeSearch())
+    }
+
+    /// Nothing if the walk did not scroll, or went back to where it was: then one picture says it all.
+    private func beforeSearch() -> Data? {
+        guard let picture = searched else { return nil }
+        searched = nil
+        return same(Self.gray(picture, 48, 104), thumbnail()) ? nil : UIImage(cgImage: picture).pngData()
     }
 
     private func crash(_ file: String, _ line: Int) -> WalkError {
@@ -487,7 +555,7 @@ final class Walk {
         let at = issue.sourceCodeContext.location
         // Nothing is on the screen of an app that is gone, so there the crash is the reason.
         let crashed = app.state == .notRunning
-        failures.append(WalkError(message: issue.compactDescription + (crashed ? ". The app is not running any more; it probably crashed" : ""), file: at?.fileURL.path ?? place.file, line: at?.lineNumber ?? place.line, crashed: crashed))
+        failures.append(WalkError(message: issue.compactDescription + (crashed ? ". The app is not running any more; it probably crashed" : ""), file: at?.fileURL.path ?? place.file, line: at?.lineNumber ?? place.line, crashed: crashed, before: crashed ? nil : beforeSearch()))
         save(WalkError?.none)
     }
 
@@ -495,6 +563,9 @@ final class Walk {
     func saveCrash() {
         if !screens.isEmpty, app.state == .notRunning { save(crash(place.file, place.line)) }
     }
+
+    /// What came late, after the last step.
+    func end() throws { if app.state == .runningForeground { try uncovered(place.file, place.line) } }
 
     private func alive(_ file: String, _ line: Int) throws {
         place = (file, line)
@@ -541,7 +612,12 @@ final class Walk {
         return most <= 8
     }
 
-    private func thumbnail() -> [UInt8] { Self.gray(XCUIScreen.main.screenshot().image.cgImage, 48, 104) }
+    /// `searching`: the walk is about to scroll by itself. The first time in a step, the picture is kept in case the step fails.
+    private func thumbnail(searching: Bool = false) -> [UInt8] {
+        let picture = XCUIScreen.main.screenshot().image.cgImage
+        if searching, searched == nil { searched = picture }
+        return Self.gray(picture, 48, 104)
+    }
 
     private static func gray(_ picture: CGImage?, _ width: Int, _ height: Int) -> [UInt8] {
         var pixels = [UInt8](repeating: 0, count: width * height)
@@ -578,11 +654,12 @@ final class PrototypeWalk: XCTestCase {
     @MainActor func test2Dark() { run("dark", dark: true) }
     @MainActor func test3Large() { run("large", dark: false, textSize: "UICTContentSizeCategoryAccessibilityL") }
 
-    @MainActor private func run(_ set: String, dark: Bool, textSize: String = "UICTContentSizeCategoryL") {
+    @MainActor private func run(_ look: String, dark: Bool, textSize: String = "UICTContentSizeCategoryL") {
         // The first failure is enough; the same step would fail again.
         if Self.failed { return }
         let environment = ProcessInfo.processInfo.environment
         guard let root = environment["WALK_FOLDER"], let locale = environment["WALK_LOCALE"] else { return XCTFail("run this with proto.mjs check") }
+        let set = [look, environment["WALK_SIZE"] ?? ""].filter { !$0.isEmpty }.joined(separator: "-")
         let folder = URL(filePath: root).appending(path: set)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         XCUIDevice.shared.appearance = dark ? .dark : .light
@@ -607,6 +684,7 @@ final class PrototypeWalk: XCTestCase {
             if !dark { Self.lightness = Self.lightness ?? recorder.brightness }
             recorder.retries = retries
             try walk(recorder)
+            try recorder.end()
             recorder.save(nil)
             Self.failed = !recorder.failures.isEmpty
         } catch let error as WalkError {
