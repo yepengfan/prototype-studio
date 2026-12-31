@@ -2,7 +2,7 @@
 name: design-prototype
 description: Build a clickable multi-page UI prototype from a short description, using a real design system (shadcn/ui, React Native Paper, another npm library, Apple's SwiftUI, or the current project's own components), and collect it in a local review page where the user approves it or asks for changes. Use when the user wants a prototype, mockup, clickable flow or design exploration of a web, mobile, iPhone or Mac (SwiftUI) screen, or asks you to handle prototype review comments.
 metadata:
-  version: "0.3.0"
+  version: "0.3.1"
 ---
 
 # design-prototype

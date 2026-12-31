@@ -114,6 +114,38 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     assert.equal(fs.existsSync(file("screens")), false);
   });
 
+  test("a failed assertion in Walk.swift fails the quick walk, once and with its line", async () => {
+    const { code, out } = await changed("Walk.swift", 'try walk.page("plants")\n', 'try walk.page("plants")\n    XCTExpectFailure("known") { XCTFail("not counted") }\n    XCTAssertEqual(1, 2, "one plant is thirsty")\n', "check", "watering", "--light");
+    assert.equal(code, 1, out);
+    assert.match(out, /ERROR watering\/Walk\.swift:10 {2}walk: \[light\] XCTAssertEqual failed: \("1"\) is not equal to \("2"\) - one plant is thirsty\n/);
+    assert.equal(out.match(/^ERROR/gm)?.length, 1, out);
+    assert.doesNotMatch(out, /trying again|not counted/);
+    assert.equal(fs.existsSync(file("screens")), false);
+  });
+
+  test("the full walk fails for an assertion in any set, also one that only xcodebuild noticed", async () => {
+    const checks = `
+    if walk.set == "dark" {
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async { XCTFail("on another thread"); done.signal() }
+        done.wait()
+    }
+    XCTAssertTrue(walk.set != "large", "only in larger text")
+`;
+    const { code, out } = await changed("Walk.swift", 'try walk.page("plants")\n', `try walk.page("plants")${checks}`, "check", "watering");
+    assert.equal(code, 1, out);
+    assert.match(out, /ERROR watering\/Walk\.swift:11 {2}walk: \[dark\] failed - on another thread\n/);
+    assert.match(out, /ERROR watering\/Walk\.swift:14 {2}walk: \[large\] XCTAssertTrue failed - only in larger text\n/);
+    assert.equal(out.match(/^ERROR/gm)?.length, 2, out);
+    assert.equal(fs.existsSync(file("screens")), false);
+  });
+
+  test("Swift Testing is refused in a walk", async () => {
+    const { code, out } = await changed("Walk.swift", 'try walk.page("plants")\n', 'try walk.page("plants")\n    #expect(1 == 2)\n', "check", "watering", "--static");
+    assert.equal(code, 1, out);
+    assert.match(out, /Walk\.swift:9 {2}walk: An iPhone walk is an XCTest[^\n]*Write XCTAssertTrue/);
+  });
+
   test("the full check covers light, dark and larger text, and leaves the project and other simulators alone", async () => {
     const { code, out } = await proto("check", "watering");
     assert.equal(code, 0, out);
