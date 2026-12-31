@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -56,10 +57,26 @@ jobs:
           name: screenshots
           path: screenshots
 
+  # GitHub has few Macs. This says in the run whether the two Mac jobs start, and why.
+  mac-jobs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # Compare the merged pull request with its target branch.
+      - id: decide
+        run: node scripts/mac-jobs.mjs
+
   # Real Xcode and a real iPhone simulator. The default Xcode 26 of this image is
   # used on purpose: the Xcode 27 images leave their simulators overloaded
   # (actions/runner-images#15609). So Xcode 27 is only tested by hand.
   swiftui:
+    needs: mac-jobs
+    # Always on main. On a pull request only a clear "false" skips it, not a decision that failed.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.mac-jobs.outputs.run != 'false') }}
     runs-on: macos-26
     timeout-minutes: 60
     env:
@@ -82,6 +99,8 @@ jobs:
 
   # Mac prototypes walk themselves on the runner's own desktop, so they need no simulator.
   swiftui-mac:
+    needs: mac-jobs
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.mac-jobs.outputs.run != 'false') }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -104,7 +123,10 @@ jobs:
 
   # Merging a new version is the release. Any other merge finds nothing to do.
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # A Mac job that was skipped or cancelled must never lead to a release.
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.swiftui.result == 'success' && needs.swiftui-mac.result == 'success'
     needs: [check, e2e, swiftui, swiftui-mac]
     runs-on: ubuntu-latest
     timeout-minutes: 5
