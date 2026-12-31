@@ -36,7 +36,7 @@ struct ProbeReport: Error, LocalizedError { let text: String; var errorDescripti
     }
 }
 nonisolated extension Walk {
-    func probe(file: String = #filePath, line: Int = #line) throws {
+    func probe(_ stage: Int, file: String = #filePath, line: Int = #line) throws {
         guard try begin(file, line) else { return }
         var out = ["PROBE"]
         func say(_ text: String) { out.append(text) }
@@ -59,8 +59,8 @@ nonisolated extension Walk {
                 }
             }
         }
-        try describe("Varnish the oak")
-        on {
+        if stage == 0 { try describe("Varnish the oak"); try describe("Knob"); throw fail(out.joined(separator: "\n"), file, line) }
+        if stage < 10 { on {
             for n in ["isKeyWindow", "isMainWindow", "_hasActiveAppearance", "_hasKeyAppearance", "hasKeyAppearance", "canBecomeKeyWindow"] { Trace.bool("NSWindow", n) }
             Trace.bool("NSApplication", "isActive")
             var n: UInt32 = 0
@@ -71,7 +71,8 @@ nonisolated extension Walk {
                 let name = NSStringFromClass(all[i])
                 if related, name.contains("SwiftUI") || name.contains("Hosting") || all[i] == NSGestureRecognizer.self || all[i] == NSView.self { for m in ["mouseDown:", "mouseDragged:", "mouseUp:"] { Trace.event(all[i], m) } }
             }
-        }
+        } }
+        let stage = stage % 10
         func attempt(_ title: String, tail: Double = 0, _ deliver: @escaping @MainActor (NSEvent, NSWindow) -> Void, first: Bool = true) throws {
             guard let node = try? control("Varnish the oak", as: .anything, file, line) else { return say("== \(title): cannot find the target") }
             let start = node.frame.middle, window = node.window
@@ -100,27 +101,26 @@ nonisolated extension Walk {
             let now = (try? control("Varnish the oak", as: .anything, file, line).name) ?? "?"
             say("== \(title): \(now == node.name ? "NOTHING" : "MOVED") \(node.name) -> \(now); recognizers while held \(states)\n    down\n\(down)\n    first move\n\(moved)")
         }
-        try attempt("posted, no change", { e, _ in NSApp.postEvent(e, atStart: false) }, first: false)
-        try attempt("posted, first click on the hit view", { e, _ in NSApp.postEvent(e, atStart: false) })
-        try attempt("posted, waits after the press", tail: 0.4, { e, _ in NSApp.postEvent(e, atStart: false) })
-        on {
+        if stage == 1 { try attempt("posted, no change", { e, _ in NSApp.postEvent(e, atStart: false) }, first: false) }
+        if stage == 2 { try attempt("posted, first click on the hit view", { e, _ in NSApp.postEvent(e, atStart: false) }) }
+        if stage == 3 { try attempt("posted, waits after the press", tail: 0.4, { e, _ in NSApp.postEvent(e, atStart: false) }) }
+        if stage > 3 { on {
             var view = try? self.windowsHit("Varnish the oak")
             while let v = view { if let m = class_getInstanceMethod(object_getClass(v), NSSelectorFromString("acceptsFirstMouse:")) { method_setImplementation(m, imp_implementationWithBlock({ (_: NSObject, _: AnyObject?) in Trace.note("acceptsFirstMouse"); return true } as @convention(block) (NSObject, AnyObject?) -> Bool)) }; view = v.superview }
-        }
-        try attempt("posted, first click on all views above", { e, _ in NSApp.postEvent(e, atStart: false) }, first: false)
-        try attempt("NSApp.sendEvent", { e, _ in NSApp.sendEvent(e) }, first: false)
-        try attempt("window.sendEvent", { e, w in w.sendEvent(e) }, first: false)
-        try attempt("to the hit view", { e, w in
+        } }
+        if stage == 4 { try attempt("posted, first click on all views above", { e, _ in NSApp.postEvent(e, atStart: false) }, first: false) }
+        if stage == 5 { try attempt("NSApp.sendEvent", { e, _ in NSApp.sendEvent(e) }, first: false) }
+        if stage == 6 { try attempt("window.sendEvent", { e, w in w.sendEvent(e) }, first: false) }
+        if stage == 7 { try attempt("to the hit view", { e, w in
             let v = Trace.held ?? w.contentView?.superview?.hitTest(e.locationInWindow); Trace.held = v
             switch e.type { case .leftMouseDown: v?.mouseDown(with: e); case .leftMouseDragged: v?.mouseDragged(with: e); default: v?.mouseUp(with: e); Trace.held = nil }
-        }, first: false)
-        try attempt("to the recognizers", { e, w in
+        }, first: false) }
+        if stage == 8 { try attempt("to the recognizers", { e, w in
             if Trace.recognizers.isEmpty { var v = w.contentView?.superview?.hitTest(e.locationInWindow); while let x = v { Trace.recognizers += x.gestureRecognizers; v = x.superview } }
             for r in Trace.recognizers { switch e.type { case .leftMouseDown: r.mouseDown(with: e); case .leftMouseDragged: r.mouseDragged(with: e); default: r.mouseUp(with: e) } }
             if e.type == .leftMouseUp { Trace.recognizers = [] }
-        }, first: false)
-        on { NSWindow.probeKey() }
-        try attempt("posted, window made key for real", { e, _ in NSApp.postEvent(e, atStart: false) }, first: false)
+        }, first: false) }
+        if stage == 9 { on { NSWindow.probeKey() }; try attempt("posted, window made key for real", { e, _ in NSApp.postEvent(e, atStart: false) }, first: false) }
         throw fail(out.joined(separator: "\n"), file, line)
     }
     @MainActor func windowsHit(_ name: String) throws -> NSView? {
