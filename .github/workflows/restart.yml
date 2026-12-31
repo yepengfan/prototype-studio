@@ -1,0 +1,26 @@
+name: Restart CI
+
+# GitHub sometimes has no Mac for a job and gives up. This tries such a run again;
+# scripts/restart-ci.mjs decides. It always runs as it is on main, whatever a pull request changes.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write # Restart the run.
+
+jobs:
+  restart:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Without a ref this is main, never the code of a pull request.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: node scripts/restart-ci.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
