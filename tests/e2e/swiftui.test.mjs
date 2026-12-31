@@ -123,20 +123,18 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     assert.equal(fs.existsSync(file("screens")), false);
   });
 
-  test("the full walk fails for an assertion in any set, also one that only xcodebuild noticed", async () => {
-    const checks = `
-    if walk.set == "dark" {
+  test("the full check fails for an assertion in the last set only, on another thread", async () => {
+    const check = `
+    if walk.set == "large" {
         let done = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async { XCTFail("on another thread"); done.signal() }
+        DispatchQueue.global().async { XCTFail("only in larger text"); done.signal() }
         done.wait()
     }
-    XCTAssertTrue(walk.set != "large", "only in larger text")
 `;
-    const { code, out } = await changed("Walk.swift", 'try walk.page("plants")\n', `try walk.page("plants")${checks}`, "check", "watering");
+    const { code, out } = await changed("Walk.swift", 'try walk.page("plants")\n', `try walk.page("plants")${check}`, "check", "watering");
     assert.equal(code, 1, out);
-    assert.match(out, /ERROR watering\/Walk\.swift:11 {2}walk: \[dark\] failed - on another thread\n/);
-    assert.match(out, /ERROR watering\/Walk\.swift:14 {2}walk: \[large\] XCTAssertTrue failed - only in larger text\n/);
-    assert.equal(out.match(/^ERROR/gm)?.length, 2, out);
+    assert.match(out, /ERROR watering\/Walk\.swift:11 {2}walk: \[large\] failed - only in larger text\n/);
+    assert.equal(out.match(/^ERROR/gm)?.length, 1, out);
     assert.equal(fs.existsSync(file("screens")), false);
   });
 

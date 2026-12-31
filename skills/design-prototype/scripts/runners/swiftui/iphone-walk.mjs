@@ -81,10 +81,11 @@ export async function record({ build, info, folder, dir, fixed }, wantedSets) {
 }
 
 /**
- * Failures that only xcodebuild knows of, such as an assertion on another thread. A set
+ * Failures that only xcodebuild knows of, such as one after the end of the walk. A set
  * without a recording is left alone: it did not finish, and is tried again.
+ * Exported for the tests.
  */
-function addUnrecorded(/** @type {Map<SetName, Recording>} */ recordings, /** @type {SetName[]} */ wanted, /** @type {number | null} */ code, /** @type {string} */ out) {
+export function addUnrecorded(/** @type {Map<SetName, Recording>} */ recordings, /** @type {SetName[]} */ wanted, /** @type {number | null} */ code, /** @type {string} */ out) {
   const clean = [...recordings].filter(([, r]) => !r.errors);
   for (const [set, recording] of clean) {
     if (!out.includes(` ${SETS[set]}]' failed`)) continue;
