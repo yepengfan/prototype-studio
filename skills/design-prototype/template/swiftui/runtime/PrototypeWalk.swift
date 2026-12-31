@@ -413,7 +413,7 @@ final class Walk {
         // Nothing is on the screen of an app that is gone, so there the crash is the reason.
         let crashed = app.state == .notRunning
         failures.append(WalkError(message: issue.compactDescription + (crashed ? ". The app is not running any more; it probably crashed" : ""), file: at?.fileURL.path ?? place.file, line: at?.lineNumber ?? place.line, crashed: crashed))
-        save(nil)
+        save(WalkError?.none)
     }
 
     /// XCTest ends the test by itself when it looks at an app that is gone, so record it first.
