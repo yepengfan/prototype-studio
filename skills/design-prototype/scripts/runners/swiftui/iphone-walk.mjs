@@ -3,11 +3,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { UserError, toPosix } from "../../lib/workspace.mjs";
+import { compileErrors } from "./build.mjs";
 import { withSimulator } from "./simulator.mjs";
 import { run } from "./tools.mjs";
 
 /**
- * @typedef {import("./walk.mjs").Recording & { ignored?: string[], error?: { message: string, file: string, line: number, crashed?: boolean } }} Recording
+ * @typedef {import("./walk.mjs").Recording & { ignored?: string[], errors?: { message: string, file: string, line: number, crashed?: boolean }[] }} Recording
  * @typedef {import("../index.mjs").Finding} Finding
  */
 
@@ -32,22 +33,24 @@ export async function record({ build, info, folder, dir, fixed }, wantedSets) {
         { env: { TEST_RUNNER_WALK_FOLDER: folder, TEST_RUNNER_WALK_LOCALE: info.locale ?? "en_US" }, timeout: 900_000 },
       );
       fs.rmSync(results, { recursive: true, force: true });
-      return { code, out, recordings: new Map(wanted.flatMap((set) => read(folder, set))) };
+      const recordings = new Map(wanted.flatMap((set) => read(folder, set)));
+      addUnrecorded(recordings, wanted, code, out);
+      return { out, recordings };
     };
     const started = Date.now();
     const result = await record(sets);
     // A busy Mac can stop the test runner, which leaves no recording, or crash the app inside
     // Apple's own code. A mistake in the prototype comes back every time, so try once more.
-    const unfinished = sets.filter((set) => !result.recordings.has(set) || result.recordings.get(set)?.error?.crashed);
-    const wrong = (/** @type {Map<SetName, Recording>} */ recordings) => [...recordings.values()].some((r) => r.error && !r.error.crashed);
+    const unfinished = sets.filter((set) => !result.recordings.has(set) || result.recordings.get(set)?.errors?.some((e) => e.crashed));
+    const wrong = (/** @type {Map<SetName, Recording>} */ recordings) => [...recordings.values()].some((r) => r.errors?.some((e) => !e.crashed));
     let crashed = false;
     if (unfinished.length && !wrong(result.recordings)) {
-      crashed = [...result.recordings.values()].some((r) => r.error);
+      crashed = [...result.recordings.values()].some((r) => r.errors);
       console.error(`The ${crashed ? "app" : "simulator"} stopped during the walk (${unfinished.join(", ")}). Restarting the simulator and trying again ...${crashed ? "" : `\n${reason(result.out)}`}`);
       await restart();
       const again = await record(unfinished);
       for (const [set, recording] of again.recordings) result.recordings.set(set, recording);
-      if (unfinished.some((set) => !again.recordings.has(set)) && ![...again.recordings.values()].some((r) => r.error)) throw new UserError(`The walk stopped twice in the simulator:\n${reason(again.out)}`);
+      if (unfinished.some((set) => !again.recordings.has(set)) && ![...again.recordings.values()].some((r) => r.errors)) throw new UserError(`The walk stopped twice in the simulator:\n${reason(again.out)}`);
     }
     // The simulator once accepted dark mode and stayed light, so look at the picture itself.
     if (!fixed && stuck(result.recordings)) {
@@ -64,16 +67,32 @@ export async function record({ build, info, folder, dir, fixed }, wantedSets) {
   const errors = [];
   /** @type {Finding[]} */
   const warnings = [];
-  for (const [set, { error }] of recordings) {
-    if (!error) continue;
-    const crash = error.crashed ? log.crash : "";
+  for (const [set, { errors: problems = [] }] of recordings) {
     const failed = path.join(folder, set, "_failed.png");
-    errors.push({ ...(error.file ? { file: toPosix(path.relative(dir, error.file)), line: error.line } : {}), rule: "walk", message: `[${set}] ${error.message}${crash ? `\n    ${crash}` : ""}\n    Screenshot: ${toPosix(failed)}` });
+    for (const error of problems) {
+      const crash = error.crashed ? log.crash : "";
+      errors.push({ ...(error.file ? { file: toPosix(path.relative(dir, error.file)), line: error.line } : {}), rule: "walk", message: `[${set}] ${error.message}${crash ? `\n    ${crash}` : ""}${fs.existsSync(failed) ? `\n    Screenshot: ${toPosix(failed)}` : ""}` });
+    }
   }
   const ignored = new Set([...recordings.values()].flatMap((r) => r.ignored ?? []));
   if (crashed && !errors.length) warnings.push({ rule: "walk", message: `The app stopped once and worked the second time. A busy Mac can cause that; if it comes back, look at the page.${log.crash ? ` ${log.crash}` : ""}` });
   for (const name of ignored) warnings.push({ rule: "walk", message: `"${name}" did nothing on the first tap and worked on the second. A busy simulator can lose a tap; if this comes back, look at the page.` });
   return { recordings, errors, warnings, absent: log.absent };
+}
+
+/**
+ * Failures that only xcodebuild knows of, such as one after the end of the walk. A set
+ * without a recording is left alone: it did not finish, and is tried again.
+ * Exported for the tests.
+ */
+export function addUnrecorded(/** @type {Map<SetName, Recording>} */ recordings, /** @type {SetName[]} */ wanted, /** @type {number | null} */ code, /** @type {string} */ out) {
+  const clean = [...recordings].filter(([, r]) => !r.errors);
+  for (const [set, recording] of clean) {
+    if (!out.includes(` ${SETS[set]}]' failed`)) continue;
+    const said = compileErrors(out).filter((e) => e.message.includes(` ${SETS[set]}] : `));
+    recording.errors = said.length ? said.map((e) => ({ ...e, message: e.message.replace(/^-\[.*?\] : /, "") })) : [{ message: `The test failed:\n${reason(out)}`, file: "", line: 0 }];
+  }
+  if (code && clean.length === wanted.length && clean.every(([, r]) => !r.errors)) clean[0][1].errors = [{ message: `xcodebuild says that the walk failed:\n${reason(out)}`, file: "", line: 0 }];
 }
 
 /** The lines of xcodebuild's output that say why it stopped. */
@@ -90,7 +109,7 @@ function read(/** @type {string} */ folder, /** @type {SetName} */ set) {
 
 function stuck(/** @type {Map<SetName, Recording>} */ recordings) {
   const [light, dark] = [recordings.get("light"), recordings.get("dark")];
-  return Boolean(light && dark && !light.error && !dark.error && light.brightness - dark.brightness < 0.1);
+  return Boolean(light && dark && !light.errors && !dark.errors && light.brightness - dark.brightness < 0.1);
 }
 
 /** Icons, colours and images the app asked for in vain, and the reason of a crash, from the simulator's log. */

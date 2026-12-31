@@ -512,10 +512,11 @@ nonisolated final class Walk: @unchecked Sendable {
     private init(planning set: String) { (self.set, wanted) = (set, -1) }
 
     /// The states the parts of the walk start with, without running any of it.
-    static func plan(_ set: String) -> [String] {
+    /// A check that throws here hides every restart after it, so the error is not dropped.
+    static func plan(_ set: String) throws -> [String] {
         let walk = Walk(planning: set)
         walk.part = 0
-        try? PrototypeWalk.run(walk)
+        try PrototypeWalk.run(walk)
         return walk.plan
     }
 
@@ -600,7 +601,8 @@ nonisolated enum WalkPlan {
     /// How the walk splits into parts, for every set.
     static func write(to file: String) -> Never {
         let sets = (Desk.setting("walk-sets") ?? "").split(separator: ",").map(String.init)
-        let plan = Dictionary(uniqueKeysWithValues: sets.map { ($0, Walk.plan($0)) })
+        var plan: [String: Any] = [:]
+        do { for set in sets { plan[set] = try Walk.plan(set) } } catch { plan = ["error": "\(error)"] }
         try? JSONSerialization.data(withJSONObject: plan).write(to: URL(fileURLWithPath: file), options: .atomic)
         exit(0)
     }

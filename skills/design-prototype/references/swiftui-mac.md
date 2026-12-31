@@ -86,6 +86,7 @@ nonisolated func walk(_ walk: Walk) throws {
 | `restart()`, `restart(state: "id")` | Start again from the first page |
 | `walk.set` | `"light-small"`, `"dark-small"`, `"light-large"` or `"dark-large"`, if one really needs other steps |
 
+- For a check of your own, write `try walk.see("3 events")` or `try walk.gone("Team lunch")`. The walk is no test, so `XCTAssert` and `#expect` are refused. `assert` and thrown errors fail the check, but cannot look at the app: `Walk.swift` also runs once without it, to find the restarts.
 - Prefer several short paths with `restart()` to one long one. Each is a start of its own, and several run at once.
 - Do not name controls only one window size shows without looking at `walk.set`.
 - When a control is not found, the error lists the controls on the screen. When a name fits several, use a longer text or an `.accessibilityIdentifier`.

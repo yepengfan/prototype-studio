@@ -262,6 +262,17 @@ export const Home = () => <Panel title="Restock">${body}</Panel>;`;
       assert.equal(fs.statSync(shot).mtimeMs, saved);
     });
 
+    test("a failed console.assert fails the walk, in walk.mjs and in the page", async () => {
+      const walk = read("restock/walk.mjs");
+      write("restock/walk.mjs", walk.replace("{\n", '{\n  console.assert(1 === 1, "fine");\n  console.assert(1 === 2, "%d mugs", 24);\n  await page.evaluate(() => console.assert(false, "in the page"));\n'));
+      const { code, out } = await proto("check", "restock");
+      write("restock/walk.mjs", walk);
+      assert.equal(code, 1, out);
+      assert.match(out, /ERROR restock\/walk\.mjs:3 {2}walk: Assertion failed: 24 mugs\n/);
+      assert.match(out, /console-error: \[phone\] Assertion failed: in the page/);
+      assert.doesNotMatch(out, /fine/);
+    });
+
     test("needs changes, revised, approved: a full round through the page", async () => {
       const url = (await proto("serve")).out.match(/http:\/\/\S+/)?.[0];
       assert.ok(url);
