@@ -22,14 +22,27 @@ import { TEMPLATE } from "./systems.mjs";
 /** Drawing and gestures that usually mean a control was made by hand. */
 /** @type {[RegExp, string][]} */
 const HANDMADE = [
-  [/\.onTapGesture\b|\bTapGesture\s*\(/, "A tap gesture is not a control. Use Button or NavigationLink; the walk only accepts real controls."],
-  [/\bDragGesture\s*\(|\bLongPressGesture\s*\(|\.onLongPressGesture\b/, "A gesture that looks like a control should be one: Slider, Toggle, .swipeActions or .contextMenu."],
+  [/(?:\.onTapGesture\b|\bTapGesture\b(?=\s*\())(?!\s*\(\s*count\s*:\s*2\b)/, "A tap gesture is not a control. Use Button or NavigationLink; the walk only accepts real controls."],
+  // A long press that begins a drag belongs to the drag.
+  [/\bLongPressGesture\s*\([^)]*\)(?!\s*\.sequenced\s*\(\s*before\s*:\s*DragGesture\b)|\.onLongPressGesture\b/, "A gesture that looks like a control should be one: Slider, Toggle, .swipeActions or .contextMenu."],
+  [/\bDragGesture\s*\(\s*minimumDistance\s*:\s*0(?:\.0*)?\s*[,)]/, "A drag gesture that begins without a movement acts like a button or a slider. Use the real one; to move something, leave out minimumDistance: 0."],
   [/\bCanvas\s*[({]/, "Canvas draws by hand. If this looks like a component, use the real one."],
   [/\bPath\s*(\(\s*\)\s*)?\{|\b(?:UI|NS)BezierPath\b|\bCGMutablePath\b/, "Path draws by hand. If this looks like an icon or a component, use an SF Symbol or the real one."],
   [/\bUIViewRepresentable\b|\bUIViewControllerRepresentable\b/, "UIKit views are outside this design system. Use a SwiftUI component."],
   [/\bNSViewRepresentable\b|\bNSViewControllerRepresentable\b/, "AppKit views are outside this design system. Use a SwiftUI component."],
   [/\b(Circle|Capsule|RoundedRectangle|Rectangle|UnevenRoundedRectangle)\s*\([^)]*\)\s*\.(fill|stroke|strokeBorder|foregroundStyle)\b/, "This shape is drawn by hand. If it looks like a button, switch, badge or progress bar, use the real component."],
 ];
+/** Moving something is what a drag gesture is for, and the walk proves that it does. Without that it may be a drawn control. */
+/** @type {[RegExp, string]} */
+const UNDRAGGED = [/\bDragGesture\s*\(/, "Nothing in Walk.swift drags this. If it moves something, use walk.drag there. If it looks like a control, use the real one: Slider, Toggle or .swipeActions."];
+/** The same for a double click, which no control of Apple's stands for outside a list. */
+/** @type {[RegExp, string]} */
+const UNCLICKED = [/\b(?:onTapGesture|TapGesture)\s*\(\s*count\s*:\s*2\b/, "Nothing in Walk.swift double-clicks this. On the Mac, use walk.doubleClick there. Elsewhere use a Button."];
+/** What to look for, given what the walk does. Exported for the tests. @returns {[RegExp, string][]} */
+export const handmade = (/** @type {string} */ walk) => {
+  const does = (/** @type {string} */ action) => new RegExp(`\\.${action}\\s*\\(`).test(codeOnly(walk));
+  return [...HANDMADE, ...(does("drag") ? [] : [UNDRAGGED]), ...(does("doubleClick") ? [] : [UNCLICKED])];
+};
 /** What a Mac walk must never run, because it would show on the user's screen. */
 /** @type {[RegExp, string][]} */
 const VISIBLE = [
@@ -96,6 +109,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
   const relative = (/** @type {string} */ file) => toPosix(path.relative(dir, file));
   const texts = new Map([...code, walk].map((file) => [file, fs.readFileSync(file, "utf8")]));
 
+  const drawn = handmade(texts.get(walk) ?? "");
   for (const [file, text] of texts) {
     const plain = codeOnly(text);
     const at = (/** @type {number} */ index) => ({ file: relative(file), line: lineAt(text, index) });
@@ -111,7 +125,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
     if (mac)
       for (const [pattern, message] of [...VISIBLE, ...ASKING])
         for (const match of plain.matchAll(new RegExp(pattern, "g"))) findings.errors.push({ ...at(match.index), rule: "not-in-a-walk", message });
-    for (const [pattern, message] of HANDMADE)
+    for (const [pattern, message] of drawn)
       for (const match of plain.matchAll(new RegExp(pattern, "g"))) findings.warnings.push({ ...at(match.index), rule: "handmade", message });
   }
 

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { addAnswer, addQuestion, threadsOf } from "../skills/design-prototype/scripts/lib/questions.mjs";
 import { describe } from "../skills/design-prototype/scripts/lib/report.mjs";
 import { addReview, readHistory, resubmit, statusOf } from "../skills/design-prototype/scripts/lib/reviews.mjs";
-import { isListening, markTold, newsFor, readTold } from "../skills/design-prototype/scripts/lib/waiting.mjs";
+import { isListening, markTold, newsFor, readTold, waitForNews } from "../skills/design-prototype/scripts/lib/waiting.mjs";
 import { infoProblems, infoWarnings, markChecked, revisionOf, writeJson } from "../skills/design-prototype/scripts/lib/workspace.mjs";
 import { edit, info, makeWorkspace } from "./helpers.mjs";
 
@@ -207,6 +207,17 @@ test("wait ends on stop, when another takes over, on a signal and after its time
   assert.equal(isListening(ws), false);
   assert.match((await wait("--minutes", "0.01").ended).out, /Do not start again/);
   assert.equal((await wait("--minutes", "soon").ended).code, 2);
+});
+
+test("stop at any moment ends wait without an error", async (t) => {
+  const { ws } = await session(t);
+  const { utimesSync } = fs;
+  // Right between its look at the file and its touch.
+  t.mock.method(fs, "utimesSync", (/** @type {Parameters<typeof utimesSync>} */ ...args) => {
+    fs.rmSync(args[0], { force: true });
+    utimesSync(...args);
+  });
+  assert.deepEqual(await waitForNews(ws, 1), { end: "stopped" });
 });
 
 test("wait ends when the agent that started it was killed", { skip: process.platform === "win32" }, async (t) => {

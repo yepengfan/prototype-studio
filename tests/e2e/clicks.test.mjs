@@ -243,3 +243,80 @@ test("a Mac window has two sizes, marks that leave text readable, and an app to 
     await shoot(phone, `window-phone-${locale}`);
   }
 });
+
+test("a drag shows what was dragged and where to, and leads to the next picture", async (t) => {
+  const ws = makeWorkspace(t, {
+    name: "Week", platform: "swiftui-mac", system: "apple-mac",
+    pages: [{ id: "week", title: "Week", states: [{ id: "moving", title: "While dragging" }, { id: "moved", title: "Moved" }] }], flow: [],
+  });
+  const size = [1012, 712];
+  const drawing = await browser.newPage({ viewport: { width: size[0], height: size[1] } });
+  /** @type {Record<string, unknown>} */
+  const sets = {};
+  for (const look of ["light", "dark"]) {
+    const at = { week: [180, 200], "week--moving": [520, 330], "week--moved": [520, 330] };
+    for (const [image, [x, y]] of Object.entries(at)) {
+      const lines = [1, 2, 3, 4, 5].map((day) => `<i style="position:absolute;top:56px;bottom:56px;left:${56 + day * 170}px;border-left:1px solid #8886"></i>`).join("");
+      await drawing.setContent(`<body style="margin:56px;height:600px;border-radius:12px;background:${look === "dark" ? "#222;color:#eee" : "#fff"};font:12px sans-serif">${image}${lines}<b style="position:absolute;left:${x}px;top:${y}px;width:150px;height:44px;border-radius:6px;background:#48f5">Pottery class</b>`);
+      const file = path.join(ws.dir, `demo/screens/${look}-small/${image}.avif`);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      await drawing.screenshot({ path: file, type: "png" });
+    }
+    const frame = [180, 200, 150, 44];
+    sets[`${look}-small`] = { size, screens: [
+      // It can be clicked as well as dragged, and to two places.
+      { image: "week", page: "week", keys: ["0.0"], actions: [{ kind: "drag", label: "Pottery class", goal: "Thu 15", frame, end: [595, 352], to: 1 }, { kind: "drag", label: "Pottery class", frame, end: [255, 500], to: 2 }, { kind: "tap", label: "Pottery class", frame, to: 2 }] },
+      { image: "week--moving", page: "week", state: "moving", keys: ["0.1"], actions: [{ kind: "drop", label: "Pottery class", to: 2 }] },
+      { image: "week--moved", page: "week", state: "moved", keys: ["0.2"], actions: [] },
+    ] };
+  }
+  await drawing.close();
+  writeJson(path.join(ws.dir, "demo/screens/walk.json"), { sets });
+  markChecked(ws, "demo");
+  const server = await startCollection(ws);
+  t.after(() => server.close());
+
+  for (const [locale, words] of Object.entries({
+    "en-US": { drag: 'Continue: drag "Pottery class" to "Thu 15"', by: 'Continue: drag "Pottery class" 278 pt down', drop: "Continue: let go", dark: "Dark", hints: "Show where to click", click: "Click Pottery class" },
+    "zh-CN": { drag: '继续: 把 "Pottery class" 拖到 "Thu 15"', by: '继续: 把 "Pottery class" 向下拖 278 点', drop: "继续: 松开", dark: "深色", hints: "显示可点的位置", click: "点击 Pottery class" },
+  })) {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale });
+    t.after(() => page.close());
+    page.setDefaultTimeout(10_000);
+    const button = (/** @type {string} */ name) => page.getByRole("button", { name, exact: true });
+    const image = async (/** @type {string} */ part) => page.waitForFunction((text) => document.querySelector(".window img")?.getAttribute("src")?.includes(text), part);
+    const shown = (/** @type {number} */ at) => page.locator(".drag").nth(at).evaluate((node) => getComputedStyle(node).opacity);
+    await page.goto(`${server.url}#/p/demo`);
+    await image("light-small/week.avif");
+    assert.equal(await shown(0), "0", "the picture is covered without being asked");
+    await button(words.drag).hover();
+    assert.deepEqual([await shown(0), await shown(1)], ["1", "0"]);
+    // The arrow starts on the middle of what was dragged and ends where it was let go.
+    const box = async (/** @type {string} */ selector) => /** @type {{ x: number, y: number, width: number, height: number }} */ (await page.locator(selector).first().boundingBox());
+    const [picture, landing] = [await box(".window img"), await box(".drag .landing")];
+    const line = await page.locator(".drag .line path").first().evaluate((node) => {
+      const path = /** @type {SVGPathElement} */ (/** @type {unknown} */ (node));
+      const tip = Number(/L(\S+) 0L/.exec(path.getAttribute("d") ?? "")?.[1]);
+      return [0, tip].map((x) => new DOMPoint(x, 0).matrixTransform(/** @type {DOMMatrix} */ (path.getScreenCTM()))).map(({ x, y }) => [x, y]);
+    });
+    const scale = picture.width / size[0];
+    assert.ok(Math.abs(landing.x + landing.width / 2 - picture.x - 595 * scale) < 2 && Math.abs(landing.y + landing.height / 2 - picture.y - 352 * scale) < 2, JSON.stringify({ picture, landing }));
+    for (const [i, [x, y]] of [[255, 222], [595, 352]].entries()) assert.ok(Math.abs(line[i][0] - picture.x - x * scale) < 2 && Math.abs(line[i][1] - picture.y - y * scale) < 2, JSON.stringify({ picture, line }));
+    await shoot(page, `drag-light-${locale}`);
+    await button(words.by).waitFor();
+    await button(words.dark).click();
+    await image("dark-small/week.avif");
+    await button(words.hints).click();
+    assert.deepEqual([await shown(0), await shown(1)], ["1", "1"]);
+    await shoot(page, `drag-dark-${locale}`);
+    // Clicking it still clicks; dragging has the buttons.
+    await button(words.click).click();
+    await image("week--moved.avif");
+    await page.reload();
+    await image("week.avif");
+    await button(words.drag).click();
+    await image("week--moving.avif");
+    await button(words.drop).click();
+    await image("week--moved.avif");
+  }
+});

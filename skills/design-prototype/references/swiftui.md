@@ -79,6 +79,9 @@ func walk(_ walk: Walk) throws {
 | `type("text", into: "Placeholder")` | Taps the field and types. `replacing: true` empties it first, `submit: true` presses Return |
 | `swipe(.up)` | `.up` shows what is further down. Seldom needed: `tap` and `see` scroll down by themselves |
 | `slide("Volume", to: 0.7)` | Move a slider |
+| `drag("Oak", to: "Shelf")` | Drag something onto something else. Both need a text, label or identifier, not a control |
+| `drag("Oak", by: CGSize(width: 0, height: 22))` | Drag it by a distance in points: right and down, or with minus left and up |
+| `distance(from: "9:00", to: "10:00")` | How far apart two things are, for `drag(_:by:)`: larger text moves them apart |
 | `see("text")`, `gone("text")` | Wait for a text to appear or disappear. Use one after a tap that changes the same page |
 | `restart()`, `restart(state: "id")` | Start again from the first page |
 | `other("Pick 10:30") { app in ... }` | Anything else; the text tells the reviewer what happens |
@@ -89,6 +92,7 @@ func walk(_ walk: Walk) throws {
 - After `restart(state:)` record the state directly; `page(...)` is for the page as it normally opens.
 - When a control is not found, the error lists the controls that are on the screen. Copy the name from there.
 - When a name fits several controls, use a longer text, or give the view `.accessibilityIdentifier("delete-1042")` and tap that.
+- `.draggable` and rows with `.onMove` begin with a long press, and so does a drag inside something that scrolls: `drag("Oak", to: "Shelf", hold: 0.6)`. A drag that changes nothing is an error. A picture during a drag exists only for the Mac.
 - "Not a real control" means a tap gesture or a drawing. Use `Button`, `NavigationLink` or `Toggle`.
 
 ## Checking

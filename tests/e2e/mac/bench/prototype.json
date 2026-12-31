@@ -5,9 +5,10 @@
   "platform": "swiftui-mac",
   "system": "apple-mac",
   "pages": [
-    { "id": "tools", "title": "Tools", "states": [{ "id": "alert", "title": "Alert" }, { "id": "menu", "title": "Submenu" }] },
-    { "id": "stock", "title": "Stock" },
-    { "id": "notes", "title": "Notes" }
+    { "id": "tools", "title": "Tools", "howTo": ["Click a tool to use it."], "states": [{ "id": "alert", "title": "Alert" }, { "id": "menu", "title": "Submenu" }] },
+    { "id": "stock", "title": "Stock", "howTo": ["Click a row to select it."] },
+    { "id": "notes", "title": "Notes", "howTo": ["Double-click a note to open it, or select one and press Return."] },
+    { "id": "plan", "title": "Plan", "howTo": ["Drag an event to another day or time. It moves in steps of 15 minutes."], "states": [{ "id": "moving", "title": "While dragging" }, { "id": "moved", "title": "Moved" }] }
   ],
   "flow": [{ "from": "tools", "to": "stock", "action": "Choose Stock" }, { "from": "tools", "to": "notes", "action": "Choose Notes" }],
   "missing": []

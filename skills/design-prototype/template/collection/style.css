@@ -121,6 +121,17 @@ a { color: var(--accent); }
 .device.window .spot { border-radius: 7px; }
 .device.window .spot:focus-visible, .hints.window .spot { outline-offset: 1px; background: none; }
 .hints.window .spot:hover { background: rgb(47 91 234 / 10%); }
+/* What was dragged and where to. A halo keeps the arrow readable on any picture, light or dark. */
+.drag { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; opacity: 0; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.drag * { vector-effect: non-scaling-stroke; }
+.drag.shown, .hints .drag { opacity: 1; }
+.drag .halo { stroke: #fff; stroke-width: 6; }
+.drag .line { stroke: var(--accent); stroke-width: 2.5; }
+.drag .line circle { fill: var(--accent); }
+.drag .ground { stroke: #fff; stroke-width: 2; }
+.drag .landing { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; fill: rgb(47 91 234 / 10%); }
+.flash .drag { animation: show 1.2s ease-out; }
+@keyframes show { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 .flash .spot { animation: flash 1.2s ease-out; }
 .next.flash .go { animation: nudge 0.5s ease-out; }
 @keyframes flash { 0%, 55% { box-shadow: inset 0 0 0 2px var(--accent); background: rgb(47 91 234 / 22%); } 100% { box-shadow: inset 0 0 0 2px transparent; background: transparent; } }

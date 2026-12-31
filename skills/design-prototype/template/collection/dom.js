@@ -10,6 +10,13 @@ export function h(tag, props, ...children) {
   return fill(node, ...children);
 }
 
+/** The same for a drawing. Its attributes are text, and its elements live in a namespace of their own. */
+export function svg(tag, attributes, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+  return fill(node, ...children);
+}
+
 /** Replace a node's children, skipping the empty results of conditions. The keyboard focus stays in its place. */
 export function fill(node, ...children) {
   const place = focusIn(node);

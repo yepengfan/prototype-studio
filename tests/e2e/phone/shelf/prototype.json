@@ -1,0 +1,10 @@
+{
+  "id": "shelf",
+  "name": "Shelf",
+  "description": "Every kind of drag an iPhone walk can do, for the tests.",
+  "platform": "swiftui",
+  "system": "project",
+  "pages": [{ "id": "shelf", "title": "Shelf", "howTo": ["Drag Varnish up or down to change its time, in steps of 15 minutes.", "Hold Label, then drop it on the box. Hold a tool to move it in the list."], "states": [{ "id": "later", "title": "Moved" }] }],
+  "flow": [],
+  "missing": []
+}

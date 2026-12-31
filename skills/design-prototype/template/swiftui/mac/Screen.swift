@@ -19,7 +19,9 @@ nonisolated struct Node: @unchecked Sendable {
     /// Set for a row of a list or table.
     var row: (NSTableView, Int)?
 
-    var name: String { [label, title, placeholder, beside, id].first { !$0.isEmpty } ?? "" }
+    /// What a plain text says.
+    var words: String { role == "AXStaticText" ? value : "" }
+    var name: String { [label, title, words, placeholder, beside, id].first { !$0.isEmpty } ?? "" }
     /// All of it shows, or as much as there is room for.
     func fits(_ part: CGRect) -> Bool {
         let shown = frame.intersection(part)
@@ -205,19 +207,35 @@ struct Area: @unchecked Sendable {
 
 /// Keyboard shortcuts, from SwiftUI's names to events and to what a menu shows.
 enum Keys {
-    private static let codes: [Character: UInt16] = ["a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "`": 50,
-                                                     "\r": 36, "\t": 48, " ": 49, "\u{8}": 51, "\u{7f}": 51, "\u{1b}": 53, "\u{f700}": 126, "\u{f701}": 125, "\u{f702}": 123, "\u{f703}": 124]
-    private static nonisolated let names: [Character: String] = ["\r": "Return", "\t": "Tab", " ": "Space", "\u{8}": "Delete", "\u{7f}": "Delete", "\u{1b}": "Esc", "\u{f700}": "↑", "\u{f701}": "↓", "\u{f702}": "←", "\u{f703}": "→"]
+    /// Keys that lie in the same place on every keyboard.
+    private static let special: [Character: UInt16] = ["\r": 36, "\t": 48, " ": 49, "\u{8}": 51, "\u{7f}": 51, "\u{1b}": 53]
+    private static nonisolated let names: [Character: String] = ["\r": "Return", "\t": "Tab", " ": "Space", "\u{8}": "Delete", "\u{7f}": "Delete", "\u{1b}": "Esc", "\u{f700}": "↑", "\u{f701}": "↓", "\u{f702}": "←", "\u{f703}": "→",
+                                                                   "\u{f728}": "Forward Delete", "\u{f729}": "Home", "\u{f72b}": "End", "\u{f72c}": "Page Up", "\u{f72d}": "Page Down", "\u{f739}": "Clear"]
 
     static nonisolated func name(_ key: KeyEquivalent, _ modifiers: EventModifiers) -> String {
         [(EventModifiers.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")].filter { modifiers.contains($0.0) }.map(\.1).joined() + (names[key.character] ?? String(key.character).uppercased())
     }
 
-    static func event(_ key: KeyEquivalent, _ modifiers: EventModifiers, _ window: NSWindow) -> NSEvent? {
-        var flags: NSEvent.ModifierFlags = []
-        for (from, to) in [(EventModifiers.control, NSEvent.ModifierFlags.control), (.option, .option), (.shift, .shift), (.command, .command)] where modifiers.contains(from) { flags.insert(to) }
-        let plain = String(key.character), text = modifiers.contains(.shift) ? plain.uppercased() : plain
-        return NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: codes[Character(plain.lowercased())] ?? 0)
+    /// Made by macOS from the key itself. Menus compare more than the characters: with ones put together here,
+    /// Shift-Command-Z found no Redo, or even undid.
+    static func event(_ key: KeyEquivalent, _ modifiers: EventModifiers) -> NSEvent? {
+        var flags: CGEventFlags = []
+        for (from, to) in [(EventModifiers.control, CGEventFlags.maskControl), (.option, .maskAlternate), (.shift, .maskShift), (.command, .maskCommand)] where modifiers.contains(from) { flags.insert(to) }
+        func press(_ code: UInt16, _ flags: CGEventFlags) -> NSEvent? {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
+            event?.flags = flags
+            // The codes of Shift and the like make another kind of event, without characters.
+            return event.flatMap(NSEvent.init(cgEvent:)).flatMap { $0.type == .keyDown ? $0 : nil }
+        }
+        let wanted = String(key.character).lowercased()
+        if let code = special[key.character] { return press(code, flags) }
+        // Where a letter lies depends on the user's keyboard, and some signs, such as the plus, need Shift.
+        // Arrows, Home, F1 and the like have characters of their own, and codes from 51, among those of the number pad.
+        let codes: ClosedRange<UInt16> = ("\u{f700}"..."\u{f8ff}").contains(key.character) ? 51...127 : 0...50
+        for more in [CGEventFlags(), .maskShift] {
+            if let code = codes.first(where: { press($0, more)?.charactersIgnoringModifiers == wanted }) { return press(code, flags.union(more)) }
+        }
+        return nil
     }
 }
 

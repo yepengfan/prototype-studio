@@ -17,7 +17,7 @@ import { requireXcode } from "./tools.mjs";
  * @typedef {import("../../lib/workspace.mjs").Workspace} Workspace
  * @typedef {import("../../lib/workspace.mjs").Prototype} Prototype
  * @typedef {import("../index.mjs").Finding} Finding
- * @typedef {{ kind: "tap" | "type" | "clear" | "swipe" | "scroll" | "rightClick" | "closeMenu" | "shortcut" | "same" | "other", label: string, frame?: [number, number, number, number] }} Action
+ * @typedef {{ kind: "tap" | "type" | "clear" | "swipe" | "scroll" | "rightClick" | "doubleClick" | "closeMenu" | "shortcut" | "drag" | "drop" | "same" | "other", label: string, frame?: [number, number, number, number], end?: [number, number], goal?: string }} Action  `end` and `goal`: where a drag was let go, as a point and in words.
  * @typedef {{ shot: string, page: string, state?: string, named?: boolean, starts?: boolean, key: string, action?: Action }} Step
  * @typedef {{ size: [number, number], brightness: number, screens: Step[] }} Recording
  * @typedef {{ image: string, page: string, state?: string, keys: string[], actions: (Action & { to: number })[] }} Screen
@@ -138,7 +138,7 @@ export function publish(/** @type {Recording} */ recording, /** @type {string} *
     // The last screen of a walk, and the last one before a restart, lead nowhere.
     if (!step.action || i + 1 >= index.length) return;
     const { actions } = screens[index[i]];
-    const same = actions.some((a) => a.kind === step.action?.kind && a.label === step.action?.label && String(a.frame) === String(step.action?.frame));
+    const same = actions.some((a) => a.kind === step.action?.kind && a.label === step.action?.label && String(a.frame) === String(step.action?.frame) && String(a.end) === String(step.action?.end));
     if (!same) actions.push({ ...step.action, to: index[i + 1] });
   });
   return { size: recording.size, screens };
