@@ -4,14 +4,19 @@ struct Flow: View {
     private static let hour = 60.0
     @State private var quarters = 4
     @State private var moved = 0
-    @State private var stored = "Nothing stored"
+    @State private var count = 0
+    private var stored: String { count == 0 ? "Nothing stored" : "Stored \(count)" }
     @State private var tools = ["Plane", "Chisel", "Mallet"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Label").padding(12).background(.quaternary).draggable("label")
-                Text("Box").padding(12).background(.quaternary).dropDestination(for: String.self) { items, _ in stored = "Stored \(items.count)"; return true }
+                Text("Box").padding(12).background(.quaternary).dropDestination(for: String.self) { items, _ in
+                    // Late, as on a busy simulator. The walk must wait for it, and not drop a second one.
+                    Task { try? await Task.sleep(for: .seconds(5)); count += items.count }
+                    return true
+                }
                 Text(stored)
             }
             HStack(alignment: .top) {

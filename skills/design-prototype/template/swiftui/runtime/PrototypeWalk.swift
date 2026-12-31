@@ -228,10 +228,12 @@ final class Walk {
             return !Self.alike(before, self.screens[self.screens.count - 1].pixels)
         }
         if changed() || wait(until: changed, seconds: 2) { return }
-        // A busy simulator can take longer to lift something than the hold lasts. Nothing moved, so it can be done again.
+        // A busy simulator can take longer to lift something than the hold lasts, so hold longer once more. The last
+        // resort: a drop that only lands late must not happen twice, or move another row.
         if hold > 0 {
+            if wait(until: changed) { return }
             press(2)
-            if changed() || wait(until: changed, seconds: 2) { return ignored.append(name) }
+            if wait(until: changed) { return ignored.append(name) }
         }
         throw fail("dragging \"\(name)\" changed nothing. Either nothing there can be dragged, the way was too short for it, or it needs a long press first: hold: 0.6", file, line)
     }

@@ -180,7 +180,7 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     assert.match(out, /"Label" did nothing the first time and worked the second/);
     const { sets } = JSON.parse(fs.readFileSync(path.join(project, ".prototypes/.cache/shelf/quick/walk.json"), "utf8"));
     const drags = sets.light.screens.flatMap((/** @type {any} */ s) => s.actions).filter((/** @type {any} */ a) => a.kind === "drag");
-    assert.deepEqual(drags.map((/** @type {any} */ a) => [a.label, a.goal]), [["Varnish", undefined], ["Label", "Box"], ["Plane", "Mallet"]]);
+    assert.deepEqual(drags.map((/** @type {any} */ a) => [a.label, a.goal]), [["Varnish", undefined], ["Label", "Box"], ["Label", "Box"], ["Plane", "Mallet"]]);
     for (const { frame, end } of drags) assert.ok(frame.length === 4 && end.length === 2, JSON.stringify(drags));
 
     fs.copyFileSync(path.join(repo, "tests/e2e/phone/wrong-shelf.swift"), path.join(shelf, "Walk.swift"));

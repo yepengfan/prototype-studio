@@ -157,7 +157,13 @@ export async function waitForNews(/** @type {Workspace} */ ws, minutes) {
       const news = newsFor(ws);
       if (news.length) return { end: "news", news };
       if (Date.now() > until) return { end: "time" };
-      fs.utimesSync(file, new Date(), new Date());
+      try {
+        fs.utimesSync(file, new Date(), new Date());
+      } catch (error) {
+        // Stopped since the look above. The next look says so.
+        if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ENOENT") throw error;
+        continue;
+      }
       await new Promise((resolve) => setTimeout(resolve, TICK));
     }
   } finally {
