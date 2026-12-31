@@ -24,7 +24,11 @@ Add more files if it helps. Import only the design system, `react`, `@prototype/
   "platform": "web",
   "system": "shadcn",
   "pages": [
-    { "id": "orders", "title": "Orders", "states": [{ "id": "empty", "title": "No orders" }] },
+    {
+      "id": "orders", "title": "Orders",
+      "howTo": ["Click an order number to open the order", "Type part of a customer's name to find one"],
+      "states": [{ "id": "empty", "title": "No orders" }]
+    },
     { "id": "order", "title": "Order", "params": { "id": "SO-1042" } }
   ],
   "flow": [{ "from": "orders", "to": "order", "action": "Click an order" }],
@@ -33,6 +37,7 @@ Add more files if it helps. Import only the design system, `react`, `@prototype/
 ```
 
 - Write names, titles and notes in the user's language. The same goes for the prototype's own text.
+- `howTo` tells the reviewer what can be done on the page, and how. It is shown above the picture. One to three short lines per page; `check` warns when a page has none. Start with what cannot be seen on the screen: shortcuts, dragging, double and right clicks, gestures. Do not explain what a label already says. Only write what really works in the prototype. A state may have its own `howTo`, shown instead of the page's.
 - `params` are the defaults used when a reviewer opens a page directly.
 - `states` are extra versions of a page. Each gets its own screenshot.
 - `missing` lists every component the flow needs but the system lacks, and what you did instead.

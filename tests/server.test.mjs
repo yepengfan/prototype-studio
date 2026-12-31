@@ -4,6 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { addAnswer } from "../skills/design-prototype/scripts/lib/questions.mjs";
 import { readHistory } from "../skills/design-prototype/scripts/lib/reviews.mjs";
 import { startCollection } from "../skills/design-prototype/scripts/lib/server.mjs";
 import { markChecked, revisionOf } from "../skills/design-prototype/scripts/lib/workspace.mjs";
@@ -37,7 +38,9 @@ async function start(/** @type {import("node:test").TestContext} */ t, /** @type
   };
   const review = (/** @type {Record<string, unknown>} */ body = {}, /** @type {Record<string, string>} */ headers = {}, id = "demo") =>
     send(server.url, `/api/prototypes/${id}/reviews`, { method: "POST", headers: { origin, "x-prototype-token": token, "content-type": "application/json", ...headers } }, { verdict: "changes", revision: revisionOf(ws, "demo"), comments: [{ page: "home", text: "Fix it" }], ...body });
-  return { ws, server, origin, review, open };
+  const ask = (/** @type {Record<string, unknown>} */ body = {}, /** @type {Record<string, string>} */ headers = {}, id = "demo") =>
+    send(server.url, `/api/prototypes/${id}/questions`, { method: "POST", headers: { origin, "x-prototype-token": token, "content-type": "application/json", ...headers } }, { revision: revisionOf(ws, "demo"), page: "home", text: "How do I add one?", ...body });
+  return { ws, server, origin, review, open, ask };
 }
 
 test("both servers bind to loopback only", async (t) => {
@@ -150,4 +153,38 @@ test("bad and outdated reviews are refused", async (t) => {
   edit(ws, "export default { newer: true };\n");
   assert.equal((await review({ revision: seen })).status, 409);
   assert.deepEqual(readHistory(ws, "demo"), []);
+});
+
+test("a question is stored with its page, and shown with its answer", async (t) => {
+  const { ws, server, ask } = await start(t);
+  const html = "<img src=x onerror=alert(1)>";
+  const response = await ask({ text: html });
+  assert.equal(response.status, 201);
+  const [shown] = JSON.parse(response.text).prototypes;
+  assert.deepEqual([shown.status, shown.questions[0].open, shown.questions[0].told, shown.questions[0].messages[0].text], ["pending", true, false, html]);
+  assert.equal(JSON.parse(response.text).listening, false);
+  assert.equal((await ask({ thread: "q1", text: "And then?" })).status, 201);
+  addAnswer(ws, "demo", "q2", { text: "Then you save", suggest: "Say so on the button" });
+  const [after] = JSON.parse((await send(server.url, "/api/collection")).text).prototypes;
+  assert.equal(after.questions[0].open, false);
+  assert.equal(after.questions[0].messages[2].suggestion, "Say so on the button");
+});
+
+test("questions are as protected as reviews, and the page cannot write answers", async (t) => {
+  const { ws, server, origin, ask } = await start(t);
+  for (const wrong of ["https://evil.example", "null", server.previewUrl.slice(0, -1)]) assert.equal((await ask({}, { origin: wrong })).status, 403, wrong);
+  for (const token of ["", "0".repeat(64)]) assert.equal((await ask({}, { "x-prototype-token": token })).status, 403);
+  assert.equal((await ask({}, { "content-type": "text/plain" })).status, 415);
+  for (const id of ["other", "..%2Fdemo", "systems"]) assert.equal((await ask({}, {}, id)).status, 404, id);
+  assert.equal((await send(server.url, "/api/prototypes/demo/answers", { method: "POST", headers: { origin } }, {})).status, 405);
+  for (const bad of [{ text: "" }, { text: 5 }, { text: "x".repeat(5001) }, { page: "nope" }, { state: "nope" }, { set: "../demo" }, { revision: "old" }, { thread: "q1" }, { thread: { id: "q1" } }]) assert.equal((await ask(bad)).status, 400, JSON.stringify(bad).slice(0, 60));
+  assert.equal((await ask({ text: "x".repeat(300_000) })).status, 413);
+  const before = revisionOf(ws, "demo");
+  edit(ws, "export default { newer: true };\n");
+  assert.equal((await ask({ page: "gone", revision: before })).status, 409);
+  assert.deepEqual(readHistory(ws, "demo"), []);
+  const elsewhere = path.join(ws.project, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  fs.symlinkSync(elsewhere, path.join(ws.dir, "reviews"));
+  assert.equal((await ask()).status, 403);
 });

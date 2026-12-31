@@ -8,6 +8,10 @@
     {
       "id": "orders",
       "title": "Orders",
+      "howTo": [
+        "Click an order number to open the order",
+        "Type part of a number or a customer's name to find one"
+      ],
       "states": [
         {
           "id": "loading",
@@ -22,6 +26,9 @@
     {
       "id": "order",
       "title": "Order details",
+      "howTo": [
+        "Click Start refund. An order that was refunded has no such button"
+      ],
       "params": {
         "id": "SO-1042"
       }
@@ -29,6 +36,10 @@
     {
       "id": "refund",
       "title": "Refund form",
+      "howTo": [
+        "Tick what comes back and pick a reason, then click Next",
+        "The money only moves after you confirm in the dialog"
+      ],
       "params": {
         "id": "SO-1042"
       },
@@ -42,6 +53,9 @@
     {
       "id": "done",
       "title": "Refund done",
+      "howTo": [
+        "Go back to the orders: this one now says Refunded"
+      ],
       "params": {
         "id": "SO-1042"
       }

@@ -8,6 +8,10 @@
     {
       "id": "stock",
       "title": "Low stock",
+      "howTo": [
+        "Click Restock beside a product to order more",
+        "A product that is already ordered cannot be ordered twice"
+      ],
       "states": [
         {
           "id": "clear",
@@ -18,6 +22,9 @@
     {
       "id": "request",
       "title": "Restock form",
+      "howTo": [
+        "Enter a whole number, pick a supplier and click Send order"
+      ],
       "params": {
         "id": "mug"
       }
@@ -25,6 +32,9 @@
     {
       "id": "sent",
       "title": "Order sent",
+      "howTo": [
+        "Click Restock more to return to the list, which now shows the order"
+      ],
       "params": {
         "id": "mug"
       }
