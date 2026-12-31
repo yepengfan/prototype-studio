@@ -38,7 +38,7 @@ async function start(t) {
     name: "Calendar", platform: "swiftui-mac", system: "apple-mac", description: "Look at the month, open an event and add one.",
     pages: [{ id: "month", title: "Month", howTo: HOW_TO, states: [{ id: "event", title: "Event open", howTo: ["Click Close details to get the whole month back"] }] }, { id: "week", title: "Week" }],
     flow: [{ from: "month", to: "week", action: "Choose Week" }],
-  });
+  }, () => proto("stop"));
   const canvas = await browser.newPage();
   /** @type {Record<string, unknown>} */
   const sets = {};
@@ -63,7 +63,6 @@ async function start(t) {
   markChecked(ws, "demo");
   const proto = (/** @type {string[]} */ ...args) =>
     new Promise((/** @type {(out: string) => void} */ resolve) => execFile(process.execPath, [cli, ...args, "--project", ws.project], (_error, stdout, stderr) => resolve(stdout + stderr)));
-  t.after(() => proto("stop"));
   const url = (await proto("serve")).match(/http:\/\/\S+/)?.[0] ?? "";
   assert.ok(url);
   const open = async (/** @type {import("playwright-core").BrowserContextOptions} */ options = {}) => {

@@ -128,11 +128,10 @@ test("how to use is optional, short, and missed by the check", () => {
 
 /** Everything a real session has, but the browser. @param {import("node:test").TestContext} t */
 async function session(t) {
-  const ws = makeWorkspace(t, { platform: "swiftui-mac", system: "apple-mac" }); // Its page needs no packages.
+  const ws = makeWorkspace(t, { platform: "swiftui-mac", system: "apple-mac" }, () => proto("stop").ended); // Its page needs no packages.
   markChecked(ws, "demo");
   const proto = (/** @type {string[]} */ ...args) => run(t, process.execPath, [cli, ...args, "--project", ws.project]);
   assert.match((await proto("serve").ended).out, /Collection: http/);
-  t.after(() => proto("stop").ended);
   return {
     ws,
     proto,

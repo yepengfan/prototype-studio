@@ -20,7 +20,7 @@ Write only these. More Swift files are fine anywhere in the folder; pictures go 
 "howTo": ["Click an event to see its details", { "text": "Press Command-N to add an event", "appOnly": true }]
 ```
 
-`"appOnly": true` marks what the reviewer cannot do in the pictures: hovering, dragging, right-clicking, typing, shortcuts, resizing, and every control the walk does not click. The page shows "Only in the app" beside it. On a Mac these lines matter most, because nobody can see a shortcut or a context menu.
+`"appOnly": true` marks what does not work in the pictures: hovering, resizing, and everything the walk does not do itself, such as a shortcut it never presses. The page shows "Only in the app" beside it. On a Mac these lines matter most, because nobody can see a shortcut or a context menu.
 
 ## Design it for a Mac
 
