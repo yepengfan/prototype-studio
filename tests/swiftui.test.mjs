@@ -43,12 +43,15 @@ test("every action a Mac walk records has a label on the page, in both languages
   for (const kind of new Set(kinds)) if (kind !== "tap") for (const step of steps) assert.match(step, new RegExp(`^ {4}${kind}: `, "m"), kind);
 });
 
-test("a drag gesture is only suspicious when the walk drags nothing", () => {
+test("a gesture is only suspicious when the walk does not use it, or when it plays a control", () => {
   const found = (/** @type {string} */ page, /** @type {string} */ walk) => handmade(walk).filter(([pattern]) => pattern.test(page)).map(([, message]) => message);
   const drag = 'try walk.drag("Pottery class", to: "Thu 15")';
   assert.deepEqual(found("block.gesture(DragGesture(minimumDistance: 4))", drag), []);
   assert.deepEqual(found("LongPressGesture(minimumDuration: 0.3).sequenced(before: DragGesture())", drag), []);
   assert.match(found("knob.gesture(DragGesture())", 'try walk.click("Save") // walk.drag("x", to: "y")').join(), /^Nothing in Walk\.swift drags this/);
+  assert.deepEqual(found("Text(name).onTapGesture(count: 2) { }", 'try walk.doubleClick("Stamp")'), []);
+  assert.match(found("Text(name).onTapGesture(count: 2) { }", drag).join(), /^Nothing in Walk\.swift double-clicks this/);
+  assert.equal(found("a.gesture(TapGesture().onEnded { })", drag).length, 1);
   // A slider or a button drawn by hand stays one, even if the walk drags it.
   for (const page of ["DragGesture(minimumDistance: 0)", "DragGesture(minimumDistance: 0.0, coordinateSpace: .local)"]) assert.match(found(page, drag).join(), /^A drag gesture that begins without a movement/);
   assert.deepEqual(found("DragGesture(minimumDistance: 0.5)", drag), []);

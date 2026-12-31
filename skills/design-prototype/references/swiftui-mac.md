@@ -82,7 +82,7 @@ nonisolated func walk(_ walk: Walk) throws {
 | `distance(from: "Tue", to: "Wed")` | How far apart two things are, for `drag(_:by:)` |
 | `menu("Options")` | Click a button or picker that opens a menu. Then `click` an item, or `closeMenu()` |
 | `rightClick("Team lunch")` | Open the context menu. Then `click` an item, or `closeMenu()` |
-| `shortcut("n")` | Command-N. Others: `shortcut("f", [.command, .shift])`, `shortcut(.escape, [])`. Also single keys: `shortcut(.return, [])`, `shortcut(.downArrow, [])`. A key no button or menu item has goes to what has the focus, so click the list or view first |
+| `shortcut("n")` | Command-N. Others: `shortcut("f", [.command, .shift])`, `shortcut(.escape, [])`. Also single keys: `shortcut(.return, [])`, `shortcut(.downArrow, [])`. A key no button or menu item has goes to what has the focus, so click the list or view first. Only Command-? does not work |
 | `type("text", into: "Title")` | Click the field and type. `replacing: true` empties it first, `submit: true` presses Return |
 | `scroll(.down)` | Show what is further down. `in: "text"` picks the area around that text. Nothing happens in a window where everything fits |
 | `scroll(to: "text")` | Seldom needed: `click` and `see` scroll by themselves |

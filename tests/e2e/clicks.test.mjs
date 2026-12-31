@@ -277,8 +277,8 @@ test("a drag shows what was dragged and where to, and leads to the next picture"
   t.after(() => server.close());
 
   for (const [locale, words] of Object.entries({
-    "en-US": { drag: "Continue: drag Pottery class to Thu 15", by: "Continue: drag Pottery class 278 pt down", drop: "Continue: let go", dark: "Dark", hints: "Show where to click", click: "Click Pottery class" },
-    "zh-CN": { drag: "继续: 把 Pottery class 拖到 Thu 15", by: "继续: 把 Pottery class 向下拖 278 点", drop: "继续: 松开", dark: "深色", hints: "显示可点的位置", click: "点击 Pottery class" },
+    "en-US": { drag: 'Continue: drag "Pottery class" to "Thu 15"', by: 'Continue: drag "Pottery class" 278 pt down', drop: "Continue: let go", dark: "Dark", hints: "Show where to click", click: "Click Pottery class" },
+    "zh-CN": { drag: '继续: 把 "Pottery class" 拖到 "Thu 15"', by: '继续: 把 "Pottery class" 向下拖 278 点', drop: "继续: 松开", dark: "深色", hints: "显示可点的位置", click: "点击 Pottery class" },
   })) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale });
     t.after(() => page.close());

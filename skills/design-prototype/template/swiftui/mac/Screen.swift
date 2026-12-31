@@ -217,7 +217,7 @@ enum Keys {
 
     /// Made by macOS from the key itself. Menus compare more than the characters: with ones put together here,
     /// Shift-Command-Z found no Redo, or even undid.
-    static func event(_ key: KeyEquivalent, _ modifiers: EventModifiers, _ window: NSWindow) -> NSEvent? {
+    static func event(_ key: KeyEquivalent, _ modifiers: EventModifiers) -> NSEvent? {
         var flags: CGEventFlags = []
         for (from, to) in [(EventModifiers.control, CGEventFlags.maskControl), (.option, .maskAlternate), (.shift, .maskShift), (.command, .maskCommand)] where modifiers.contains(from) { flags.insert(to) }
         func press(_ code: UInt16, _ flags: CGEventFlags) -> NSEvent? {
@@ -227,11 +227,11 @@ enum Keys {
         }
         let wanted = String(key.character).lowercased()
         if let code = special[key.character] { return press(code, flags) }
-        // Where the letter lies depends on the user's keyboard.
-        if let code = (0..<50).first(where: { press($0, [])?.charactersIgnoringModifiers == wanted }) { return press(code, flags) }
-        // A sign that needs Shift itself, such as the question mark, is compared as it is written.
-        let shifted = (0..<50).first { press($0, .maskShift)?.charactersIgnoringModifiers == wanted }
-        return NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(flags.rawValue)), timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: wanted, charactersIgnoringModifiers: wanted, isARepeat: false, keyCode: shifted ?? 0)
+        // Where a letter lies depends on the user's keyboard, and some signs, such as the plus, need Shift.
+        for more in [CGEventFlags(), .maskShift] {
+            if let code = (0..<50).first(where: { press($0, more)?.charactersIgnoringModifiers == wanted }) { return press(code, flags.union(more)) }
+        }
+        return nil
     }
 }
 

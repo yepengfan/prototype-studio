@@ -54,8 +54,8 @@ const en = {
   hideSpots: "Hide where to click",
   tap: (label) => `Tap ${label}`,
   click: (label) => `Click ${label}`,
-  dragTo: (label, goal) => `drag ${label} to ${goal}`,
-  dragBy: (label, x, y) => `drag ${label} ${[x && `${Math.abs(x)} pt ${x > 0 ? "right" : "left"}`, y && `${Math.abs(y)} pt ${y > 0 ? "down" : "up"}`].filter(Boolean).join(", ")}`,
+  dragTo: (label, goal) => `drag "${label}" to "${goal}"`,
+  dragBy: (label, x, y) => `drag "${label}" ${[x && `${Math.abs(x)} pt ${x > 0 ? "right" : "left"}`, y && `${Math.abs(y)} pt ${y > 0 ? "down" : "up"}`].filter(Boolean).join(", ")}`,
   tapHint: "Click the screen to move on",
   previous: "Back",
   step: {
@@ -149,8 +149,8 @@ const zh = {
   hideSpots: "隐藏可点的位置",
   tap: (label) => `点按 ${label}`,
   click: (label) => `点击 ${label}`,
-  dragTo: (label, goal) => `把 ${label} 拖到 ${goal}`,
-  dragBy: (label, x, y) => `把 ${label} ${[x && `向${x > 0 ? "右" : "左"}拖 ${Math.abs(x)} 点`, y && `向${y > 0 ? "下" : "上"}拖 ${Math.abs(y)} 点`].filter(Boolean).join(", ")}`,
+  dragTo: (label, goal) => `把 "${label}" 拖到 "${goal}"`,
+  dragBy: (label, x, y) => `把 "${label}" ${[x && `向${x > 0 ? "右" : "左"}拖 ${Math.abs(x)} 点`, y && `向${y > 0 ? "下" : "上"}拖 ${Math.abs(y)} 点`].filter(Boolean).join(", ")}`,
   tapHint: "点击画面继续",
   previous: "后退",
   step: {

@@ -86,7 +86,7 @@ nonisolated func walk(_ walk: Walk) throws {
     // Menu items, with every way to combine Shift, Option and Control.
     try walk.restart()
     try walk.click("Notes")
-    for (key, modifiers, name) in [("z", [.command, .shift], "Redo"), ("z", .command, "Undo"), ("o", [.command, .option], "Outline"), ("p", [.command, .option, .shift], "Plain paper"), ("k", [.control, .shift], "Knife"), ("?", .command, "Questions"), ("+", .command, "Bigger"), ("G", [.command, .shift], "Grain")] as [(KeyEquivalent, EventModifiers, String)] {
+    for (key, modifiers, name) in [("z", [.command, .shift], "Redo"), ("z", .command, "Undo"), ("o", [.command, .option], "Outline"), ("p", [.command, .option, .shift], "Plain paper"), ("k", [.control, .shift], "Knife"), ("+", .command, "Bigger"), ("G", [.command, .shift], "Grain")] as [(KeyEquivalent, EventModifiers, String)] {
         try walk.shortcut(key, modifiers)
         try walk.see("Last: \(name)")
     }

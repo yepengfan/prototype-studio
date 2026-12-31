@@ -107,7 +107,7 @@ nonisolated final class Walk: @unchecked Sendable {
         guard try begin(file, line) else { return }
         let text = Keys.name(key, modifiers)
         let used = on { () -> Bool in
-            guard let window = Desk.key, let event = Keys.event(key, modifiers, window) else { return false }
+            guard let window = Desk.key, let event = Keys.event(key, modifiers) else { return false }
             return window.performKeyEquivalent(with: event) || NSApp.mainMenu?.performKeyEquivalent(with: event) == true
         }
         if used { return try step(["kind": "shortcut", "label": text], file, line) }
@@ -116,7 +116,7 @@ nonisolated final class Walk: @unchecked Sendable {
         let before = settle()
         on {
             Desk.unheard = false
-            guard let window = Desk.key, let event = Keys.event(key, modifiers, window) else { return Desk.unheard = true }
+            guard let window = Desk.key, let event = Keys.event(key, modifiers) else { return Desk.unheard = true }
             window.sendEvent(event)
         }
         try step(["kind": "shortcut", "label": text], file, line)

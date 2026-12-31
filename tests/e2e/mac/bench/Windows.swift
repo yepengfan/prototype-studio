@@ -16,7 +16,6 @@ struct Windows: Scene {
                 item("Outline", "o", [.command, .option])
                 item("Plain paper", "p", [.command, .option, .shift])
                 item("Knife", "k", [.control, .shift])
-                item("Questions", "?", .command)
                 item("Bigger", "+", .command)
                 item("Grain", "g", [.command, .shift])
             }

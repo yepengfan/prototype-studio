@@ -22,7 +22,7 @@ import { TEMPLATE } from "./systems.mjs";
 /** Drawing and gestures that usually mean a control was made by hand. */
 /** @type {[RegExp, string][]} */
 const HANDMADE = [
-  [/\.onTapGesture\b|\bTapGesture\s*\(/, "A tap gesture is not a control. Use Button or NavigationLink; the walk only accepts real controls."],
+  [/(?:\.onTapGesture\b|\bTapGesture\b(?=\s*\())(?!\s*\(\s*count\s*:\s*2\b)/, "A tap gesture is not a control. Use Button or NavigationLink; the walk only accepts real controls."],
   // A long press that begins a drag belongs to the drag.
   [/\bLongPressGesture\s*\([^)]*\)(?!\s*\.sequenced\s*\(\s*before\s*:\s*DragGesture\b)|\.onLongPressGesture\b/, "A gesture that looks like a control should be one: Slider, Toggle, .swipeActions or .contextMenu."],
   [/\bDragGesture\s*\(\s*minimumDistance\s*:\s*0(?:\.0*)?\s*[,)]/, "A drag gesture that begins without a movement acts like a button or a slider. Use the real one; to move something, leave out minimumDistance: 0."],
@@ -35,8 +35,14 @@ const HANDMADE = [
 /** Moving something is what a drag gesture is for, and the walk proves that it does. Without that it may be a drawn control. */
 /** @type {[RegExp, string]} */
 const UNDRAGGED = [/\bDragGesture\s*\(/, "Nothing in Walk.swift drags this. If it moves something, use walk.drag there. If it looks like a control, use the real one: Slider, Toggle or .swipeActions."];
-/** Exported for the tests. @returns {[RegExp, string][]} */
-export const handmade = (/** @type {string} */ walk) => (/\.drag\s*\(/.test(codeOnly(walk)) ? HANDMADE : [...HANDMADE, UNDRAGGED]);
+/** The same for a double click, which no control of Apple's stands for outside a list. */
+/** @type {[RegExp, string]} */
+const UNCLICKED = [/\b(?:onTapGesture|TapGesture)\s*\(\s*count\s*:\s*2\b/, "Nothing in Walk.swift double-clicks this. On the Mac, use walk.doubleClick there. Elsewhere use a Button."];
+/** What to look for, given what the walk does. Exported for the tests. @returns {[RegExp, string][]} */
+export const handmade = (/** @type {string} */ walk) => {
+  const does = (/** @type {string} */ action) => new RegExp(`\\.${action}\\s*\\(`).test(codeOnly(walk));
+  return [...HANDMADE, ...(does("drag") ? [] : [UNDRAGGED]), ...(does("doubleClick") ? [] : [UNCLICKED])];
+};
 /** What a Mac walk must never run, because it would show on the user's screen. */
 /** @type {[RegExp, string][]} */
 const VISIBLE = [

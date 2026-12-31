@@ -44,6 +44,25 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
   const wrong = (/** @type {string} */ name) => fs.readFileSync(path.join(fixtures, name), "utf8");
   const copies = () => execFileSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" }).split("\n").filter((line) => line.startsWith(home));
 
+  /** Run while somebody watches the desktop, who must not notice anything. */
+  const unnoticed = async (/** @type {string[]} */ ...args) => {
+    const report = path.join(root, "desktop.json");
+    const watch = spawn(path.join(root, "desktop"), ["Prototype", report], { stdio: ["pipe", "inherit", "inherit"] });
+    const result = await proto(...args);
+    watch.stdin.end();
+    await once(watch, "exit");
+    const desktop = JSON.parse(fs.readFileSync(report, "utf8"));
+    console.log(`desktop during "${args.join(" ")}":`, JSON.stringify(desktop));
+    return { ...result, quiet() {
+      assert.ok(desktop.belowWallpaper > 100, "the watcher saw no window of the prototype at all");
+      assert.deepEqual(desktop.systemDialogs, [], "macOS asked the user for something");
+      assert.equal(desktop.prototypeInFront, 0, "the prototype came to the front");
+      assert.equal(desktop.aboveWallpaper, 0, "a window of the prototype could be seen");
+      // On a Mac somebody works on, the pointer moves anyway.
+      if (process.env.CI) assert.equal(desktop.pointerMoved, 0, "the pointer moved");
+    } };
+  };
+
   before(() => {
     fs.mkdirSync(home);
     fs.symlinkSync(home, path.join(root, "linked-home"));
@@ -69,24 +88,12 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
   });
 
   test("the full check covers small and large windows in light and dark, and nobody notices it", async () => {
-    const report = path.join(root, "desktop.json");
-    const watch = spawn(path.join(root, "desktop"), ["Prototype", report], { stdio: ["pipe", "inherit", "inherit"] });
-    const { code, out } = await proto("check", "calendar");
-    watch.stdin.end();
-    await once(watch, "exit");
+    const { code, out, quiet } = await unnoticed("check", "calendar");
     if (shots && fs.existsSync(path.join(work, "calendar/screens"))) fs.cpSync(path.join(work, "calendar/screens"), path.join(shots, "calendar"), { recursive: true });
     if (shots && code) fs.cpSync(path.join(work, ".cache/calendar/walk"), path.join(shots, "failed"), { recursive: true });
     assert.equal(code, 0, out);
     assert.match(out, /"calendar" is in the collection \(pending\)/);
-
-    const desktop = JSON.parse(fs.readFileSync(report, "utf8"));
-    console.log("desktop during the walk:", JSON.stringify(desktop));
-    assert.ok(desktop.belowWallpaper > 100, "the watcher saw no window of the prototype at all");
-    assert.deepEqual(desktop.systemDialogs, [], "macOS asked the user for something");
-    assert.equal(desktop.prototypeInFront, 0, "the prototype came to the front");
-    assert.equal(desktop.aboveWallpaper, 0, "a window of the prototype could be seen");
-    // On a Mac somebody works on, the pointer moves anyway.
-    if (process.env.CI) assert.equal(desktop.pointerMoved, 0, "the pointer moved");
+    quiet();
 
     const { sets } = JSON.parse(read("calendar/screens/walk.json"));
     assert.deepEqual(Object.keys(sets), SETS);
@@ -99,10 +106,26 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     }
   });
 
-  test("every kind of control works: alerts, submenus, rows, long tables, steppers, text, scrolling", async () => {
-    const { code, out } = await proto("check", "bench", "--light");
+  test("every kind of control works in both sizes: alerts, submenus, rows, long tables, steppers, text, scrolling, keys, dragging", async () => {
+    const { code, out, quiet } = await unnoticed("check", "bench");
     if (shots) fs.cpSync(path.join(work, ".cache/bench"), path.join(shots, "bench"), { recursive: true, filter: (at) => !at.includes("/xcode") });
     assert.equal(code, 0, out);
+    quiet();
+    assert.doesNotMatch(out, /PlanPage\.swift:\d+ {2}handmade: (Nothing in Walk|A drag|A gesture)/);
+
+    const { sets } = JSON.parse(read("bench/screens/walk.json"));
+    const days = SETS.map((set) => {
+      const { screens } = sets[set];
+      const [first, , , , onto] = screens.flatMap((/** @type {any} */ s) => s.actions).filter((/** @type {any} */ a) => a.kind === "drag");
+      const [before, held] = ["plan", "plan--moving"].map((image) => screens.find((/** @type {any} */ s) => s.image === image));
+      // From the page to the picture with the button still down, and on to the result.
+      assert.equal(screens[before.actions.find((/** @type {any} */ a) => a.kind === "drag").to].image, "plan--moving", set);
+      assert.equal(screens[held.actions.find((/** @type {any} */ a) => a.kind === "drop").to].image, "plan--moved", set);
+      assert.equal(first.label, "Varnish the oak, Tue 13 10:00");
+      assert.equal(onto.goal, "Closing day, Thu 15 8:30");
+      return first.end[0] - first.frame[0] - first.frame[2] / 2;
+    });
+    assert.ok(days[2] > days[0] * 1.5, `two days are as wide in the large window as in the small one: ${days}`);
   });
 
   test("eight wrong walks fail, each with its reason", async () => {
