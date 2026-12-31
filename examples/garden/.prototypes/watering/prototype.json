@@ -8,10 +8,20 @@
     {
       "id": "plants",
       "title": "My plants",
+      "howTo": [
+        "Tap a plant to check it",
+        "Type in the search field to find a plant by name or place"
+      ],
       "states": [
         {
           "id": "no-match",
-          "title": "No match"
+          "title": "No match",
+          "howTo": [
+            {
+              "text": "Clear the search field to see all plants again",
+              "appOnly": true
+            }
+          ]
         },
         {
           "id": "empty",
@@ -22,6 +32,10 @@
     {
       "id": "plant",
       "title": "Plant",
+      "howTo": [
+        "Tap Log watering after you watered it",
+        "Tap Remind me later to pick a time"
+      ],
       "states": [
         {
           "id": "remind",
@@ -36,6 +50,9 @@
     {
       "id": "log",
       "title": "Log watering",
+      "howTo": [
+        "Enter the amount and tap Save. The plant then shows it as today's watering"
+      ],
       "states": [
         {
           "id": "error",

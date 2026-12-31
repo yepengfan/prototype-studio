@@ -6,7 +6,9 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { runnerFor } from "../runners/index.mjs";
+import { addQuestion, threadsOf } from "./questions.mjs";
 import { addReview, readHistory, statusOf } from "./reviews.mjs";
+import { isListening, isTold, readTold, requestsOf } from "./waiting.mjs";
 import { TEMPLATE_DIR, UserError, isInside, listPrototypeIds, listSystems, prototypeDir, readPrototype, revisionOf } from "./workspace.mjs";
 
 /** @typedef {import("./workspace.mjs").Workspace} Workspace */
@@ -116,6 +118,7 @@ export function readCollection(/** @type {Workspace} */ ws) {
   const prototypes = [];
   /** @type {{ id: string, error: string }[]} */
   const broken = [];
+  const told = readTold(ws);
   for (const id of listPrototypeIds(ws)) {
     try {
       const info = readPrototype(ws, id);
@@ -147,6 +150,11 @@ export function readCollection(/** @type {Workspace} */ ws) {
         revision,
         status: statusOf(history, revision),
         history,
+        questions: threadsOf(history).map((thread) => ({ ...thread, told: isTold(told, id, thread.last) })),
+        /** Whether an agent has been handed the last review. */
+        told: requestsOf(history).some((request) => "verdict" in request.entry && isTold(told, id, request.key)),
+        /** The version in front of the user: pictures stay those of the last check while the files change. */
+        shown: runner.preview ? revision : info.checked.revision,
         screens,
         /** File type of the screens. */
         picture,
@@ -161,7 +169,7 @@ export function readCollection(/** @type {Workspace} */ ws) {
     }
   }
   prototypes.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return { project: path.basename(ws.project), prototypes, broken };
+  return { project: path.basename(ws.project), prototypes, broken, listening: isListening(ws) };
 }
 
 /** Clickable screenshots, if this prototype has them. */
@@ -225,15 +233,15 @@ export async function startCollection(/** @type {Workspace} */ ws, port = 0) {
   let collection;
   const handle = async (/** @type {http.IncomingMessage} */ request, /** @type {http.ServerResponse} */ response, /** @type {URL} */ url) => {
     response.setHeader("Content-Security-Policy", `default-src 'self'; frame-src http://${HOST}:${preview.port}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`);
-    const review = url.pathname.match(/^\/api\/prototypes\/([^/]+)\/reviews$/);
-    if (request.method === "POST" && review) {
+    const write = url.pathname.match(/^\/api\/prototypes\/([^/]+)\/(reviews|questions)$/);
+    if (request.method === "POST" && write) {
       fromThePage(request);
-      if (!listPrototypeIds(ws).includes(review[1])) throw new HttpError(404, "Not found");
+      if (!listPrototypeIds(ws).includes(write[1])) throw new HttpError(404, "Not found");
       const reviews = path.join(ws.dir, "reviews");
       if (fs.existsSync(reviews) && !isInside(fs.realpathSync(ws.dir), fs.realpathSync(reviews))) throw new HttpError(403, "Outside the prototype folder");
       const body = await readBody(request);
       try {
-        addReview(ws, review[1], body);
+        (write[2] === "reviews" ? addReview : addQuestion)(ws, write[1], body);
       } catch (error) {
         if (error instanceof UserError && error.message === "STALE") throw new HttpError(409, "The prototype changed since it was opened");
         throw error;

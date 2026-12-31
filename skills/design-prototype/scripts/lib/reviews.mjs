@@ -1,6 +1,7 @@
 // Review files live in `.prototypes/reviews/<id>.json`, outside the prototype's
 // own folder, so regenerating a prototype can never lose the user's comments.
-// The file is an append-only list; the status is derived from it.
+// The file is an append-only list; the status is derived from it. Questions and
+// answers are in the same list, see questions.mjs, and never change the status.
 import fs from "node:fs";
 import path from "node:path";
 import { UserError, WORKSPACE_DIR, assertId, prototypeDir, readPrototype, revisionOf, writeJson } from "./workspace.mjs";
@@ -10,12 +11,14 @@ import { UserError, WORKSPACE_DIR, assertId, prototypeDir, readPrototype, revisi
  * @typedef {{ page: string | null, state?: string, set?: string, text: string }} Comment
  * @typedef {{ type: "review", at: string, revision: string, verdict: "approved" | "changes", comments: Comment[] }} Review
  * @typedef {{ type: "revision", at: string, revision: string, note: string }} Revision
+ * @typedef {import("./questions.mjs").Question | import("./questions.mjs").Answer} Talk
+ * @typedef {Review | Revision | Talk} Entry
  * @typedef {"pending" | "changes" | "approved"} Status
  */
 
 const reviewFile = (/** @type {Workspace} */ ws, /** @type {string} */ id) => path.join(ws.dir, "reviews", `${assertId(id)}.json`);
 
-/** @returns {(Review | Revision)[]} */
+/** @returns {Entry[]} */
 export function readHistory(/** @type {Workspace} */ ws, /** @type {string} */ id) {
   const file = reviewFile(ws, id);
   if (!fs.existsSync(file)) return [];
@@ -28,16 +31,61 @@ export function readHistory(/** @type {Workspace} */ ws, /** @type {string} */ i
   throw new UserError(`${WORKSPACE_DIR}/reviews/${id}.json is damaged. Repair it by hand; it holds the user's comments.`);
 }
 
+/** The reviews and revisions, which alone decide the status. @returns {(Review | Revision)[]} */
+export const verdictsOf = (/** @type {Entry[]} */ history) => history.filter((entry) => entry.type === "review" || entry.type === "revision");
+
 /** An approval only covers the revision that was approved. @returns {Status} */
-export function statusOf(/** @type {(Review | Revision)[]} */ history, /** @type {string} */ revision) {
-  const last = history.at(-1);
+export function statusOf(/** @type {Entry[]} */ history, /** @type {string} */ revision) {
+  const last = verdictsOf(history).at(-1);
   if (last?.type !== "review") return "pending";
   if (last.verdict === "changes") return "changes";
   return last.revision === revision ? "approved" : "pending";
 }
 
-const append = (/** @type {Workspace} */ ws, /** @type {string} */ id, /** @type {Review | Revision} */ entry) =>
-  writeJson(reviewFile(ws, id), { history: [...readHistory(ws, id), entry] });
+/**
+ * Add one entry, made from the history as it is on disk. The page's server and the
+ * agent's commands write the same file, so one waits for the other.
+ */
+export function append(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @type {(history: Entry[]) => Entry} */ make) {
+  const lock = path.join(ws.cache, `${assertId(id)}.lock`);
+  fs.mkdirSync(ws.cache, { recursive: true });
+  for (let tries = 0; ; tries++) {
+    try {
+      fs.mkdirSync(lock);
+      break;
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EEXIST") throw error;
+      // Writing takes milliseconds: a lock this old was left behind by a process that died.
+      if (tries > 200) fs.rmSync(lock, { recursive: true, force: true });
+      else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  try {
+    const history = readHistory(ws, id);
+    writeJson(reviewFile(ws, id), { history: [...history, make(history)] });
+  } finally {
+    fs.rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+/** What a comment or question is about, as sent by the page. Refuses what this prototype does not have. */
+export function readTarget(/** @type {Workspace} */ ws, /** @type {import("./workspace.mjs").Prototype} */ info, /** @type {any} */ input) {
+  const page = input?.page ?? null;
+  const found = info.pages.find((p) => p.id === page);
+  if (page !== null && !found) throw new UserError("Refers to an unknown page.");
+  const state = input?.state;
+  if (state !== undefined && !found?.states?.some((s) => s.id === state)) throw new UserError("Refers to an unknown state.");
+  // Which look of a Mac window the user had in front of them.
+  const set = input?.set;
+  if (set !== undefined && !(typeof set === "string" && /^[a-z]+(-[a-z]+)?$/.test(set) && fs.existsSync(path.join(prototypeDir(ws, info.id), "screens", set)))) throw new UserError("Refers to an unknown look.");
+  return { page, ...(state ? { state } : {}), ...(set ? { set } : {}) };
+}
+
+export function readText(/** @type {unknown} */ value) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text || text.length > 5000) throw new UserError("A text needs 1 to 5000 characters.");
+  return text;
+}
 
 /** Record the user's verdict. Only the collection server calls this. */
 export function addReview(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @type {any} */ input) {
@@ -47,31 +95,19 @@ export function addReview(/** @type {Workspace} */ ws, /** @type {string} */ id,
   const current = revisionOf(ws, id);
   if (revision !== current) throw new UserError("STALE");
   if (!Array.isArray(input.comments) || input.comments.length > 100) throw new UserError("Comments must be a list.");
-  const pages = new Map(info.pages.map((page) => [page.id, new Set(page.states?.map((state) => state.id))]));
-  const comments = input.comments.map((/** @type {any} */ comment) => {
-    const page = comment?.page ?? null;
-    const text = typeof comment?.text === "string" ? comment.text.trim() : "";
-    const state = comment?.state;
-    if (page !== null && !pages.has(page)) throw new UserError("Comment refers to an unknown page.");
-    if (state !== undefined && !pages.get(page)?.has(state)) throw new UserError("Comment refers to an unknown state.");
-    // Which look of a Mac window the user had in front of them.
-    const set = comment?.set;
-    if (set !== undefined && !(typeof set === "string" && /^[a-z]+(-[a-z]+)?$/.test(set) && fs.existsSync(path.join(prototypeDir(ws, id), "screens", set)))) throw new UserError("Comment refers to an unknown look.");
-    if (!text || text.length > 5000) throw new UserError("Each comment needs 1 to 5000 characters.");
-    return { page, ...(state ? { state } : {}), ...(set ? { set } : {}), text };
-  });
+  const comments = input.comments.map((/** @type {any} */ comment) => ({ ...readTarget(ws, info, comment), text: readText(comment?.text) }));
   if (verdict === "changes" && comments.length === 0) throw new UserError("Say what should change.");
-  append(ws, id, { type: "review", at: new Date().toISOString(), revision: current, verdict, comments });
+  append(ws, id, () => ({ type: "review", at: new Date().toISOString(), revision: current, verdict, comments }));
 }
 
 /** Send a revised prototype back to the user, with a note on what changed. */
 export function resubmit(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @type {string} */ note) {
   const info = readPrototype(ws, id);
-  const history = readHistory(ws, id);
+  const last = verdictsOf(readHistory(ws, id)).at(-1);
   const revision = revisionOf(ws, id);
   if (!note?.trim()) throw new UserError(`Say what changed: resubmit ${id} --note "..."`);
-  if (history.at(-1)?.type !== "review") throw new UserError(`"${id}" has no review to answer.`);
-  if (history.at(-1)?.revision === revision) throw new UserError(`"${id}" has not changed since the review.`);
+  if (last?.type !== "review") throw new UserError(`"${id}" has no review to answer.`);
+  if (last.revision === revision) throw new UserError(`"${id}" has not changed since the review.`);
   if (info.checked?.revision !== revision) throw new UserError(`Run "check ${id}" first; the current version has not passed.`);
-  append(ws, id, { type: "revision", at: new Date().toISOString(), revision, note: note.trim() });
+  append(ws, id, () => ({ type: "revision", at: new Date().toISOString(), revision, note: note.trim() }));
 }

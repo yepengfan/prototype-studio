@@ -1,6 +1,6 @@
 # prototype-studio
 
-An agent skill that turns a short description into a clickable, multi-page prototype built from a **real** design system, and collects every prototype in a local page where you approve it or ask for changes.
+An agent skill that turns a short description into a clickable, multi-page prototype built from a **real** design system, and collects every prototype in a local page where you approve it, ask for changes or ask how something works.
 
 ![The collection page with three prototypes](docs/collection.png)
 
@@ -9,11 +9,14 @@ An agent skill that turns a short description into a clickable, multi-page proto
 - **iPhone, in SwiftUI.** Apple's own components, or the ones in your project's Swift package. It is built and tapped through in a simulator; you review it as clickable screenshots in light, dark and larger text, without Xcode.
 - **Mac apps, in SwiftUI.** Clicked through on your Mac without a window ever showing, in a small and a large window, light and dark. When you want to feel it, "Open the app" starts the real thing.
 - **Your components first.** The agent lists which of your project's components can be used and which cannot, you choose once, and the checker holds every prototype to it.
+- **Ask during the review.** Each page says how to use it, next to the picture. If that is not enough, ask on the page and read the agent's answer there; one click turns it into a change request.
 - **Separate from your code.** Everything lives in `.prototypes/`; nothing else in the project is touched.
 
 ![An iPhone prototype as clickable screenshots](docs/swiftui.png)
 
 ![A Mac prototype on its review page](docs/swiftui-mac.png)
+
+![Asking a question on the review page](docs/questions.png)
 
 ## Install
 
@@ -49,7 +52,7 @@ The [`skills`](https://github.com/vercel-labs/skills) CLI reports installs and u
 
 ## Use
 
-Ask for something: *"Prototype a flow where support finds an order and refunds it. Web, shadcn."* When you have left comments in the page, tell the agent to handle them. The page is in English or Chinese, following your browser; prototypes are written in the language you use.
+Ask for something: *"Prototype a flow where support finds an order and refunds it. Web, shadcn."* Leave comments or questions in the page. Claude Code can listen while you review and answers by itself; Codex only while you let it wait in its turn. The page always says whether your agent has been told, and if not, gives you the sentence to paste. The page is in English or Chinese, following your browser; prototypes are written in the language you use.
 
 To see it with sample prototypes first:
 

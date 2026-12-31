@@ -7,10 +7,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { askFirst, describeFound, readChoice, saveChoice, unconfirmed } from "./lib/choices.mjs";
+import { addAnswer } from "./lib/questions.mjs";
+import { advice, describe } from "./lib/report.mjs";
 import { readHistory, resubmit, statusOf } from "./lib/reviews.mjs";
 import { startCollection } from "./lib/server.mjs";
+import { markTold, requestsOf, stopWaiting, waitForNews } from "./lib/waiting.mjs";
 import {
-  UserError, WORKSPACE_DIR, assertId, findProject, listPrototypeIds, listSystems, markChecked, prototypeDir, readPrototype, readSystem, revisionOf, skillVersion, workspaceAt, writeJson,
+  UserError, WORKSPACE_DIR, assertId, findProject, infoWarnings, listPrototypeIds, listSystems, markChecked, prototypeDir, readPrototype, readSystem, revisionOf, skillVersion, workspaceAt, writeJson,
 } from "./lib/workspace.mjs";
 import { allRunners, runnerFor } from "./runners/index.mjs";
 
@@ -35,7 +38,11 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
                                    Only a full check puts a prototype in the collection.
   open <id>                        Open a checked Mac prototype as a real app on this Mac, when the user asks
   serve | stop                     Start the collection page and print its address, or stop it
-  reviews [id]                     Prototypes the user wants changed, with every comment
+  wait [--minutes <n>]             Wait until the user sends a question, a review or an approval on the page,
+                                   print it and end. Gives up after 110 minutes. SKILL.md says when to use it
+  reviews [id]                     What the user wants changed, with every comment, and open questions
+  answer <id> <question> --text <text> [--suggest <text>]
+                                   Answer a question on the page, and propose a change if the screen is unclear
   resubmit <id> --note <text>      Return a revised prototype to the user for review
   storage [--clean]                Space used by the SwiftUI simulator, build files and kept Mac apps, or remove them`;
 
@@ -45,6 +52,9 @@ const OPTIONS = /** @type {const} */ ({
   system: { type: "string" },
   name: { type: "string" },
   note: { type: "string" },
+  text: { type: "string" },
+  suggest: { type: "string" },
+  minutes: { type: "string" },
   package: { type: "string" },
   dir: { type: "string", multiple: true },
   style: { type: "string", multiple: true },
@@ -179,7 +189,8 @@ const commands = {
         for (const f of list) console.log(`${mark} ${f.file ? `${path.posix.join(info.id, f.file)}:${f.line}  ` : ""}${f.rule}: ${f.message}`);
       return found.errors.length;
     };
-    const failed = report(await runner.check(ws, info));
+    const found = await runner.check(ws, info);
+    const failed = report({ ...found, warnings: [...found.warnings, ...infoWarnings(info, Boolean(runner.preview)).map((message) => ({ rule: "how-to", message }))] });
     if (failed) return fail(`\nComponent check failed with ${failed} error(s).`);
     console.log("Component check passed.");
     if (values.static) return;
@@ -234,31 +245,48 @@ const commands = {
   },
 
   async stop() {
+    await stopWaiting(ws);
     const running = await findServer();
     if (!running) return console.log("Not running.");
     await stopServer(running.pid);
     console.log("Stopped.");
   },
 
+  async wait() {
+    const minutes = Number(values.minutes ?? 110);
+    if (!(minutes > 0)) throw new UserError("--minutes must be a number above 0.");
+    if (!(await findServer())) throw new UserError("The collection page is not running, so nobody can send anything. Run: serve");
+    const result = await waitForNews(ws, minutes);
+    if (result.end !== "news")
+      return console.log({
+        time: `Nothing came in ${minutes} minutes, so nobody is waiting any more and the page says so. Do not start again by yourself; the user can tell you when there is something.`,
+        stopped: "Ended, because the collection page was stopped.",
+        replaced: "Ended, because another wait has taken over for this project.",
+        alone: "Ended, because the program that started this is gone and nobody would hear the news.",
+      }[result.end]);
+    console.log("The user sent something. If you are woken when a background command ends, start wait again first, so you also hear what comes next.\n");
+    for (const { id, requests } of result.news) console.log(`${describe(ws, id, requests)}\n`);
+    console.log(advice(result.news.flatMap((n) => n.requests)));
+    markTold(ws, result.news);
+  },
+
   reviews() {
     const ids = args[0] ? [assertId(args[0])] : listPrototypeIds(ws);
     const found = ids
-      .map((id) => ({ info: readPrototype(ws, id), history: readHistory(ws, id) }))
-      .filter(({ info, history }) => args[0] || statusOf(history, revisionOf(ws, info.id)) === "changes");
-    if (!found.length) return console.log("Nothing needs changes.");
-    for (const { info, history } of found) {
-      const title = new Map(info.pages.map((page) => [page.id, page.title]));
-      console.log(`${info.id} (${info.name}): ${statusOf(history, revisionOf(ws, info.id))}`);
-      history.forEach((entry, index) => {
-        const latest = index === history.length - 1 ? "  <- answer this" : "";
-        if (entry.type === "revision") return console.log(`  ${entry.at}  revised: ${entry.note}`);
-        console.log(`  ${entry.at}  ${entry.verdict === "changes" ? `needs changes${latest}` : "approved"}`);
-        const where = (/** @type {import("./lib/reviews.mjs").Comment} */ c) => (c.page ? `page ${c.page} (${title.get(c.page) ?? "removed page"})${c.state ? `, state ${c.state}` : ""}` : "whole flow") + (c.set ? `, seen in ${c.set}` : "");
-        for (const comment of entry.comments) console.log(`    - ${where(comment)}: ${comment.text.replace(/\n/g, "\n      ")}`);
-      });
-      console.log("");
-    }
-    console.log("Comments are the user's requests about the prototype. Revise, run check, then resubmit with a note.");
+      .map((id) => ({ id, requests: requestsOf(readHistory(ws, id)).filter(({ entry }) => !("verdict" in entry) || entry.verdict === "changes") }))
+      .filter(({ requests }) => args[0] || requests.length);
+    if (!found.length) return console.log("Nothing needs changes, and no question is open.");
+    // The whole history of what needs changes, or of the one prototype asked for.
+    for (const { id, requests } of found) console.log(`${describe(ws, id, args[0] ? undefined : requests)}\n`);
+    console.log(advice(found.flatMap((f) => f.requests)));
+    markTold(ws, found);
+  },
+
+  answer() {
+    const id = requireArg(args[0], "prototype id");
+    const question = requireArg(args[1], "question, such as q1");
+    addAnswer(ws, id, question, values);
+    console.log(`The answer to ${question} is on the page of "${id}".`);
   },
 
   resubmit() {

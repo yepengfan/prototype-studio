@@ -14,7 +14,13 @@ Needs a Mac with macOS 26 or newer and Xcode 26 or newer, no Apple account, no s
 .prototypes/systems/<system>/Setup.swift   wraps every page: tint, theme, demo models
 ```
 
-Write only these. More Swift files are fine anywhere in the folder; pictures go into an `Assets.xcassets`. `prototype.json` is as for web, with `"platform": "swiftui-mac"` and without `params`. Optional: `"locale": "zh-Hans_CN"` sets the language of system texts and dates; the default is `en_US`.
+Write only these. More Swift files are fine anywhere in the folder; pictures go into an `Assets.xcassets`. `prototype.json` is as for web, with `"platform": "swiftui-mac"` and without `params`. Add `howTo` lines to every page, see [writing-prototypes.md](writing-prototypes.md#prototypejson). Optional: `"locale": "zh-Hans_CN"` sets the language of system texts and dates; the default is `en_US`.
+
+```json
+"howTo": ["Click an event to see its details", { "text": "Press Command-N to add an event", "appOnly": true }]
+```
+
+`"appOnly": true` marks what does not work in the pictures: hovering, resizing, and everything the walk does not do itself, such as a shortcut it never presses. The page shows "Only in the app" beside it. On a Mac these lines matter most, because nobody can see a shortcut or a context menu.
 
 ## Design it for a Mac
 

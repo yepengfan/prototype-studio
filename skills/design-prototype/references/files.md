@@ -3,7 +3,7 @@
 ```
 .prototypes/
   <id>/              one prototype (commit)
-  reviews/<id>.json  the user's comments and your notes, append-only (commit)
+  reviews/<id>.json  the user's comments and questions, your notes and answers, append-only (commit)
   systems/<id>/      design system setup, and the user's choice of components (commit)
   runtime/           preview runtime, refreshed by the skill (commit)
   package.json       tooling and public design systems (commit, with its lock file)
@@ -16,6 +16,9 @@
 - A prototype appears in the collection after its first passing `check`. If its files change after an approval, it goes back to waiting for review.
 - `serve` runs in the background, prints the address, and reuses a server that is already running. `stop` ends it. Use `serve --foreground` if your environment kills background processes.
 - The server listens on 127.0.0.1 only. Prototypes run on a second port, so their code cannot reach the review API. Writes from other origins, or without the token that only the page knows, and paths outside `.prototypes/` are refused.
+- Questions follow the same rules as reviews: same origin and token, at most 5000 characters each, always shown as text. Answers cannot be written from the page, only with `answer`.
+- `wait` watches the review files, not the server, so it survives a restart of the server. There is one per project; a new one ends the old one. It ends on `stop`, after 110 minutes (`--minutes` changes that), and when the program that started it is gone. The server never starts an agent, and nothing leaves this machine.
+- `.cache/waiting.json` exists while an agent waits, and `.cache/told.json` lists what one was handed. The page's "Your agent has been told" comes from these. Losing them only means that something is reported again.
 - "Open the app" on the page can start one thing: the checked Mac app of a prototype in this collection, by its id, on the Mac where the server runs. It never happens by itself.
 - SwiftUI keeps build files of the last three prototypes per platform in `~/Library`. iPhone prototypes add one simulator, about 5 GB, most of it Apple's own files; Mac prototypes add the apps for "Open the app", at most ten. `storage` shows the space, `storage --clean` removes them.
 - If no browser is found, `check` prints the command that installs one. It downloads about 100 MB, so tell the user before running it.
