@@ -208,8 +208,9 @@ struct Area: @unchecked Sendable {
 /// Keyboard shortcuts, from SwiftUI's names to events and to what a menu shows.
 enum Keys {
     /// Keys that lie in the same place on every keyboard.
-    private static let special: [Character: UInt16] = ["\r": 36, "\t": 48, " ": 49, "\u{8}": 51, "\u{7f}": 51, "\u{1b}": 53, "\u{f700}": 126, "\u{f701}": 125, "\u{f702}": 123, "\u{f703}": 124]
-    private static nonisolated let names: [Character: String] = ["\r": "Return", "\t": "Tab", " ": "Space", "\u{8}": "Delete", "\u{7f}": "Delete", "\u{1b}": "Esc", "\u{f700}": "↑", "\u{f701}": "↓", "\u{f702}": "←", "\u{f703}": "→"]
+    private static let special: [Character: UInt16] = ["\r": 36, "\t": 48, " ": 49, "\u{8}": 51, "\u{7f}": 51, "\u{1b}": 53]
+    private static nonisolated let names: [Character: String] = ["\r": "Return", "\t": "Tab", " ": "Space", "\u{8}": "Delete", "\u{7f}": "Delete", "\u{1b}": "Esc", "\u{f700}": "↑", "\u{f701}": "↓", "\u{f702}": "←", "\u{f703}": "→",
+                                                                   "\u{f728}": "Forward Delete", "\u{f729}": "Home", "\u{f72b}": "End", "\u{f72c}": "Page Up", "\u{f72d}": "Page Down", "\u{f739}": "Clear"]
 
     static nonisolated func name(_ key: KeyEquivalent, _ modifiers: EventModifiers) -> String {
         [(EventModifiers.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")].filter { modifiers.contains($0.0) }.map(\.1).joined() + (names[key.character] ?? String(key.character).uppercased())
@@ -223,13 +224,16 @@ enum Keys {
         func press(_ code: UInt16, _ flags: CGEventFlags) -> NSEvent? {
             let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
             event?.flags = flags
-            return event.flatMap(NSEvent.init(cgEvent:))
+            // The codes of Shift and the like make another kind of event, without characters.
+            return event.flatMap(NSEvent.init(cgEvent:)).flatMap { $0.type == .keyDown ? $0 : nil }
         }
         let wanted = String(key.character).lowercased()
         if let code = special[key.character] { return press(code, flags) }
         // Where a letter lies depends on the user's keyboard, and some signs, such as the plus, need Shift.
+        // Arrows, Home, F1 and the like have characters of their own, and codes from 51, among those of the number pad.
+        let codes: ClosedRange<UInt16> = ("\u{f700}"..."\u{f8ff}").contains(key.character) ? 51...127 : 0...50
         for more in [CGEventFlags(), .maskShift] {
-            if let code = (0..<50).first(where: { press($0, more)?.charactersIgnoringModifiers == wanted }) { return press(code, flags.union(more)) }
+            if let code = codes.first(where: { press($0, more)?.charactersIgnoringModifiers == wanted }) { return press(code, flags.union(more)) }
         }
         return nil
     }

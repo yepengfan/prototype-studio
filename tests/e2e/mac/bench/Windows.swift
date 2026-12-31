@@ -19,6 +19,14 @@ struct Windows: Scene {
                 item("Bigger", "+", .command)
                 item("Grain", "g", [.command, .shift])
             }
+            CommandMenu("Turn") {
+                item("Other side", "`", .command)
+                item("First sheet", .home, .command)
+                item("Last sheet", .end, .command)
+                item("Sheet before", .pageUp, .command)
+                item("Next sheet", .pageDown, [])
+                item("Take out", .deleteForward, .command)
+            }
         }
     }
 

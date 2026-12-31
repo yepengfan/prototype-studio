@@ -83,10 +83,11 @@ nonisolated func walk(_ walk: Walk) throws {
     try walk.doubleClick("Stamp")
     try walk.see("Stamped")
 
-    // Menu items, with every way to combine Shift, Option and Control.
+    // Menu items, with every way to combine Shift, Option and Control, and keys only a full keyboard has.
     try walk.restart()
     try walk.click("Notes")
-    for (key, modifiers, name) in [("z", [.command, .shift], "Redo"), ("z", .command, "Undo"), ("o", [.command, .option], "Outline"), ("p", [.command, .option, .shift], "Plain paper"), ("k", [.control, .shift], "Knife"), ("+", .command, "Bigger"), ("G", [.command, .shift], "Grain")] as [(KeyEquivalent, EventModifiers, String)] {
+    for (key, modifiers, name) in [("z", [.command, .shift], "Redo"), ("z", .command, "Undo"), ("o", [.command, .option], "Outline"), ("p", [.command, .option, .shift], "Plain paper"), ("k", [.control, .shift], "Knife"), ("+", .command, "Bigger"), ("G", [.command, .shift], "Grain"),
+                                   ("`", .command, "Other side"), (.home, .command, "First sheet"), (.end, .command, "Last sheet"), (.pageUp, .command, "Sheet before"), (.pageDown, [], "Next sheet"), (.deleteForward, .command, "Take out")] as [(KeyEquivalent, EventModifiers, String)] {
         try walk.shortcut(key, modifiers)
         try walk.see("Last: \(name)")
     }
