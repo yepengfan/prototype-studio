@@ -177,6 +177,7 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     if (shots) fs.cpSync(path.join(project, ".prototypes/.cache/shelf"), path.join(shots, "shelf"), { recursive: true, filter: (at) => !at.includes("/xcode") });
     assert.equal(code, 0, out);
     assert.doesNotMatch(out, /handmade: (Nothing in Walk|A drag)/);
+    assert.match(out, /"Label" did nothing the first time and worked the second/);
     const { sets } = JSON.parse(fs.readFileSync(path.join(project, ".prototypes/.cache/shelf/quick/walk.json"), "utf8"));
     const drags = sets.light.screens.flatMap((/** @type {any} */ s) => s.actions).filter((/** @type {any} */ a) => a.kind === "drag");
     assert.deepEqual(drags.map((/** @type {any} */ a) => [a.label, a.goal]), [["Varnish", undefined], ["Label", "Box"], ["Plane", "Mallet"]]);

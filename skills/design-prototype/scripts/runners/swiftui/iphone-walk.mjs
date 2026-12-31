@@ -76,7 +76,7 @@ export async function record({ build, info, folder, dir, fixed }, wantedSets) {
   }
   const ignored = new Set([...recordings.values()].flatMap((r) => r.ignored ?? []));
   if (crashed && !errors.length) warnings.push({ rule: "walk", message: `The app stopped once and worked the second time. A busy Mac can cause that; if it comes back, look at the page.${log.crash ? ` ${log.crash}` : ""}` });
-  for (const name of ignored) warnings.push({ rule: "walk", message: `"${name}" did nothing on the first tap and worked on the second. A busy simulator can lose a tap; if this comes back, look at the page.` });
+  for (const name of ignored) warnings.push({ rule: "walk", message: `"${name}" did nothing the first time and worked the second. A busy simulator can lose a tap, or need a longer hold before a drag; if this comes back, look at the page or the hold.` });
   return { recordings, errors, warnings, absent: log.absent };
 }
 

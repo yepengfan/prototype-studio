@@ -217,7 +217,8 @@ final class Walk {
         let before = screens[screens.count - 1].pixels
         let at = { (point: CGPoint) in self.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x - screen.minX, dy: point.y - screen.minY)) }
         // It stands still before it is let go, so nothing is thrown.
-        at(CGPoint(x: frame.midX, y: frame.midY)).press(forDuration: max(hold, 0.05), thenDragTo: at(end), withVelocity: .default, thenHoldForDuration: 0.2)
+        let press = { (longer: Double) in at(CGPoint(x: frame.midX, y: frame.midY)).press(forDuration: max(hold, 0.05) + longer, thenDragTo: at(end), withVelocity: .default, thenHoldForDuration: 0.2 + longer / 2) }
+        press(0)
         let rounded = { (numbers: [CGFloat]) in numbers.map { ($0 * 10).rounded() / 10 } }
         var action: [String: Any] = ["kind": "drag", "label": name, "frame": rounded([frame.minX, frame.minY, frame.width, frame.height]), "end": rounded([end.x, end.y])]
         if let goal { action["goal"] = goal }
@@ -226,7 +227,13 @@ final class Walk {
             self.save(self.settle())
             return !Self.alike(before, self.screens[self.screens.count - 1].pixels)
         }
-        guard changed() || wait(until: changed, seconds: 2) else { throw fail("dragging \"\(name)\" changed nothing. Either nothing there can be dragged, the way was too short for it, or it needs a long press first: hold: 0.6", file, line) }
+        if changed() || wait(until: changed, seconds: 2) { return }
+        // A busy simulator can take longer to lift something than the hold lasts. Nothing moved, so it can be done again.
+        if hold > 0 {
+            press(2)
+            if changed() || wait(until: changed, seconds: 2) { return ignored.append(name) }
+        }
+        throw fail("dragging \"\(name)\" changed nothing. Either nothing there can be dragged, the way was too short for it, or it needs a long press first: hold: 0.6", file, line)
     }
 
     /// Lists only create the rows near the screen, so look further down before giving up.
