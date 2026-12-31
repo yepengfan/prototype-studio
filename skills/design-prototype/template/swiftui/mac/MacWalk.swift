@@ -14,14 +14,14 @@ nonisolated final class Walk: @unchecked Sendable {
 
     /// Wait for a page and record its picture. The id is the one in prototype.json.
     func page(_ id: String, file: String = #filePath, line: Int = #line) throws {
-        guard try begin(file, line) else { return }
+        guard try begin(file, line, looking: true) else { return }
         guard wait({ self.marked().contains(id) }) else { throw fail("expected page \"\(id)\", but \(showing())", file, line) }
         name(id, nil)
     }
 
     /// Record the current picture as a state of a page, such as an open sheet or an error.
     func state(_ page: String, _ state: String, file: String = #filePath, line: Int = #line) throws {
-        guard try begin(file, line) else { return }
+        guard try begin(file, line, looking: true) else { return }
         guard wait({ self.marked().contains(page) }) else { throw fail("state \"\(state)\" belongs to page \"\(page)\", but \(showing())", file, line) }
         name(page, state)
     }
@@ -43,6 +43,25 @@ nonisolated final class Walk: @unchecked Sendable {
     func click(_ name: String, file: String = #filePath, line: Int = #line) throws {
         guard try begin(file, line) else { return }
         try press(control(name, file, line), file, line)
+    }
+
+    /// Double-click a row, a control or anything else with a name.
+    func doubleClick(_ name: String, file: String = #filePath, line: Int = #line) throws {
+        guard try begin(file, line) else { return }
+        let node = try control(name, as: .anything, file, line)
+        try hit(node, file, line)
+        let before = settle()
+        for clicks in 1...2 {
+            if let (table, _) = node.row {
+                guard on({ self.post(node, to: table, clicks: clicks) }) else { throw fail("the row \"\(node.name)\" is covered by something else", file, line) }
+            } else {
+                on { Desk.takeClicks(at: node.frame.middle, in: node.window) }
+                post(node.frame.middle, node.window, clicks: clicks)
+            }
+            drain()
+        }
+        try step(["kind": "doubleClick", "label": node.name], file, line)
+        guard changed(since: before) else { throw fail("double-clicking \"\(node.name)\" changed nothing", file, line) }
     }
 
     /// Click a button that opens a menu. The menu shows as a drawing of its real items:
@@ -82,8 +101,8 @@ nonisolated final class Walk: @unchecked Sendable {
         try step(["kind": "closeMenu", "label": ""], file, line)
     }
 
-    /// Press a keyboard shortcut, written as in SwiftUI: `shortcut("n")` is Command-N,
-    /// `shortcut("f", [.command, .shift])`, `shortcut(.escape, [])`.
+    /// Press a keyboard shortcut or a single key, written as in SwiftUI: `shortcut("n")` is Command-N,
+    /// `shortcut("f", [.command, .shift])`, `shortcut(.escape, [])`, `shortcut(.downArrow, [])`.
     func shortcut(_ key: KeyEquivalent, _ modifiers: EventModifiers = .command, file: String = #filePath, line: Int = #line) throws {
         guard try begin(file, line) else { return }
         let text = Keys.name(key, modifiers)
@@ -91,15 +110,24 @@ nonisolated final class Walk: @unchecked Sendable {
             guard let window = Desk.key, let event = Keys.event(key, modifiers, window) else { return false }
             return window.performKeyEquivalent(with: event) || NSApp.mainMenu?.performKeyEquivalent(with: event) == true
         }
-        guard used else { throw fail("nothing reacts to the shortcut \(text)", file, line) }
+        if used { return try step(["kind": "shortcut", "label": text], file, line) }
+        // No button and no menu item has it. Without Command it goes to what has the focus, as a real key does.
+        guard !modifiers.contains(.command) else { throw fail("nothing reacts to the shortcut \(text)", file, line) }
+        let before = settle()
+        on {
+            Desk.unheard = false
+            guard let window = Desk.key, let event = Keys.event(key, modifiers, window) else { return Desk.unheard = true }
+            window.sendEvent(event)
+        }
         try step(["kind": "shortcut", "label": text], file, line)
+        guard !on({ Desk.unheard }), changed(since: before) else { throw fail("nothing reacts to the key \(text). A list or a field needs the focus first: click it", file, line) }
     }
 
     /// Type into a field, found by its label, placeholder or identifier. `replacing` empties
     /// it first; `submit` presses Return afterwards.
     func type(_ text: String, into field: String, replacing: Bool = false, submit: Bool = false, file: String = #filePath, line: Int = #line) throws {
         guard try begin(file, line) else { return }
-        let node = try control(field, fields: true, file, line)
+        let node = try control(field, as: .field, file, line)
         if !focused(node) { try press(node, file, line) }
         guard wait({ self.focused(node) }) else { throw fail("\"\(field)\" did not take the focus", file, line) }
         // Through the text system, as the keyboard does at the end of its way. Single key events lost
@@ -142,11 +170,40 @@ nonisolated final class Walk: @unchecked Sendable {
         try see(name, file: file, line: line)
     }
 
+    /// Drag something onto something else. Both need a name, but they need not be controls. `hold` waits that many
+    /// seconds before it moves, for a drag that begins with a long press. What follows in braces happens
+    /// at the end of the way with the button still down: `{ try walk.state("week", "moving") }`.
+    func drag(_ name: String, to target: String, hold: Double = 0, file: String = #filePath, line: Int = #line, during: (() throws -> Void)? = nil) throws {
+        guard try begin(file, line) else { return }
+        _ = try control(name, as: .anything, file, line)
+        let goal = try control(target, as: .anything, file, line)
+        // Showing the second can have moved the first.
+        let node = try control(name, as: .anything, reveal: false, file, line)
+        guard node.visible, goal.visible else { throw fail("\"\(name)\" and \"\(target)\" are not visible at the same time in this window, so one cannot be dragged to the other", file, line) }
+        guard goal.window === node.window else { throw fail("\"\(name)\" and \"\(target)\" are in different windows, and a walk drags inside one window only", file, line) }
+        try drag(node, to: goal.frame.middle, goal: goal.name, hold, during, file, line)
+    }
+
+    /// Drag something by a distance in points: to the right and down, or with minus to the left and up.
+    /// `distance(from:to:)` measures one that fits both window sizes.
+    func drag(_ name: String, by distance: CGSize, hold: Double = 0, file: String = #filePath, line: Int = #line, during: (() throws -> Void)? = nil) throws {
+        guard try begin(file, line) else { return }
+        let node = try control(name, as: .anything, file, line)
+        try drag(node, to: CGPoint(x: node.frame.midX + distance.width, y: node.frame.midY - distance.height), goal: nil, hold, during, file, line)
+    }
+
+    /// How far it is from the middle of one thing to the middle of another, to the right and down.
+    func distance(from: String, to: String, file: String = #filePath, line: Int = #line) throws -> CGSize {
+        guard try begin(file, line, looking: true) else { return .zero }
+        let (a, b) = (try control(from, as: .anything, reveal: false, file, line), try control(to, as: .anything, reveal: false, file, line))
+        return CGSize(width: b.frame.midX - a.frame.midX, height: a.frame.midY - b.frame.midY)
+    }
+
     // MARK: Checks
 
     /// Wait until a text is on the screen, or fail. Scrolls to it if needed.
     func see(_ text: String, file: String = #filePath, line: Int = #line) throws {
-        guard try begin(file, line) else { return }
+        guard try begin(file, line, looking: true) else { return }
         let search = { self.named(text) }
         guard var found = find(search) else { throw fail("never saw \"\(text)\"", file, line) }
         // Prefer one that shows already.
@@ -157,7 +214,7 @@ nonisolated final class Walk: @unchecked Sendable {
 
     /// Wait until a text is no longer in the app, or fail.
     func gone(_ text: String, file: String = #filePath, line: Int = #line) throws {
-        guard try begin(file, line) else { return }
+        guard try begin(file, line, looking: true) else { return }
         guard wait({ self.named(text).isEmpty }) else { throw fail("\"\(text)\" is still on the screen", file, line) }
         refresh()
     }
@@ -167,16 +224,14 @@ nonisolated final class Walk: @unchecked Sendable {
     @available(*, unavailable, renamed: "click") func tap(_ name: String) throws {}
     @available(*, unavailable, message: "On the Mac, use scroll(.down) or scroll(to:)") func swipe(_ direction: Direction) throws {}
     @available(*, unavailable, message: "On the Mac, click what leads back, or use closeMenu() or shortcut(.escape, [])") func back() throws {}
-    @available(*, unavailable, message: "A Mac walk cannot drag, so it cannot move a slider. The user can, with Open the app") func slide(_ name: String, to position: Double) throws {}
-    @available(*, unavailable, message: "A Mac walk cannot drag. The user can, with Open the app") func drag(_ name: String, to target: String) throws {}
+    @available(*, unavailable, message: "A Mac walk cannot move a slider. The user can, with Open the app") func slide(_ name: String, to position: Double) throws {}
     @available(*, unavailable, message: "A Mac walk cannot hover. The user can, with Open the app") func hover(_ name: String) throws {}
-    @available(*, unavailable, message: "A Mac walk cannot double-click. Offer the same action in a menu or with a button") func doubleClick(_ name: String) throws {}
-    @available(*, unavailable, message: "A Mac walk has no other actions than click, menu, rightClick, type, shortcut and scroll") func other(_ text: String, _ action: () throws -> Void) throws {}
+    @available(*, unavailable, message: "A Mac walk has no other actions than click, doubleClick, menu, rightClick, drag, type, shortcut and scroll") func other(_ text: String, _ action: () throws -> Void) throws {}
 
     // MARK: - Doing it
 
     private func press(_ node: Node, _ file: String, _ line: Int) throws {
-        if node.role == "AXSlider" { throw fail("\"\(node.name)\" is a slider, and a walk cannot drag. The user can move it with Open the app.", file, line) }
+        if node.role == "AXSlider" { throw fail(Self.slider(node), file, line) }
         try hit(node, file, line)
         on { Desk.menu = nil }
         if let (table, row) = node.row {
@@ -195,19 +250,90 @@ nonisolated final class Walk: @unchecked Sendable {
         if on({ Desk.menu != nil }) { throw fail("\"\(node.name)\" opens a menu. Use walk.menu(\"\(node.name)\"), then click an item.", file, line) }
     }
 
+    /// True while a drag has the button down.
+    private var holding = false
+
+    private func drag(_ node: Node, to end: CGPoint, goal: String?, _ hold: Double, _ during: (() throws -> Void)?, _ file: String, _ line: Int) throws {
+        if node.role == "AXSlider" { throw fail(Self.slider(node), file, line) }
+        try hit(node, file, line)
+        let start = node.frame.middle
+        let problem: String? = on {
+            guard node.window.frame.contains(end) else { return "ends outside the window, \(Int(end.x - start.x)) points to the right and \(Int(start.y - end.y)) down. Measure with distance(from:to:), so it fits both window sizes" }
+            if let top = Desk.windows.first(where: { $0.frame.contains(end) }), top !== node.window { return "ends on another window" }
+            return nil
+        }
+        if let problem { throw fail("the drag of \"\(node.name)\" \(problem)", file, line) }
+        let before = settle()
+        var action: [String: Any] = ["kind": "drag", "label": node.name, "frame": inCanvas(node.frame), "end": inCanvas(end)]
+        if let goal { action["goal"] = goal }
+
+        on { if node.window !== Desk.key, node.window.canBecomeKey { node.window.orderFront(nil) } }
+        number += 1
+        on { Desk.takeClicks(at: start, in: node.window) }
+        send(.leftMouseDown, start, node.window)
+        if hold > 0 { Thread.sleep(forTimeInterval: hold) }
+        // As a hand would: many small moves, so that live feedback, snapping and what lies on the way take part.
+        let moves = min(60, max(12, Int(hypot(end.x - start.x, end.y - start.y) / 6)))
+        for i in 1...moves {
+            let part = Double(i) / Double(moves)
+            send(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part), node.window)
+        }
+        // It stands still before it is let go, so nothing is thrown.
+        Thread.sleep(forTimeInterval: 0.1)
+        send(.leftMouseDragged, end, node.window)
+        try alive(file, line)
+        if let during {
+            try step(action, file, line)
+            holding = true
+            try during()
+            holding = false
+            refresh()
+            action = ["kind": "drop", "label": node.name]
+        }
+        send(.leftMouseUp, end, node.window)
+        try step(action, file, line)
+        guard changed(since: before) else { throw fail("dragging \"\(node.name)\" changed nothing. Either nothing there can be dragged, or the way was too short for it. A walk can drag what uses DragGesture.", file, line) }
+    }
+
+    /// Did the last step do anything? What comes a little late still belongs to its picture.
+    private func changed(since before: CGImage?) -> Bool {
+        guard let before else { return true }
+        guard wait({ self.settle().map { !Pictures.same(before, $0) } ?? false }, seconds: 1.5) else { return false }
+        refresh()
+        return true
+    }
+
+    /// One event of a drag.
+    private func send(_ type: NSEvent.EventType, _ place: CGPoint, _ window: NSWindow) {
+        on {
+            guard let event = NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { return }
+            NSApp.postEvent(event, atStart: false)
+        }
+        drain()
+    }
+
+    /// Waits until the app has taken all events. Under load they would pile up, and a drag would lose its steps.
+    private func drain() {
+        let end = Date().addingTimeInterval(2)
+        repeat { Thread.sleep(forTimeInterval: 0.008) } while Date() < end && on({ NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp], until: nil, inMode: .eventTracking, dequeue: false) != nil })
+    }
+
+    private static func slider(_ node: Node) -> String { "\"\(node.name)\" is a slider, and a walk cannot move one. The user can, with Open the app." }
+
     private var number = 0
-    private func post(_ place: CGPoint, _ window: NSWindow) {
+    private func post(_ place: CGPoint, _ window: NSWindow, clicks: Int = 1) {
         on {
             if window !== Desk.key, window.canBecomeKey { window.orderFront(nil) }
             // Into this app's own queue: a control that tracks the mouse finds the button going up there.
-            for event in self.events(place, window) { NSApp.postEvent(event, atStart: false) }
+            for event in self.events(place, window, clicks) { NSApp.postEvent(event, atStart: false) }
         }
     }
 
-    @MainActor private func events(_ place: CGPoint, _ window: NSWindow) -> [NSEvent] {
+    /// `clicks` counts them as macOS does: the second of a double click is a 2.
+    @MainActor private func events(_ place: CGPoint, _ window: NSWindow, _ clicks: Int) -> [NSEvent] {
         number += 1
         return [(NSEvent.EventType.leftMouseDown, Float(1)), (.leftMouseUp, 0)].compactMap { type, pressure in
-            NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: pressure)
+            NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: clicks, pressure: pressure)
         }
     }
 
@@ -223,9 +349,9 @@ nonisolated final class Walk: @unchecked Sendable {
 
     /// Since macOS 27, tables and their headers wait for the real mouse before they accept a click
     /// from the queue, so they get it directly. False if something else lies over the place.
-    @MainActor private func post(_ node: Node, to view: NSView) -> Bool {
+    @MainActor private func post(_ node: Node, to view: NSView, clicks: Int = 1) -> Bool {
         if node.window !== Desk.key, node.window.canBecomeKey { node.window.orderFront(nil) }
-        let events = events(node.frame.middle, node.window)
+        let events = events(node.frame.middle, node.window, clicks)
         guard let root = node.window.contentView?.superview, events.count == 2, let hit = root.hitTest(events[0].locationInWindow), hit.isDescendant(of: view) else { return false }
         // What a window does with a click: first the focus, then the event.
         if view.acceptsFirstResponder { node.window.makeFirstResponder(view) }
@@ -370,8 +496,20 @@ nonisolated final class Walk: @unchecked Sendable {
         return pages.isEmpty ? "no page with .prototypePage(...) is showing" : "the app shows \(pages.map { "\"\($0)\"" }.joined(separator: ", "))"
     }
 
-    private func control(_ name: String, fields: Bool = false, _ file: String, _ line: Int) throws -> Node {
-        let shown = { self.nodes().filter { ((fields ? Self.fields : Self.controls).contains($0.role) || !fields && $0.row != nil) && $0.frame.width > 0 } }
+    private enum Kind { case control, field, anything }
+
+    private func control(_ name: String, as kind: Kind = .control, reveal shows: Bool = true, _ file: String, _ line: Int) throws -> Node {
+        // Not the page or a window: whatever is dragged has a name of its own.
+        let own = { (node: Node) in !node.name.isEmpty && !node.id.hasPrefix(Node.mark) && node.role != "AXWindow" }
+        let rank = { (node: Node) in node.row != nil ? 1 : Self.controls.contains(node.role) ? 0 : 2 }
+        let shown = { self.nodes().filter { node in
+            guard node.frame.width > 0 else { return false }
+            return switch kind {
+            case .control: rank(node) < 2
+            case .field: Self.fields.contains(node.role)
+            case .anything: own(node)
+            }
+        } }
         var several: [Node] = []
         let search = { () -> [Node] in
             let all = shown()
@@ -379,28 +517,31 @@ nonisolated final class Walk: @unchecked Sendable {
             several = []
             // The closest match wins: "Flow" means the button "Flow", not "Morning Flow". And a control wins over the row around it.
             let tests: [(Node) -> Bool] = [
-                { [$0.label, $0.title, $0.id, $0.placeholder, $0.beside].contains { $0.caseInsensitiveCompare(name) == .orderedSame } },
-                { [$0.label, $0.title].contains { $0.lowercased().hasPrefix(name.lowercased()) } },
-                { [$0.label, $0.title].contains { $0.localizedCaseInsensitiveContains(name) } },
+                { [$0.label, $0.title, $0.id, $0.placeholder, $0.beside, $0.words].contains { $0.caseInsensitiveCompare(name) == .orderedSame } },
+                { [$0.label, $0.title, $0.words].contains { $0.lowercased().hasPrefix(name.lowercased()) } },
+                { [$0.label, $0.title, $0.words].contains { $0.localizedCaseInsensitiveContains(name) } },
             ]
-            for rows in [false, true] {
-                for test in tests {
-                    let matches = all.filter { ($0.row != nil) == rows && test($0) }
-                    let own = matches.filter { $0.window === front }
-                    let usable = own.isEmpty ? matches : own
-                    guard !usable.isEmpty else { continue }
-                    if Set(usable.map { NSStringFromRect($0.frame) }).count > 1 { several = usable }
-                    return usable
-                }
+            // Among everything, the closest name counts first: the heading "Thu", not a button that mentions it.
+            let order = kind == .anything ? tests.indices.flatMap { test in (0...2).map { ($0, test) } } : (0...1).flatMap { rank in tests.indices.map { (rank, $0) } }
+            for (wanted, test) in order {
+                let matches = all.filter { rank($0) == wanted && tests[test]($0) }
+                let own = matches.filter { $0.window === front }
+                let usable = own.isEmpty ? matches : own
+                guard !usable.isEmpty else { continue }
+                // A text inside a group of the same name is one thing: the group.
+                if wanted == 2, let whole = usable.first(where: { whole in usable.allSatisfy { whole.frame.insetBy(dx: -1, dy: -1).contains($0.frame) } }) { return [whole] }
+                if Set(usable.map { NSStringFromRect($0.frame) }).count > 1 { several = usable }
+                return usable
             }
             return []
         }
         guard let found = find(search) else {
-            if named(name).contains(where: { $0.role == "AXStaticText" || $0.role == "AXImage" }) { throw fail("\"\(name)\" is on the screen, but it is not a real control. Use Button, Toggle, a list with a selection or another SwiftUI control instead of a tap gesture.", file, line) }
+            if kind != .anything, named(name).contains(where: { $0.role == "AXStaticText" || $0.role == "AXImage" }) { throw fail("\"\(name)\" is on the screen, but it is not a real control. Use Button, Toggle, a list with a selection or another SwiftUI control instead of a tap gesture.", file, line) }
             let names = shown().map(\.name).filter { !$0.isEmpty }.prefix(60).map { "\"\($0)\"" }
-            throw fail("no control named \"\(name)\". On the screen: \(names.isEmpty ? "no controls at all" : names.joined(separator: ", "))", file, line)
+            throw fail("\(kind == .anything ? "nothing" : "no control") named \"\(name)\". On the screen: \(names.isEmpty ? "no controls at all" : names.joined(separator: ", "))", file, line)
         }
         if several.count > 1 { throw fail("\"\(name)\" fits several controls: \(several.prefix(8).map { "\"\($0.name)\"" }.joined(separator: ", "))\(several.count > 8 ? " and \(several.count - 8) more" : ""). Use a longer text or an identifier.", file, line) }
+        guard shows else { return found }
         guard let visible = reveal(found, again: search) else {
             try hit(found, file, line)
             return found
@@ -419,8 +560,9 @@ nonisolated final class Walk: @unchecked Sendable {
 
     /// False while the walk skips to its own part.
     @discardableResult
-    private func begin(_ file: String, _ line: Int) throws -> Bool {
+    private func begin(_ file: String, _ line: Int, looking: Bool = false) throws -> Bool {
         guard part == wanted else { return false }
+        if holding, !looking { throw fail("the mouse button is still down here. During a drag, use only page, state, see, gone and distance.", file, line) }
         // If the app stops, this is where.
         try? JSONSerialization.data(withJSONObject: ["file": file, "line": line]).write(to: folder.appending(path: "place-\(wanted).json"))
         try alive(file, line)
@@ -432,6 +574,7 @@ nonisolated final class Walk: @unchecked Sendable {
         if let what = on({ Desk.refused }) {
             throw fail("this opens \(what), which belongs to macOS and not to the prototype, so a walk cannot show it. End this path one step earlier; the user can try it with Open the app.", file, line)
         }
+        if on({ Desk.carried }) { throw fail("this begins a drag that macOS itself carries out, with the real pointer: .draggable, .onDrag, .onMove in a list, or an NSDraggingSession. A walk can only drag what uses DragGesture. End this path one step earlier; the user can try it with Open the app.", file, line) }
         if let item = on({ Desk.lost }) { throw fail("the menu no longer has \"\(item)\"", file, line) }
         if let pictures, let problem = on({ pictures.problem }) { throw fail(problem, file, line) }
     }
@@ -494,6 +637,11 @@ nonisolated final class Walk: @unchecked Sendable {
         let canvas = on { pictures.canvas }
         let shown = frame.intersection(canvas)
         return [shown.minX - canvas.minX, canvas.maxY - shown.maxY, shown.width, shown.height].map { (Double($0) * 10).rounded() / 10 }
+    }
+
+    private func inCanvas(_ place: CGPoint) -> [Double] {
+        let canvas = on { pictures.canvas }
+        return [place.x - canvas.minX, canvas.maxY - place.y].map { (Double($0) * 10).rounded() / 10 }
     }
 
     // MARK: - Running

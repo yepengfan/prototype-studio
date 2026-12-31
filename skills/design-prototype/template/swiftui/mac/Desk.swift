@@ -18,6 +18,10 @@ enum Desk {
     static var refused: String?
     /// A menu item that was clicked after its menu had changed, so nothing happened.
     static var lost: String?
+    /// The app began a drag that macOS carries out: with a picture under the real pointer, above everything. It was stopped.
+    static var carried = false
+    /// A key that nothing in the window took. A real app would beep.
+    static var unheard = false
     private static var placed = Set<Int>()
 
     // MARK: Methods that are replaced or called
@@ -26,6 +30,10 @@ enum Desk {
     private static let popUp = "_popUpMenuRelativeToRect:inView:width:flags:selectedItemIndexProvider:"
     /// Its other parts have different names from one macOS to the next. Both begin with the menu itself.
     private static let lowestPopUp = "popUpMenu:atLocation:"
+    /// Every drag that macOS would carry out begins in one of these classes, with one of these methods.
+    private static let carriers = ["NSView", "NSWindow", "NSCoreDragManager"]
+    private static let carrying = ["beginDraggingSession", "_beginDraggingSession", "beginTouchDraggingSession", "dragImage:", "dragFile:"]
+    private static let firstClick = "acceptsFirstMouse:"
     private static let setActive = "_setHasActiveAppearance:"
     private static let changedKey = "_windowChangedKeyState"
 
@@ -34,7 +42,8 @@ enum Desk {
     /// Everything the walk relies on that a macOS update could take away, by class.
     private static let needed: [(String, [String])] = [
         ("NSWindow", ["setLevel:", "orderWindow:relativeTo:", "constrainFrameRect:toScreen:", "_hasActiveAppearanceForStandardWindowButton:", "backingScaleFactor", "toggleFullScreen:", "miniaturize:", setActive] + looks),
-        ("NSView", [changedKey]),
+        ("NSResponder", ["noResponderFor:"]),
+        ("NSView", [changedKey, firstClick, "beginDraggingSessionWithItems:event:source:"]),
         ("NSScreen", ["backingScaleFactor"]),
         ("NSApplication", ["isActive", "keyWindow", "mainWindow", "activateIgnoringOtherApps:", "activate", "hide:", "requestUserAttention:", listControls]),
         ("NSMenu", [popUp]),
@@ -50,14 +59,15 @@ enum Desk {
         needed.flatMap { name, methods -> [String] in
             guard let type = NSClassFromString(name) else { return ["the class \(name)"] }
             return methods.filter { class_getInstanceMethod(type, NSSelectorFromString($0)) == nil }.map { "\(name) \($0)" }
-        } + (lowestPopUps.isEmpty ? ["NSCocoaMenuImpl \(lowestPopUp)"] : []) + Pictures.missing
+        } + (methods(of: "NSCocoaMenuImpl", [lowestPopUp]).isEmpty ? ["NSCocoaMenuImpl \(lowestPopUp)"] : []) + carriers.filter { methods(of: $0, carrying).isEmpty }.map { "\($0) \(carrying[0])" } + Pictures.missing
     }
 
-    private static var lowestPopUps: [String] {
+    /// A class's methods whose names begin like this, with what they give back.
+    private static func methods(of type: String, _ beginnings: [String]) -> [(name: String, givesObject: Bool)] {
         var count: UInt32 = 0
-        guard let type = NSClassFromString("NSCocoaMenuImpl"), let list = class_copyMethodList(type, &count) else { return [] }
+        guard let type = NSClassFromString(type), let list = class_copyMethodList(type, &count) else { return [] }
         defer { free(list) }
-        return (0..<Int(count)).map { NSStringFromSelector(method_getName(list[$0])) }.filter { $0.hasPrefix(lowestPopUp) }
+        return (0..<Int(count)).map { (NSStringFromSelector(method_getName(list[$0])), method_getTypeEncoding(list[$0]).map { $0[0] == UInt8(ascii: "@") } ?? false) }.filter { method in beginnings.contains { method.0.hasPrefix($0) } }
     }
 
     private static func replace(_ type: String, _ name: String, _ make: (IMP) -> Any) {
@@ -98,9 +108,23 @@ enum Desk {
 
         // SwiftUI opens every Menu and Picker with the first. Whatever else reaches the lowest level is stopped as well.
         replace("NSMenu", popUp) { _ in { (menu: NSMenu, _: NSRect, _: NSView?, _: Double, _: UInt, _: AnyObject?) in self.menu = menu } as @convention(block) (NSMenu, NSRect, NSView?, Double, UInt, AnyObject?) -> Void }
-        for name in lowestPopUps { replace("NSCocoaMenuImpl", name) { _ in { (_: NSObject, menu: NSMenu) in self.menu = menu } as @convention(block) (NSObject, NSMenu) -> Void } }
+        for (name, _) in methods(of: "NSCocoaMenuImpl", [lowestPopUp]) { replace("NSCocoaMenuImpl", name) { _ in { (_: NSObject, menu: NSMenu) in self.menu = menu } as @convention(block) (NSObject, NSMenu) -> Void } }
+
+        replace("NSResponder", "noResponderFor:") { _ in { (_: NSResponder) in unheard = true } as @convention(block) (NSResponder) -> Void }
+        for carrier in carriers { for (name, givesObject) in methods(of: carrier, carrying) {
+            // Whoever asked for a session gets one that never starts.
+            if givesObject { replace(carrier, name) { _ in { (_: NSObject) in carried = true; return NSDraggingSession() } as @convention(block) (NSObject) -> NSDraggingSession } }
+            else { replace(carrier, name) { _ in { (_: NSObject) in carried = true; return 0 } as @convention(block) (NSObject) -> Int } }
+        } }
 
         refuseWhatLeavesTheApp()
+    }
+
+    /// To macOS every click here is the first into an app that is not in front, and most views leave that one to the
+    /// window. Only controls take it. In front, where the prototype believes to be, all of them would.
+    static func takeClicks(at place: CGPoint, in window: NSWindow) {
+        guard let view = window.contentView?.superview?.hitTest(window.convertPoint(fromScreen: place)), let method = class_getInstanceMethod(object_getClass(view), NSSelectorFromString(firstClick)) else { return }
+        method_setImplementation(method, imp_implementationWithBlock({ (_: NSObject, _: AnyObject?) in true } as @convention(block) (NSObject, AnyObject?) -> Bool))
     }
 
     /// macOS 26 builds the list of controls only when an assistive app is there. The walk is one.

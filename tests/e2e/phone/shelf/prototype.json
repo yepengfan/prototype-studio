@@ -1,0 +1,10 @@
+{
+  "id": "shelf",
+  "name": "Shelf",
+  "description": "Every kind of drag an iPhone walk can do, for the tests.",
+  "platform": "swiftui",
+  "system": "project",
+  "pages": [{ "id": "shelf", "title": "Shelf", "states": [{ "id": "later", "title": "Moved" }] }],
+  "flow": [],
+  "missing": []
+}

@@ -66,7 +66,8 @@ The pictures come from the real app, but not everything in them is proven:
 
 - Open menus are drawn from their real items, so they look slightly different from Apple's.
 - The app only pretends to be the active one. How it looks behind other windows is not shown.
-- Hovering, dragging, resizing, and the open, save and print panels are not in the pictures. Use "Open the app".
+- Hovering, resizing, and the open, save and print panels are not in the pictures. Use "Open the app".
+- Dragging works where the prototype handles it itself, such as moving an event in a week. What macOS carries out with the real pointer does not: `.draggable`, reordering a list, files from the Finder.
 - To stay out of your way, the app replaces some AppKit methods inside itself, a few of them undocumented. A new macOS can break that. Every check tests for it first and stops with a message instead of publishing wrong pictures.
 - While pictures are taken, the app has no network and cannot reach printers, notifications, your location or your Desktop, Documents and Downloads folders, so macOS does not ask you for permissions. An app you open yourself has no such limits.
 

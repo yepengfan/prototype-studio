@@ -76,9 +76,13 @@ nonisolated func walk(_ walk: Walk) throws {
 | `page("id")` | Wait for the page and record its picture. Needed once for every page |
 | `state("page", "state")` | Record the picture of a state. Needed once for every state in `prototype.json` |
 | `click("Save")` | Click a control, a row of a list or table, or the header of a sortable column, by its text, label or identifier. The start of the text is enough |
+| `doubleClick("Team lunch")` | Double-click a row, a control or anything else with a name |
+| `drag("Team lunch", to: "Archive")` | Drag something onto something else. See [Dragging](#dragging) |
+| `drag("Team lunch", by: CGSize(width: 0, height: 22))` | Drag it by a distance in points: right and down, or with minus left and up |
+| `distance(from: "Tue", to: "Wed")` | How far apart two things are, for `drag(_:by:)` |
 | `menu("Options")` | Click a button or picker that opens a menu. Then `click` an item, or `closeMenu()` |
 | `rightClick("Team lunch")` | Open the context menu. Then `click` an item, or `closeMenu()` |
-| `shortcut("n")` | Command-N. Others: `shortcut("f", [.command, .shift])`, `shortcut(.escape, [])` |
+| `shortcut("n")` | Command-N. Others: `shortcut("f", [.command, .shift])`, `shortcut(.escape, [])`. Also single keys: `shortcut(.return, [])`, `shortcut(.downArrow, [])`. A key no button or menu item has goes to what has the focus, so click the list or view first |
 | `type("text", into: "Title")` | Click the field and type. `replacing: true` empties it first, `submit: true` presses Return |
 | `scroll(.down)` | Show what is further down. `in: "text"` picks the area around that text. Nothing happens in a window where everything fits |
 | `scroll(to: "text")` | Seldom needed: `click` and `see` scroll by themselves |
@@ -90,7 +94,30 @@ nonisolated func walk(_ walk: Walk) throws {
 - Do not name controls only one window size shows without looking at `walk.set`.
 - When a control is not found, the error lists the controls on the screen. When a name fits several, use a longer text or an `.accessibilityIdentifier`.
 
-**A walk cannot** drag, hover, resize, move a slider, play sound or video, or use anything that belongs to macOS: open and save panels, printing, sharing, links to other apps, full screen, the menu bar. It stops with an error that says which. End the path one step earlier, and tell the user they can try it with "Open the app".
+### Dragging
+
+```swift
+// One day on, at the same time: the day columns are wider in the large window.
+try walk.drag("Pottery class", by: walk.distance(from: "Tue 13", to: "Wed 14"))
+try walk.see("Pottery class, Wed 14 10:00")
+
+// 15 minutes later, with a picture while the button is still down.
+let hour = try walk.distance(from: "9:00", to: "10:00").height
+try walk.drag("Pottery class", by: CGSize(width: 0, height: hour / 4)) {
+    try walk.state("week", "moving")
+}
+try walk.see("Pottery class, Wed 14 10:15")
+```
+
+- What is dragged needs a name: a text, an `.accessibilityLabel` or an identifier. It need not be a control. For a drawn block such as an event, use `.accessibilityElement(children: .ignore)` and a label that also says where it is now, so that `see` can check the result.
+- The pointer goes from the middle of the one to the middle of the other, through points in between, and rests there before it lets go. `to:` therefore changes both directions; to change only the day or only the time, use `by:`.
+- **The two window sizes need different distances.** Name the target with `to:`, or measure with `distance(from:to:)` between two things that move with the layout, such as two day headings or two hour labels. Write a number of points only where the layout has the same fixed size in both.
+- In braces, with the button still down, only `page`, `state`, `see`, `gone` and `distance` work.
+- `hold: 0.6` waits before moving, for a drag that begins with a long press.
+- A drag that changes nothing is an error. So is one that ends outside the window, or needs two things that do not show at the same time.
+- **Only what the prototype drags itself works in a walk:** `DragGesture`, also inside a `ScrollView`, on a button or after a long press. `.draggable`, `.onDrag`, `.onMove` in a list and AppKit's drag sessions are carried out by macOS with the real pointer. The walk stops there and says so. Do not replace them with a `DragGesture` just for the walk: end the path one step earlier, and tell the user to try it with "Open the app".
+
+**A walk cannot** hover, resize, move a slider, play sound or video, or use anything that belongs to macOS: open and save panels, printing, sharing, links to other apps, full screen, the menu bar. It stops with an error that says which. End the path one step earlier, and tell the user they can try it with "Open the app".
 
 ## Checking
 
@@ -100,7 +127,7 @@ check <id> --light     # plus the walk in light mode, small window: use this whi
 check <id>             # all four sets. Only this puts it in the collection
 ```
 
-The first build takes longest; allow 10 minutes for the command. Errors: compiler errors with file and line; symbols, colours and images that do not exist; components newer than macOS 26; project components the user did not choose; pages and states the walk never recorded; clicks on something that is not a real control; dark mode that stays light.
+The first build takes longest; allow 10 minutes for the command. Errors: compiler errors with file and line; symbols, colours and images that do not exist; components newer than macOS 26; project components the user did not choose; pages and states the walk never recorded; clicks on something that is not a real control; drags that change nothing; dark mode that stays light.
 
 **Open the pictures it lists.** At the small size: cut-off titles, crowded toolbars, columns too narrow for their text. At the large size: stretched forms, empty halves. In dark mode: fixed colours.
 
@@ -108,7 +135,7 @@ The first build takes longest; allow 10 minutes for the command. Errors: compile
 
 ## Open the app
 
-The user can open the real app to drag, hover, type and resize, with the button "Open the app" on the review page or by asking you: `open <id>`. It brings a window to the front, so **run it only when the user asks**, never to check your own work. It opens the version in the pictures. If that build is gone and the files have changed since, it says so: run `check` first. Opened twice, the same app comes to the front.
+The user can open the real app to hover, type, resize and drag freely, with the button "Open the app" on the review page or by asking you: `open <id>`. It brings a window to the front, so **run it only when the user asks**, never to check your own work. It opens the version in the pictures. If that build is gone and the files have changed since, it says so: run `check` first. Opened twice, the same app comes to the front.
 
 ## What the pictures do not prove
 

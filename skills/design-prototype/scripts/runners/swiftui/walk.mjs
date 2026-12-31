@@ -17,7 +17,7 @@ import { requireXcode } from "./tools.mjs";
  * @typedef {import("../../lib/workspace.mjs").Workspace} Workspace
  * @typedef {import("../../lib/workspace.mjs").Prototype} Prototype
  * @typedef {import("../index.mjs").Finding} Finding
- * @typedef {{ kind: "tap" | "type" | "clear" | "swipe" | "scroll" | "rightClick" | "closeMenu" | "shortcut" | "drag" | "drop" | "same" | "other", label: string, frame?: [number, number, number, number], end?: [number, number], goal?: string }} Action  `end` and `goal`: where a drag was let go, as a point and in words.
+ * @typedef {{ kind: "tap" | "type" | "clear" | "swipe" | "scroll" | "rightClick" | "doubleClick" | "closeMenu" | "shortcut" | "drag" | "drop" | "same" | "other", label: string, frame?: [number, number, number, number], end?: [number, number], goal?: string }} Action  `end` and `goal`: where a drag was let go, as a point and in words.
  * @typedef {{ shot: string, page: string, state?: string, named?: boolean, starts?: boolean, key: string, action?: Action }} Step
  * @typedef {{ size: [number, number], brightness: number, screens: Step[] }} Recording
  * @typedef {{ image: string, page: string, state?: string, keys: string[], actions: (Action & { to: number })[] }} Screen

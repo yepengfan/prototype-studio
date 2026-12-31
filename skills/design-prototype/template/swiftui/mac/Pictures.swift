@@ -153,9 +153,15 @@ final class Pictures {
         return Array(UnsafeRawBufferPointer(start: data, count: context.bytesPerRow * height))
     }
 
-    nonisolated private static func alike(_ a: URL, _ b: URL) -> Bool {
-        guard let a = read(a), let b = read(b), a.width == b.width, a.height == b.height, let x = bytes(a, a.width, a.height), let y = bytes(b, b.width, b.height) else { return false }
+    /// Nothing anybody could see is different.
+    nonisolated static func same(_ a: CGImage, _ b: CGImage) -> Bool {
+        guard a.width == b.width, a.height == b.height, let x = bytes(a, a.width, a.height), let y = bytes(b, b.width, b.height) else { return false }
         return alike(x, y, within: 2)
+    }
+
+    nonisolated private static func alike(_ a: URL, _ b: URL) -> Bool {
+        guard let a = read(a), let b = read(b) else { return false }
+        return same(a, b)
     }
 
     nonisolated private static func alike(_ a: [UInt8], _ b: [UInt8], within limit: Float) -> Bool {

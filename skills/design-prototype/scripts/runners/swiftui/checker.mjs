@@ -25,6 +25,7 @@ const HANDMADE = [
   [/\.onTapGesture\b|\bTapGesture\s*\(/, "A tap gesture is not a control. Use Button or NavigationLink; the walk only accepts real controls."],
   // A long press that begins a drag belongs to the drag.
   [/\bLongPressGesture\s*\([^)]*\)(?!\s*\.sequenced\s*\(\s*before\s*:\s*DragGesture\b)|\.onLongPressGesture\b/, "A gesture that looks like a control should be one: Slider, Toggle, .swipeActions or .contextMenu."],
+  [/\bDragGesture\s*\(\s*minimumDistance\s*:\s*0(?:\.0*)?\s*[,)]/, "A drag gesture that begins without a movement acts like a button or a slider. Use the real one; to move something, leave out minimumDistance: 0."],
   [/\bCanvas\s*[({]/, "Canvas draws by hand. If this looks like a component, use the real one."],
   [/\bPath\s*(\(\s*\)\s*)?\{|\b(?:UI|NS)BezierPath\b|\bCGMutablePath\b/, "Path draws by hand. If this looks like an icon or a component, use an SF Symbol or the real one."],
   [/\bUIViewRepresentable\b|\bUIViewControllerRepresentable\b/, "UIKit views are outside this design system. Use a SwiftUI component."],

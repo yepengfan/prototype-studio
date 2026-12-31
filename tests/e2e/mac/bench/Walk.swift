@@ -67,4 +67,52 @@ nonisolated func walk(_ walk: Walk) throws {
     try walk.see("Swatch 38 used")
     try walk.shortcut("k")
     try walk.see("Reached")
+
+    // Rows and other things take a double click. A list that has the focus takes keys, as from a keyboard.
+    try walk.restart()
+    try walk.click("Notes")
+    try walk.click("Sketch")
+    try walk.shortcut(.downArrow, [])
+    try walk.see("Cut list")
+    try walk.shortcut(.return, [])
+    try walk.see("Opened Cut list")
+    try walk.shortcut(.escape, [])
+    try walk.see("Left the list")
+    try walk.doubleClick("Bill")
+    try walk.see("Opened Bill")
+    try walk.doubleClick("Stamp")
+    try walk.see("Stamped")
+
+    // Menu items, with every way to combine Shift, Option and Control.
+    try walk.restart()
+    try walk.click("Notes")
+    for (key, modifiers, name) in [("z", [.command, .shift], "Redo"), ("z", .command, "Undo"), ("o", [.command, .option], "Outline"), ("p", [.command, .option, .shift], "Plain paper"), ("k", [.control, .shift], "Knife"), ("?", .command, "Questions"), ("+", .command, "Bigger"), ("G", [.command, .shift], "Grain")] as [(KeyEquivalent, EventModifiers, String)] {
+        try walk.shortcut(key, modifiers)
+        try walk.see("Last: \(name)")
+    }
+
+    // Dragging: one day on, whatever the size of the window, with the button still down in between.
+    try walk.restart()
+    try walk.click("Plan")
+    try walk.page("plan")
+    try walk.drag("Varnish the oak", by: walk.distance(from: "Tue 13", to: "Thu 15")) {
+        try walk.see("Varnish the oak, Thu 15 10:00")
+        try walk.state("plan", "moving")
+    }
+    try walk.see("Varnish the oak, Thu 15 10:00")
+    try walk.state("plan", "moved")
+    // Steps of 15 minutes. Ten points are not quite one, and snap to it.
+    let hour = try walk.distance(from: "9:00", to: "10:00").height
+    try walk.drag("Varnish", by: CGSize(width: 0, height: hour / 4))
+    try walk.see("Varnish the oak, Thu 15 10:15")
+    try walk.drag("Varnish", by: CGSize(width: 0, height: -hour))
+    try walk.see("Varnish the oak, Thu 15 9:15")
+    try walk.drag("Varnish", by: CGSize(width: 0, height: 10))
+    try walk.see("Varnish the oak, Thu 15 9:30")
+    // Onto something: an event takes the day and the time of another one.
+    try walk.drag("Glue the frame", to: "Closing day")
+    try walk.see("Glue the frame, Thu 15 8:30")
+    // A drag that begins with a long press.
+    try walk.drag("Knob", by: CGSize(width: 40, height: 0), hold: 0.6)
+    try walk.see("Turned")
 }

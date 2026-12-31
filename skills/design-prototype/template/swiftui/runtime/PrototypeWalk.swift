@@ -97,6 +97,28 @@ final class Walk {
         try step(["kind": "swipe", "label": direction.rawValue], file, line)
     }
 
+    /// Drag something onto something else. Both need a name, but they need not be controls. `hold` waits that many
+    /// seconds before it moves: `.draggable` and rows that can be moved begin with a long press.
+    func drag(_ name: String, to target: String, hold: Double = 0, file: String = #filePath, line: Int = #line) throws {
+        let start = try thing(name, file, line)
+        let goal = try thing(target, file, line)
+        guard start.isHittable, goal.isHittable else { throw fail("\"\(name)\" and \"\(target)\" are not visible at the same time on this screen, so one cannot be dragged to the other", file, line) }
+        try drag(start, name, to: CGPoint(x: goal.frame.midX, y: goal.frame.midY), goal: target, hold, file, line)
+    }
+
+    /// Drag something by a distance in points: to the right and down, or with minus to the left and up.
+    /// `distance(from:to:)` measures one that also fits larger text.
+    func drag(_ name: String, by distance: CGSize, hold: Double = 0, file: String = #filePath, line: Int = #line) throws {
+        let start = try thing(name, file, line)
+        try drag(start, name, to: CGPoint(x: start.frame.midX + distance.width, y: start.frame.midY + distance.height), goal: nil, hold, file, line)
+    }
+
+    /// How far it is from the middle of one thing to the middle of another, to the right and down.
+    func distance(from: String, to: String, file: String = #filePath, line: Int = #line) throws -> CGSize {
+        let (a, b) = (try thing(from, reveal: false, file, line).frame, try thing(to, reveal: false, file, line).frame)
+        return CGSize(width: b.midX - a.midX, height: b.midY - a.midY)
+    }
+
     /// Move a slider; 0 is the start and 1 the end.
     func slide(_ name: String, to position: Double, file: String = #filePath, line: Int = #line) throws {
         try control(name, [.slider], file, line).adjust(toNormalizedSliderPosition: position)
@@ -161,6 +183,50 @@ final class Walk {
         }
         if !several.isEmpty { throw fail("\"\(name)\" fits several controls: \(several.map { "\"\($0.label)\"" }.joined(separator: ", ")). Use a longer text or an identifier.", file, line) }
         return element
+    }
+
+    /// Something to drag, or to drag onto: whatever has this name, a control or not.
+    private func thing(_ name: String, reveal shows: Bool = true, _ file: String, _ line: Int) throws -> XCUIElement {
+        place = (file, line)
+        var found: XCUIElement?
+        var several: [String] = []
+        let search = {
+            for format in ["label ==[c] %@ OR identifier == %@", "label BEGINSWITH[c] %@", "label CONTAINS[c] %@"] {
+                let count = format.components(separatedBy: "%@").count - 1
+                let named = NSPredicate(format: "elementType != %d AND NOT identifier BEGINSWITH 'prototype-page-' AND (\(format))", argumentArray: [XCUIElement.ElementType.application.rawValue] + Array(repeating: name, count: count))
+                let matches = self.app.descendants(matching: .any).matching(named).allElementsBoundByIndex.filter { !$0.frame.isEmpty }
+                // A text inside a group of the same name is one thing: the group.
+                guard let largest = matches.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { continue }
+                let whole = largest.frame.insetBy(dx: -1, dy: -1)
+                several = matches.allSatisfy { whole.contains($0.frame) } ? [] : matches.map(\.label)
+                found = largest
+                return true
+            }
+            return false
+        }
+        guard wait(until: search, seconds: 1.5) || scrolled(to: search) || wait(until: search), let element = found else { throw fail("nothing named \"\(name)\" is on the screen", file, line) }
+        if !several.isEmpty { throw fail("\"\(name)\" fits several things: \(several.prefix(8).map { "\"\($0)\"" }.joined(separator: ", ")). Use a longer text or an identifier.", file, line) }
+        if shows { try reveal(element, name, file, line) }
+        return element
+    }
+
+    private func drag(_ element: XCUIElement, _ name: String, to end: CGPoint, goal: String?, _ hold: Double, _ file: String, _ line: Int) throws {
+        let (frame, screen) = (element.frame, app.frame)
+        guard screen.contains(end) else { throw fail("the drag of \"\(name)\" ends outside the screen, \(Int(end.x - frame.midX)) points to the right and \(Int(end.y - frame.midY)) down. Measure with distance(from:to:), so it fits every size.", file, line) }
+        save(settle())
+        let before = screens[screens.count - 1].pixels
+        let at = { (point: CGPoint) in self.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x - screen.minX, dy: point.y - screen.minY)) }
+        // It stands still before it is let go, so nothing is thrown.
+        at(CGPoint(x: frame.midX, y: frame.midY)).press(forDuration: max(hold, 0.05), thenDragTo: at(end), withVelocity: .default, thenHoldForDuration: 0.2)
+        let rounded = { (numbers: [CGFloat]) in numbers.map { ($0 * 10).rounded() / 10 } }
+        var action: [String: Any] = ["kind": "drag", "label": name, "frame": rounded([frame.minX, frame.minY, frame.width, frame.height]), "end": rounded([end.x, end.y])]
+        if let goal { action["goal"] = goal }
+        try step(action, file, line)
+        let changed = {
+            self.save(self.settle())
+            return !Self.alike(before, self.screens[self.screens.count - 1].pixels)
+        }
+        guard changed() || wait(until: changed, seconds: 2) else { throw fail("dragging \"\(name)\" changed nothing. Either nothing there can be dragged, the way was too short for it, or it needs a long press first: hold: 0.6", file, line) }
     }
 
     /// Lists only create the rows near the screen, so look further down before giving up.

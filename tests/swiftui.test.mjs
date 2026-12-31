@@ -49,6 +49,9 @@ test("a drag gesture is only suspicious when the walk drags nothing", () => {
   assert.deepEqual(found("block.gesture(DragGesture(minimumDistance: 4))", drag), []);
   assert.deepEqual(found("LongPressGesture(minimumDuration: 0.3).sequenced(before: DragGesture())", drag), []);
   assert.match(found("knob.gesture(DragGesture())", 'try walk.click("Save") // walk.drag("x", to: "y")').join(), /^Nothing in Walk\.swift drags this/);
+  // A slider or a button drawn by hand stays one, even if the walk drags it.
+  for (const page of ["DragGesture(minimumDistance: 0)", "DragGesture(minimumDistance: 0.0, coordinateSpace: .local)"]) assert.match(found(page, drag).join(), /^A drag gesture that begins without a movement/);
+  assert.deepEqual(found("DragGesture(minimumDistance: 0.5)", drag), []);
   for (const page of ["LongPressGesture().onEnded { _ in }", "row.onLongPressGesture { }", "Text(name).onTapGesture { }"]) assert.equal(found(page, drag).length, 1, page);
 });
 

@@ -7,7 +7,8 @@
   "pages": [
     { "id": "tools", "title": "Tools", "states": [{ "id": "alert", "title": "Alert" }, { "id": "menu", "title": "Submenu" }] },
     { "id": "stock", "title": "Stock" },
-    { "id": "notes", "title": "Notes" }
+    { "id": "notes", "title": "Notes" },
+    { "id": "plan", "title": "Plan", "states": [{ "id": "moving", "title": "While dragging" }, { "id": "moved", "title": "Moved" }] }
   ],
   "flow": [{ "from": "tools", "to": "stock", "action": "Choose Stock" }, { "from": "tools", "to": "notes", "action": "Choose Notes" }],
   "missing": []

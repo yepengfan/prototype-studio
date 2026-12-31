@@ -133,13 +133,19 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
       "this opens the print panel",
       "this opens full screen",
       "Fatal error: on purpose",
-      '"Level" is a slider, and a walk cannot drag',
+      '"Level" is a slider, and a walk cannot move one',
       '"Only a text" is on the screen, but it is not a real control',
       '"Arrange" opens a menu. Use walk.menu("Arrange")',
       '"Empty the shelf" opened no menu',
       "nothing reacts to the shortcut ⌘J",
       "this area cannot scroll further down",
       '"Board" fits several controls',
+      'dragging "Closing day, Thu 15 8:30" changed nothing',
+      "this begins a drag that macOS itself carries out",
+      'the drag of "Glue the frame, Mon 12 9:00" ends outside the window, 3000 points to the right',
+      "the mouse button is still down here",
+      'nothing named "Sand the table"',
+      "nothing reacts to the key Esc",
     ]) assert.ok(out.includes(reason), `${reason}\n\n${out}`);
   });
 
@@ -253,9 +259,9 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
   });
 
   test("an action a Mac walk does not have is explained by the compiler", async () => {
-    const { code, out } = await replaced({ "bench/Walk.swift": read("bench/Walk.swift").replace('try walk.click("Stock")', 'try walk.drag("Stock", to: "Notes")') }, "check", "bench", "--static");
+    const { code, out } = await replaced({ "bench/Walk.swift": read("bench/Walk.swift").replace('try walk.click("Stock")', 'try walk.hover("Stock")') }, "check", "bench", "--static");
     assert.equal(code, 1, out);
-    assert.match(out, /Walk\.swift:\d+ {2}compiler: 'drag\(_:to:\)' is unavailable: A Mac walk cannot drag\. The user can, with Open the app/);
+    assert.match(out, /Walk\.swift:\d+ {2}compiler: 'hover' is unavailable: A Mac walk cannot hover\. The user can, with Open the app/);
   });
 
   test("if macOS lacks a method the walk needs, it says which one and shows nothing", async () => {

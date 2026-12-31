@@ -140,6 +140,24 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     assert.deepEqual(simulator(bystander), other);
   });
 
+  test("a walk drags by a distance, onto something and in a list, and says so when nothing moved", async () => {
+    const shelf = path.join(project, ".prototypes/shelf");
+    fs.cpSync(path.join(repo, "tests/e2e/phone/shelf"), shelf, { recursive: true });
+    const { code, out } = await proto("check", "shelf", "--light");
+    if (shots) fs.cpSync(path.join(project, ".prototypes/.cache/shelf"), path.join(shots, "shelf"), { recursive: true, filter: (at) => !at.includes("/xcode") });
+    assert.equal(code, 0, out);
+    assert.doesNotMatch(out, /handmade: (Nothing in Walk|A drag)/);
+    const { sets } = JSON.parse(fs.readFileSync(path.join(project, ".prototypes/.cache/shelf/quick/walk.json"), "utf8"));
+    const drags = sets.light.screens.flatMap((/** @type {any} */ s) => s.actions).filter((/** @type {any} */ a) => a.kind === "drag");
+    assert.deepEqual(drags.map((/** @type {any} */ a) => [a.label, a.goal]), [["Varnish", undefined], ["Label", "Box"], ["Plane", "Mallet"]]);
+    for (const { frame, end } of drags) assert.ok(frame.length === 4 && end.length === 2, JSON.stringify(drags));
+
+    fs.copyFileSync(path.join(repo, "tests/e2e/phone/wrong-shelf.swift"), path.join(shelf, "Walk.swift"));
+    const wrong = await proto("check", "shelf", "--light");
+    assert.equal(wrong.code, 1, wrong.out);
+    assert.match(wrong.out, /Walk\.swift:7 {2}walk: \[light\] dragging "Nothing stored" changed nothing/);
+  });
+
   test("storage shows what is used and removes it", async () => {
     assert.match((await proto("storage")).out, /MB|GB/);
     assert.equal((await proto("storage", "--clean")).code, 0);
