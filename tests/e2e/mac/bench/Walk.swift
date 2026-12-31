@@ -99,6 +99,8 @@ nonisolated func walk(_ walk: Walk) throws {
     try walk.drag("Varnish the oak", by: walk.distance(from: "Tue 13", to: "Thu 15")) {
         try walk.see("Varnish the oak, Thu 15 10:00")
         try walk.state("plan", "moving")
+        // Standing still for a while must not make it miss the end.
+        Thread.sleep(forTimeInterval: 2)
     }
     try walk.see("Varnish the oak, Thu 15 10:00")
     try walk.state("plan", "moved")

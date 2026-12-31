@@ -308,11 +308,15 @@ nonisolated final class Walk: @unchecked Sendable {
     @MainActor private final class Press { var begun = false, done = false }
     private var press: Press?
 
-    /// One event of a drag or a double click, handed to the app directly: on macOS 26 a DragGesture gets nothing from
-    /// the app's queue. Some views keep a press until the button goes up, and take the rest from the queue themselves.
+    /// Through the app's queue, a DragGesture of macOS 26 gets nothing. Handed over directly, one of macOS 27 misses
+    /// the button going up when the mouse stood still for a second before.
+    private static let queues = if #available(macOS 27, *) { true } else { false }
+
+    /// One event of a drag or a double click. Handed over directly, some views keep the press until the button goes
+    /// up, and take the rest from the queue themselves.
     private func send(_ type: NSEvent.EventType, _ place: CGPoint, _ window: NSWindow, clicks: Int = 1) {
         let kept = press
-        let queue = type != .leftMouseDown && kept.map { press in on { !press.done } } ?? false
+        let queue = Self.queues || type != .leftMouseDown && kept.map { press in on { !press.done } } ?? false
         let sent = on { Press() }
         on {
             guard let event = NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1) else { return sent.begun = true }
