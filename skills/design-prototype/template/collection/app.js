@@ -1,6 +1,9 @@
-import { createClicks, setName } from "./clicks.js";
-import { fill, h, option, screenUrl } from "./dom.js";
+import { createClicks } from "./clicks.js";
+import { fill, h, option, screenUrl, sync } from "./dom.js";
+import { createQuestions, questionMarks } from "./questions.js";
+import { createReview } from "./review.js";
 import { locale, t } from "./strings.js";
+import { pageTitle } from "./target.js";
 
 document.documentElement.lang = locale;
 const app = document.getElementById("app");
@@ -10,6 +13,9 @@ const SIZES = {
 };
 
 const time = (iso) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+/** Shown when the server is gone. The page stays, with everything the user typed. */
+const offline = h("p", { className: "alert offline", role: "alert", hidden: true }, t.offline);
+document.body.prepend(offline);
 const badge = (status) => h("span", { className: `badge ${status}` }, t.status[status]);
 
 /** Only this page knows the token, so no other website can approve a prototype or open an app. */
@@ -27,29 +33,80 @@ let filter = "all";
 /** The open detail view; kept alive so a refresh never reloads the prototype. */
 let detail = null;
 
+/** The last answer of the server, to do nothing when nothing has changed. */
+let loaded = "";
+/** Counts writes, so a slower, older answer cannot undo what one just showed. */
+let writes = 0;
+
 async function load() {
+  try {
+    if (!(await refresh())) throw new Error("No collection");
+  } catch {
+    if (!data) fill(app, h("div", { className: "notice" }, h("p", {}, t.loadFailed), h("button", { className: "button", onclick: load }, t.retry)));
+  }
+}
+
+/** Pick up what the agent did. Safe at any moment, also while the user types. */
+async function refresh() {
+  const before = writes;
+  let text;
   try {
     const response = await fetch("/api/collection");
     if (!response.ok) throw new Error(String(response.status));
-    data = await response.json();
-    render();
+    text = await response.text();
   } catch {
-    detail = null;
-    fill(app, h("div", { className: "notice" }, h("p", {}, t.loadFailed), h("button", { className: "button", onclick: load }, t.retry)));
+    offline.hidden = !data;
+    return false;
   }
+  offline.hidden = true;
+  if (before !== writes) return true;
+  if (text === loaded) detail?.tick();
+  else {
+    loaded = text;
+    data = JSON.parse(text);
+    render();
+  }
+  return true;
 }
+
+/** What the review form and the questions need of this page. */
+const api = {
+  project: () => data.project,
+  listening: () => data.listening && offline.hidden,
+  time,
+  post,
+  refresh,
+  /** The collection as the server returned it after a write. */
+  accept(next) {
+    writes++;
+    loaded = "";
+    data = { ...data, ...next };
+    render();
+  },
+};
 
 function render() {
   const id = location.hash.match(/^#\/p\/([a-z0-9-]+)$/)?.[1];
   const prototype = id && data.prototypes.find((p) => p.id === id);
   if (prototype && detail?.id === id) return detail.update(prototype);
+  // The agent is in the middle of a change. Keep the page, and what the user is typing.
+  if (id && detail?.id === id && data.broken.some((b) => b.id === id)) return detail.update(null);
+  const arrived = detail || !app.querySelector(".top");
   detail = null;
-  window.scrollTo(0, 0);
-  if (!id) return renderList();
-  if (!prototype) return fill(app, h("div", { className: "notice" }, h("p", {}, t.notFound), h("a", { href: "#/" }, t.back)));
+  if (!id) {
+    if (arrived) show();
+    return renderList();
+  }
+  if (!prototype) return show(h("div", { className: "notice" }, h("p", {}, t.notFound), h("a", { href: "#/" }, t.back)));
   detail = createDetail(prototype);
-  fill(app, detail.root);
+  show(detail.root);
   detail.layout();
+}
+
+/** Another view, from its top. */
+function show(...view) {
+  app.replaceChildren(...view);
+  window.scrollTo(0, 0);
 }
 
 // ---- List ----
@@ -74,7 +131,7 @@ function card(p) {
   const cover = p.screens[size]?.find((name) => name === p.pages[0].id) ?? p.screens[size]?.[0];
   return h("a", { className: "card", href: `#/p/${p.id}` },
     h("div", { className: `cover ${{ web: "web", "swiftui-mac": "window" }[p.platform] ?? "mobile"}` }, cover ? h("img", { src: screenUrl(p, size, cover), alt: t.screenshotAlt(p.name, t.sizes[size] ?? t.sets[size.split("-")[0]]) }) : h("span", { className: "muted" }, t.noScreenshot)),
-    h("div", { className: "card-body" }, h("div", { className: "card-title" }, h("h2", {}, p.name), badge(p.status)), facts(p)));
+    h("div", { className: "card-body" }, h("div", { className: "card-title" }, h("h2", {}, p.name), badge(p.status)), questionMarks(data.project, p), facts(p)));
 }
 
 const facts = (p) =>
@@ -89,6 +146,8 @@ const facts = (p) =>
 
 function createDetail(initial) {
   let p = initial;
+  /** What is on show. While the agent changes the files, that stays the last version that passed. */
+  let shown = initial;
   let page = p.pages[0].id;
   /** "" is the page as it opens; null is a moment between two named screens. */
   let state = "";
@@ -98,27 +157,35 @@ function createDetail(initial) {
   const pageBar = h("div", { className: "tabs", role: "group", "aria-label": t.pages });
   const heading = h("div", { className: "detail-title" });
   const about = h("div", {});
+  const howTo = createHowTo();
+  const drawPanels = () => {
+    review.draw();
+    questions.draw();
+  };
   const moved = (nextPage, nextState) => {
     [page, state] = [nextPage, nextState];
     draw();
-    panel.draw();
+    drawPanels();
   };
-  const viewer = p.live ? createLive(() => p, () => ({ page, state }), moved) : createRecorded(() => p, moved);
-  const opener = createOpener(() => p);
-  const panel = createReview(() => p, () => ({ page, state }), () => viewer.look?.());
+  const viewer = p.live ? createLive(() => shown, () => ({ page, state }), moved) : createRecorded(() => shown, moved);
+  const opener = createOpener(() => shown);
+  const look = () => viewer.look?.();
+  const review = createReview(api, () => p, () => ({ page, state }), look);
+  const questions = createQuestions(api, () => p, () => ({ page, state, version: shown.shown }), look, review.write);
 
   function open(nextPage, nextState = "") {
     [page, state] = [nextPage, nextState];
     viewer.open(page, state);
     draw();
-    panel.draw();
+    drawPanels();
   }
 
   function draw() {
-    fill(pageBar, ...p.pages.map((x) => option(x.title, x.id === page, () => open(x.id))));
-    const states = p.pages.find((x) => x.id === page)?.states ?? [];
+    fill(pageBar, ...shown.pages.map((x) => option(x.title, x.id === page, () => open(x.id))));
+    const states = shown.pages.find((x) => x.id === page)?.states ?? [];
     stateBar.hidden = states.length === 0;
     fill(stateBar, h("span", { className: "muted" }, t.states), ...[{ id: "", title: t.defaultState }, ...states].map((s) => option(s.title, s.id === state, () => open(page, s.id))));
+    howTo.draw(shown, page, state);
     viewer.draw();
     layout();
   }
@@ -126,24 +193,24 @@ function createDetail(initial) {
   /** Show the chosen size in full, scaled down when the window is smaller. */
   function layout() {
     const room = viewer.stage.clientWidth;
-    if (room) viewer.layout(room, window.innerHeight - 220);
+    if (room) viewer.layout(room, window.innerHeight - 220 - howTo.root.offsetHeight);
   }
 
   function info() {
-    fill(heading, h("h1", {}, p.name), badge(p.status));
-    fill(about,
+    sync(heading, [p.name, p.status], () => [h("h1", {}, p.name), badge(p.status)]);
+    sync(about, [p.name, p.description, p.missing, p.flow, p.pages, p.updatedAt, p.system], () => [
       facts(p),
       p.description && h("p", { className: "description" }, p.description),
       p.missing.length > 0 && h("section", {}, h("h3", {}, t.missing), h("ul", { className: "plain" }, p.missing.map((m) => h("li", {}, h("strong", {}, m.name), h("span", {}, m.note))))),
       p.flow.length > 0 && h("section", {}, h("h3", {}, t.flow), h("ol", { className: "plain" }, p.flow.map((f) => h("li", {}, h("strong", {}, `${pageTitle(p, f.from)} → ${pageTitle(p, f.to)}`), h("span", {}, f.action))))),
-    );
+    ]);
   }
 
   const root = h("div", { className: "detail" },
     h("header", { className: "detail-head" }, h("a", { className: "back", href: "#/" }, `← ${t.back}`), heading),
     h("div", { className: "columns" },
-      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, viewer.controls, p.open && opener.button), opener.message, stateBar, viewer.stage, viewer.next, p.open && h("p", { className: "muted recorded" }, t.recordedWindow)),
-      h("aside", { className: "side" }, panel.root, h("section", { className: "box" }, h("h2", {}, t.about), about))));
+      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, viewer.controls, p.open && opener.button), opener.message, stateBar, howTo.root, viewer.stage, viewer.next, p.open && h("p", { className: "muted recorded" }, t.recordedWindow)),
+      h("aside", { className: "side" }, review.root, questions.root, review.history, h("section", { className: "box" }, h("h2", {}, t.about), about))));
   info();
   if (p.walk) viewer.open(page, state);
   draw();
@@ -152,16 +219,45 @@ function createDetail(initial) {
     id: p.id,
     root,
     layout,
+    /** Nothing new, but time has passed. */
+    tick: questions.draw,
+    /** @param next  Null while its files cannot be read. */
     update(next) {
-      const changed = next.revision !== p.revision;
-      p = next;
-      const current = p.pages.find((x) => x.id === page);
-      if (!current) [page, state] = [p.pages[0].id, ""];
-      else if (state && !current.states?.some((x) => x.id === state)) state = "";
-      if (changed) viewer.update(page, state);
+      p = next ?? { ...p, checked: false };
       info();
-      draw();
-      panel.draw();
+      if (p.checked) {
+        const changed = p.revision !== shown.revision || !shown.checked;
+        shown = p;
+        if (changed) {
+          const now = p.pages.find((x) => x.id === page);
+          if (!now) [page, state] = [p.pages[0].id, ""];
+          else if (state && !now.states?.some((x) => x.id === state)) state = "";
+          viewer.update(page, state);
+          draw();
+          review.updated();
+        }
+      }
+      drawPanels();
+    },
+  };
+}
+
+/** What can be done on the page or state on show, next to the picture. */
+function createHowTo() {
+  const root = h("section", { className: "howto", "aria-label": t.howTo });
+  const line = (p, how) => {
+    const { text, appOnly } = typeof how === "string" ? { text: how } : how;
+    return h("li", {}, text, appOnly && !p.live && [" ", h("span", { className: "mark" }, p.open ? t.onlyInApp : t.notInPictures)]);
+  };
+  return {
+    root,
+    draw(p, page, state) {
+      const parts = p.pages.flatMap((x) => [{ at: x.id, howTo: x.howTo }, ...(x.states ?? []).map((s) => ({ at: `${x.id}/${s.id}`, howTo: s.howTo }))]).filter((part) => part.howTo);
+      root.hidden = !parts.length;
+      // All of them lie in one place, so its height, and with it the picture, never moves.
+      sync(root, parts, () => parts.map((part) => h("div", { "data-at": part.at }, h("h3", {}, t.howTo), h("ul", {}, part.howTo.map((how) => line(p, how))))));
+      const at = parts.some((part) => part.at === `${page}/${state}`) ? `${page}/${state}` : page;
+      for (const box of root.children) box.classList.toggle("on", box.dataset.at === at);
     },
   };
 }
@@ -188,7 +284,7 @@ function createOpener(current) {
       if (response.ok) return say(t.opened);
       const { code } = await response.json();
       say(response.status === 409 && !code ? t.stale : (t.openFailed[code] ?? t.openFailed.failed), true);
-      if (response.status === 409 && !code) load();
+      if (response.status === 409 && !code) refresh();
     } catch {
       say(t.openFailed.failed, true);
     } finally {
@@ -279,135 +375,10 @@ function createRecorded(current, moved) {
   return { ...clicks, open: clicks.show };
 }
 
-const pageTitle = (p, id) => p.pages.find((x) => x.id === id)?.title ?? id;
-const stateTitle = (p, page, id) => p.pages.find((x) => x.id === page)?.states?.find((x) => x.id === id)?.title ?? id;
-/** What a comment is about, in words. */
-const target = (p, { page, state, set }) => (!page ? t.wholeFlow : state ? `${pageTitle(p, page)}: ${stateTitle(p, page, state)}` : pageTitle(p, page)) + (set ? ` (${setName(set)})` : "");
-
-// ---- Review ----
-
-function createReview(current, viewed, look) {
-  const key = `draft:${data.project}:${current().id}`;
-  // Drafts survive a reload; losing typed comments is worse than a stale one.
-  let draft = { comments: [], text: "", page: "", state: "", ...JSON.parse(localStorage.getItem(key) ?? "{}") };
-  let message = "";
-  let failed = false;
-  /** A message belongs to one point in the history; the agent's answer retires it. */
-  let messageAt = 0;
-  let sending = false;
-  /** With clickable screens a new comment is about the one on show, until the user picks or types. */
-  let picked = false;
-  const follow = () => {
-    if (current().live || picked || draft.text.trim()) return;
-    const { page, state } = viewed();
-    [draft.page, draft.state] = [page, state ?? ""];
-  };
-  const saveDraft = () => localStorage.setItem(key, JSON.stringify(draft));
-  const root = h("section", { className: "box review" });
-  const textarea = h("textarea", { rows: 4, id: "comment", placeholder: t.commentPlaceholder, value: draft.text, oninput: () => (Object.assign(draft, { text: textarea.value, set: look() }), saveDraft()) });
-
-  const pending = () => [...draft.comments, ...(draft.text.trim() ? [{ page: draft.page || null, ...(draft.state ? { state: draft.state } : {}), ...(draft.set ? { set: draft.set } : {}), text: draft.text.trim() }] : [])];
-  const say = (text, bad = false) => {
-    message = text;
-    failed = bad;
-    messageAt = current().history.length;
-    draw();
-  };
-
-  async function submit(verdict) {
-    const p = current();
-    const comments = pending();
-    if (verdict === "changes" && !comments.length) {
-      say(t.needComment, true);
-      return textarea.focus();
-    }
-    sending = true;
-    draw();
-    try {
-      const response = await post(`/api/prototypes/${p.id}/reviews`, { verdict, comments, revision: p.revision });
-      sending = false;
-      if (response.status === 409) {
-        say(t.stale, true);
-        return load();
-      }
-      if (!response.ok) return say(t.submitFailed, true);
-      draft = { comments: [], text: "", page: "", state: "" };
-      picked = false;
-      textarea.value = "";
-      saveDraft();
-      data = { ...data, ...(await response.json()) };
-      render();
-      say(t.submitted[verdict]);
-    } catch {
-      sending = false;
-      say(t.submitFailed, true);
-    }
-  }
-
-  function draw() {
-    const p = current();
-    if (p.history.length !== messageAt) message = "";
-    const comment = (c) => h("li", {}, h("span", { className: "where" }, target(p, c)), h("p", {}, c.text));
-    // The agent may have removed a page since these were written; keep the text, drop the target.
-    const keep = (c, none) => {
-      const page = p.pages.find((x) => x.id === c.page);
-      if (!page) c.page = none;
-      if (c.state && !page?.states?.some((x) => x.id === c.state)) delete c.state;
-    };
-    follow();
-    keep(draft, "");
-    for (const c of draft.comments) keep(c, null);
-    const targets = p.pages.flatMap((x) => [{ page: x.id }, ...(x.states ?? []).map((s) => ({ page: x.id, state: s.id }))]);
-    const value = (c) => (c.state ? `${c.page}/${c.state}` : c.page);
-    const select = h("select", { id: "target", onchange: () => {
-      [draft.page, draft.state = ""] = select.value.split("/");
-      picked = true;
-      saveDraft();
-    } },
-      h("option", { value: "" }, t.wholeFlow), targets.map((c) => h("option", { value: value(c) }, target(p, c))));
-    select.value = value(draft);
-    const blocked = sending || !p.checked;
-    const typing = document.activeElement === textarea;
-    fill(root,
-      h("h2", {}, t.review),
-      !p.checked && h("p", { className: "alert" }, t.working),
-      draft.comments.length > 0 && h("ul", { className: "comments drafts" }, draft.comments.map((c, i) => {
-        const item = comment(c);
-        item.append(h("button", { className: "link", onclick: () => (draft.comments.splice(i, 1), saveDraft(), draw()) }, t.remove));
-        return item;
-      })),
-      h("div", { className: "field" }, h("label", { htmlFor: "target" }, t.target), select),
-      h("div", { className: "field" }, h("label", { htmlFor: "comment" }, t.comment), textarea),
-      h("button", { className: "link", onclick: () => {
-        if (!draft.text.trim()) return textarea.focus();
-        const { page, state } = viewed();
-        draft = { comments: pending(), text: "", page, state: state ?? "" };
-        picked = false;
-        textarea.value = "";
-        message = "";
-        saveDraft();
-        draw();
-        textarea.focus();
-      } }, `+ ${t.add}`),
-      h("div", { className: "verdicts" },
-        h("button", { className: "button warn", disabled: blocked, onclick: () => submit("changes") }, t.requestChanges),
-        h("button", { className: "button primary", disabled: blocked, onclick: () => submit("approved") }, t.approve)),
-      h("p", { className: failed ? "message bad" : "message", role: "status" }, message),
-      h("h3", {}, t.history),
-      p.history.length ? h("ol", { className: "history" }, [...p.history].reverse().map((entry) =>
-        h("li", { className: entry.type === "revision" ? "revision" : entry.verdict },
-          h("div", { className: "entry-head" }, h("strong", {}, entry.type === "revision" ? t.revised : t.status[entry.verdict]), h("time", { dateTime: entry.at }, time(entry.at))),
-          entry.type === "revision" ? h("p", {}, entry.note) : h("ul", { className: "comments" }, entry.comments.map(comment)))))
-        : h("p", { className: "muted" }, t.noHistory),
-    );
-    if (typing) textarea.focus();
-  }
-  draw();
-  return { root, draw };
-}
-
 window.addEventListener("hashchange", () => data && render());
 window.addEventListener("resize", () => detail?.layout());
-// Pick up the agent's work when the user comes back to the tab.
-window.addEventListener("focus", () => data && load());
+// Pick up the agent's work while the page is in view, and at once when the user comes back to it.
+window.addEventListener("focus", () => data && refresh());
+document.addEventListener("visibilitychange", () => data && !document.hidden && refresh());
+setInterval(() => data && !document.hidden && refresh(), 2000);
 load();

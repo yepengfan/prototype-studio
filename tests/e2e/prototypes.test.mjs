@@ -294,6 +294,8 @@ export const Home = () => <Panel title="Restock">${body}</Panel>;`;
           }
           await target.setViewportSize({ width: 1440, height: 900 });
         };
+        // The page takes no verdict on a version that only just appeared under the pointer.
+        const lookedAtIt = () => page.waitForTimeout(1100);
         const chip = (/** @type {string} */ name) => page.getByRole("button", { name: new RegExp(`^${name} ?\\d`) });
 
         // Cards show what the spec asks for.
@@ -354,6 +356,7 @@ export const Home = () => <Panel title="Restock">${body}</Panel>;`;
         await page.getByRole("button", { name: "Class details" }).click();
         await preview.getByRole("button", { name: "Book Flow yoga" }).waitFor();
         await shoot("resubmitted");
+        await lookedAtIt();
         await page.getByRole("button", { name: "Approve", exact: true }).click();
         await page.locator(".badge.approved").waitFor();
         await shoot("approved");
@@ -371,6 +374,7 @@ export const Home = () => <Panel title="Restock">${body}</Panel>;`;
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await page.locator(".badge.pending").waitFor();
         await preview.getByRole("heading", { name: "Refund orders" }).waitFor();
+        await lookedAtIt();
         await page.getByRole("button", { name: "Approve", exact: true }).click();
         await page.locator(".badge.approved").waitFor();
         assert.match((await proto("reviews")).out, /Nothing needs changes/);
@@ -412,6 +416,7 @@ export const Home = () => <Panel title="Restock">${body}</Panel>;`;
         await page.getByRole("button", { name: "Request changes" }).click();
         await page.getByText("The prototype was just updated").waitFor();
         await page.getByRole("button", { name: "Order sent" }).waitFor({ state: "detached" });
+        await lookedAtIt();
         await page.getByRole("button", { name: "Request changes" }).click();
         await page.locator(".badge.changes").waitFor();
         assert.deepEqual(JSON.parse(read("reviews/restock.json")).history[0].comments, [{ page: null, text: "[Test data] A comment on this page must not be lost" }]);

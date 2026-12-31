@@ -16,7 +16,8 @@ export class UserError extends Error {}
 
 /**
  * @typedef {{ project: string, dir: string, cache: string }} Workspace
- * @typedef {{ id: string, title: string, params?: Record<string, string>, states?: { id: string, title: string }[] }} Page
+ * @typedef {string | { text: string, appOnly?: boolean }} HowTo  `appOnly`: works in the real app, but not in its pictures.
+ * @typedef {{ id: string, title: string, howTo?: HowTo[], params?: Record<string, string>, states?: { id: string, title: string, howTo?: HowTo[] }[] }} Page
  * @typedef {{
  *   id: string, name: string, description?: string, platform: string, system: string,
  *   pages: Page[], flow: { from: string, to: string, action: string }[],
@@ -122,6 +123,14 @@ export function listPrototypeIds(/** @type {Workspace} */ ws) {
 
 const isText = (/** @type {unknown} */ value) => typeof value === "string" && value.trim() !== "";
 
+const isHowTo = (/** @type {any} */ value) =>
+  value === undefined ||
+  (Array.isArray(value) && value.length >= 1 && value.length <= 3 &&
+    value.every((line) => {
+      const { text, appOnly } = typeof line === "string" ? { text: line, appOnly: undefined } : (line ?? {});
+      return isText(text) && text.length <= 200 && [undefined, true, false].includes(appOnly);
+    }));
+
 /** Problems in an info file, phrased as instructions. */
 export function infoProblems(/** @type {any} */ info, /** @type {string} */ id) {
   /** @type {string[]} */
@@ -141,8 +150,12 @@ export function infoProblems(/** @type {any} */ info, /** @type {string} */ id) 
     need(!seen.has(page?.id), `page id "${page?.id}" is used twice`);
     seen.add(page?.id);
     need(page?.states === undefined || Array.isArray(page.states), `page "${page?.id}": "states" must be a list`);
-    for (const state of Array.isArray(page?.states) ? page.states : [])
+    const howTo = `"howTo" must list 1 to 3 short lines, each a text or { "text": "...", "appOnly": true }`;
+    need(isHowTo(page?.howTo), `page "${page?.id}": ${howTo}`);
+    for (const state of Array.isArray(page?.states) ? page.states : []) {
       need(ID.test(state?.id ?? "") && isText(state?.title), `page "${page?.id}": each state needs an "id" and a "title"`);
+      need(isHowTo(state?.howTo), `page "${page?.id}", state "${state?.id}": ${howTo}`);
+    }
   }
   need(info.locale === undefined || /^[a-z]{2,3}(-[A-Z][a-z]{3})?_[A-Z]{2}$/.test(info.locale), `"locale" must look like en_US or zh-Hans_CN`);
   for (const step of Array.isArray(info.flow) ? info.flow : [])
@@ -150,6 +163,16 @@ export function infoProblems(/** @type {any} */ info, /** @type {string} */ id) 
   for (const gap of Array.isArray(info.missing) ? info.missing : [])
     need(isText(gap?.name) && isText(gap?.note), `missing entry ${JSON.stringify(gap)} needs "name" and "note"`);
   return problems;
+}
+
+/** What the reviewer will miss, for the check. `live`: the prototype itself runs on the review page. */
+export function infoWarnings(/** @type {Prototype} */ info, /** @type {boolean} */ live) {
+  const silent = info.pages.filter((page) => !page.howTo).map((page) => page.id);
+  const lines = info.pages.flatMap((page) => [page, ...(page.states ?? [])]).flatMap((part) => part.howTo ?? []);
+  return [
+    ...(silent.length ? [`prototype.json does not say how to use: ${silent.join(", ")}. Add "howTo" to each page, 1 to 3 short lines on what can be done there and how, first what cannot be seen on the screen (shortcuts, dragging, right-click).`] : []),
+    ...(live && lines.some((line) => typeof line !== "string" && line.appOnly) ? [`"appOnly" is for SwiftUI pictures. This prototype runs on the review page, so everything in "howTo" must work there.`] : []),
+  ];
 }
 
 /** @returns {Prototype} */

@@ -8,6 +8,10 @@
     {
       "id": "classes",
       "title": "Classes",
+      "howTo": [
+        "Pick a day at the top, then tap a class",
+        "Your bookings are in the bottom bar"
+      ],
       "states": [
         {
           "id": "empty",
@@ -18,6 +22,9 @@
     {
       "id": "class",
       "title": "Class details",
+      "howTo": [
+        "Tap Book to reserve a spot. Nothing is booked before the next step"
+      ],
       "params": {
         "id": "yoga"
       },
@@ -31,6 +38,9 @@
     {
       "id": "confirm",
       "title": "Confirm booking",
+      "howTo": [
+        "Change the phone number or the reminder, then tap Confirm booking"
+      ],
       "params": {
         "id": "yoga"
       }
@@ -38,10 +48,16 @@
     {
       "id": "bookings",
       "title": "My bookings",
+      "howTo": [
+        "Tap Cancel booking to give up a spot. You are asked once more"
+      ],
       "states": [
         {
           "id": "empty",
-          "title": "No bookings yet"
+          "title": "No bookings yet",
+          "howTo": [
+            "Tap Browse classes to find one"
+          ]
         }
       ]
     }

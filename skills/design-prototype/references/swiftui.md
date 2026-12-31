@@ -19,7 +19,7 @@ Write only these. The skill makes the Xcode project itself, in `.prototypes/.cac
 
 ## prototype.json
 
-As for web, with `"platform": "swiftui"`. Leave out `params`. Optional: `"locale": "zh-Hans_CN"` sets the language of system texts such as Cancel, and of dates; the default is `en_US`. Write the prototype's own text in the user's language yourself.
+As for web, with `"platform": "swiftui"`. Leave out `params`. Add `howTo` lines to every page, see [writing-prototypes.md](writing-prototypes.md#prototypejson). The pictures answer only to what the walk did, so mark every other line: `{ "text": "Clear the search field to see all plants", "appOnly": true }`. The page then says "Not in these pictures". Optional: `"locale": "zh-Hans_CN"` sets the language of system texts such as Cancel, and of dates; the default is `en_US`. Write the prototype's own text in the user's language yourself.
 
 ## Pages
 

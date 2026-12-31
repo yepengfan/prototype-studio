@@ -8,10 +8,28 @@
     {
       "id": "month",
       "title": "Month",
+      "howTo": [
+        "Click an event to see its details",
+        {
+          "text": "Right-click an event to open it, move it to the next day or delete it",
+          "appOnly": true
+        },
+        {
+          "text": "Press Command-N to add an event, or rest the pointer on one to see its time",
+          "appOnly": true
+        }
+      ],
       "states": [
         {
           "id": "event",
-          "title": "Event open"
+          "title": "Event open",
+          "howTo": [
+            "Click Close details to get the whole month back",
+            {
+              "text": "Click another event to see that one here",
+              "appOnly": true
+            }
+          ]
         },
         {
           "id": "menu",
@@ -27,7 +45,13 @@
         },
         {
           "id": "search",
-          "title": "Search"
+          "title": "Search",
+          "howTo": [
+            {
+              "text": "Clear the search field to see all events again",
+              "appOnly": true
+            }
+          ]
         },
         {
           "id": "empty",
@@ -38,6 +62,13 @@
     {
       "id": "week",
       "title": "Week",
+      "howTo": [
+        "Scroll down to see the evening",
+        {
+          "text": "Click an event to see its details",
+          "appOnly": true
+        }
+      ],
       "states": [
         {
           "id": "evening",
@@ -48,6 +79,13 @@
     {
       "id": "editor",
       "title": "New event",
+      "howTo": [
+        "Click Save to add the event. It needs a title",
+        {
+          "text": "Press Return to save, or Escape to cancel",
+          "appOnly": true
+        }
+      ],
       "states": [
         {
           "id": "error",
@@ -57,11 +95,24 @@
     },
     {
       "id": "totals",
-      "title": "Totals window"
+      "title": "Totals window",
+      "howTo": [
+        {
+          "text": "Add or delete an event in the main window, and the bars follow",
+          "appOnly": true
+        }
+      ]
     },
     {
       "id": "settings",
       "title": "Settings window",
+      "howTo": [
+        "Click Alerts for the second page",
+        {
+          "text": "Turn off Show weekends, and the main window changes at once",
+          "appOnly": true
+        }
+      ],
       "states": [
         {
           "id": "alerts",
