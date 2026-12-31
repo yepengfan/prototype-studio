@@ -172,6 +172,23 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     ]) assert.ok(out.includes(reason), `${reason}\n\n${out}`);
   });
 
+  test("no check of the prototype's own ends in a pass, and each says what to write instead", async () => {
+    const walk = (/** @type {string} */ body, extra = "") => ({ "bench/Walk.swift": `import SwiftUI\n${extra}\nnonisolated struct Empty: Error {}\nnonisolated func walk(_ walk: Walk) throws {\n    try walk.page("tools")\n${body}\n}\n` });
+    const wrong = async (/** @type {Record<string, string>} */ files, /** @type {RegExp} */ reason) => {
+      const { code, out } = await replaced(files, "check", "bench", "--light");
+      assert.equal(code, 1, out);
+      assert.match(out, reason);
+      assert.match(out, /Write try walk\.see\("text"\) or try walk\.gone\("text"\)/);
+    };
+    await wrong(walk('    XCTAssertTrue(false, "the shelf is full")', "import XCTest"), /Walk\.swift:6 {2}walk: A Mac walk runs inside the app, not as a test/);
+    await wrong(walk("    #expect(1 == 2)", "import Testing"), /Walk\.swift:6 {2}walk: A Mac walk runs inside the app, not as a test/);
+    await wrong(walk('    assert(1 == 2, "the shelf is full")'), /Walk\.swift:6 {2}walk: Walk\.swift stopped with: Assertion failed: the shelf is full/);
+    await wrong(walk('    precondition(1 == 2, "the shelf is full")'), /Walk\.swift:6 {2}walk: Walk\.swift stopped with: Precondition failed: the shelf is full/);
+    await wrong(walk("    throw Empty()"), /walk: Walk\.swift stopped with: Empty\(\)/);
+    // True only while the restarts are looked for: what follows the restart was never walked, and it passed.
+    await wrong(walk('    if Desk.setting("walk-plan") != nil { throw Empty() }\n    try walk.restart()\n    try walk.see("Never there")'), /walk: Walk\.swift stopped with: Empty\(\)/);
+  });
+
   test("components and their availability are those of the Mac", async () => {
     const { code, out } = await proto("components", "apple-mac", "Table", "HSplitView", "Button", "navigationBarTitleDisplayMode");
     assert.equal(code, 0, out);

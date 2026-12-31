@@ -56,6 +56,9 @@ const ASKING = [
   [/\bimport\s+(Network|MultipeerConnectivity)\b|\bNW(Browser|Connection|Listener)\b|\bNetService(Browser)?\b|\bURLSession\b|\bAsyncImage\b/, "A walk has no network, so this would show its failed look; on the user's Mac it could make macOS ask for a permission. Put the data or the picture into the prototype."],
   [/\bUNUserNotificationCenter\b|\bCLLocation(Manager|Update)\b|\bEKEventStore\b|\bCNContactStore\b|\bPHPhotoLibrary\b|\bAVCaptureDevice\b|\bSFSpeechRecognizer\b|\bCBCentralManager\b/, "This makes macOS ask the user for a permission. Show what the user would see with invented content instead."],
 ];
+/** Checks that do not work in a walk: on iPhone it is an XCTest, on the Mac no test at all. */
+const SWIFT_TESTING = /\bimport\s+Testing\b|#(?:expect|require)\b/g;
+const TESTING = /\bimport\s+(?:XCTest|Testing)\b|\bXCT(?:Assert\w*|Fail|Unwrap|ExpectFailure)\b|#(?:expect|require)\b/g;
 const ICON = /\b(systemName|systemImage|systemSymbolName)\s*:\s*"((?:[^"\\]|\\.)*)"/g;
 
 /** The Swift files of a prototype, split into the app and the walk. */
@@ -115,6 +118,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
         if (plain.slice(match.index, match.index + 6) === match[0].slice(0, 6) && !match[2].includes("\\(") && !symbols.has(match[2]))
           findings.errors.push({ ...at(match.index), rule: "unknown-icon", message: `There is no SF Symbol "${match[2]}".${alike(match[2], symbols)}` });
     if (file === walk) {
+      for (const match of plain.matchAll(mac ? TESTING : SWIFT_TESTING)) findings.errors.push({ ...at(match.index), rule: "walk", message: mac ? 'A Mac walk runs inside the app, not as a test, so XCTest and Swift Testing do not work there. Write try walk.see("text") or try walk.gone("text").' : "An iPhone walk is an XCTest, where Swift Testing is not reliable. Write XCTAssertTrue(...) or another XCTAssert." });
       if (mac && !/\bnonisolated\s+func\s+walk\b/.test(plain)) findings.errors.push({ file: relative(file), line: 1, rule: "walk", message: "Walk.swift must hold: nonisolated func walk(_ walk: Walk) throws { ... }" });
       continue;
     }

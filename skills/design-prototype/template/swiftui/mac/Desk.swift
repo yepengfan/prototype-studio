@@ -75,12 +75,16 @@ enum Desk {
         method_setImplementation(method, imp_implementationWithBlock(make(method_getImplementation(method))))
     }
 
+    /// A crash is reported by the check. Without this, macOS would show its own dialog to the user.
+    static func crashQuietly() {
+        for reason in [SIGTRAP, SIGILL, SIGABRT, SIGSEGV, SIGBUS, SIGFPE] { signal(reason) { _ in _exit(70) } }
+    }
+
     /// Before any window exists. Ends the app if something is missing.
     static func install() {
         let missing = missing + (Fence.putUp() ? [] : ["the function \(Fence.function), which keeps a walk off the network"])
         guard missing.isEmpty else { WalkResult.leave(["missing": missing]) }
-        // A crash is reported by the check. Without this, macOS would show its own dialog to the user.
-        for reason in [SIGTRAP, SIGILL, SIGABRT, SIGSEGV, SIGBUS, SIGFPE] { signal(reason) { _ in _exit(70) } }
+        crashQuietly()
 
         typealias SetLevel = @convention(c) (NSWindow, Selector, Int) -> Void
         replace("NSWindow", "setLevel:") { old in

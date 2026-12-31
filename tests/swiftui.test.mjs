@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { addUnrecorded } from "../skills/design-prototype/scripts/runners/swiftui/iphone-walk.mjs";
 import { compileErrors } from "../skills/design-prototype/scripts/runners/swiftui/build.mjs";
 import { handmade } from "../skills/design-prototype/scripts/runners/swiftui/checker.mjs";
 import { parseInterface } from "../skills/design-prototype/scripts/runners/swiftui/sdk.mjs";
@@ -84,4 +85,23 @@ test("a walk becomes a clickable graph in which equal screens are one", (t) => {
     ["steps/003", ["3"], []],
   ]);
   assert.deepEqual(fs.readdirSync(to).sort(), ["item.png", "list.png", "steps"]);
+});
+
+test("a failure that only xcodebuild noticed is an error; an unfinished set is not", () => {
+  const recording = (/** @type {object} */ extra = {}) => /** @type {any} */ ({ size: [402, 874], brightness: 1, screens: [], ...extra });
+  const failed = (/** @type {string} */ name) => `/p/Walk.swift:7: error: -[Walk.PrototypeWalk ${name}] : failed - too late\nTest Case '-[Walk.PrototypeWalk ${name}]' failed (5.0 seconds).\n`;
+  const errors = (/** @type {[any, any][]} */ list, /** @type {any[]} */ wanted, /** @type {number | null} */ code, /** @type {string} */ out) => {
+    const recordings = new Map(list);
+    addUnrecorded(recordings, wanted, code, out);
+    return [...recordings].map(([set, r]) => [set, (r.errors ?? []).map((/** @type {any} */ e) => `${e.file}:${e.line} ${e.message}`)]);
+  };
+  const both = () => /** @type {[any, any][]} */ ([["light", recording()], ["dark", recording()]]);
+  assert.deepEqual(errors(both(), ["light", "dark"], 65, failed("test2Dark")), [["light", []], ["dark", ["/p/Walk.swift:7 failed - too late"]]]);
+  assert.deepEqual(errors(both(), ["light", "dark"], 65, "** TEST EXECUTE FAILED **\n"), [["light", [":0 xcodebuild says that the walk failed:\n** TEST EXECUTE FAILED **"]], ["dark", []]]);
+  assert.deepEqual(errors(both(), ["light", "dark"], 0, ""), [["light", []], ["dark", []]]);
+  // The simulator stopped in dark mode: that set is walked again, and light mode was fine.
+  assert.deepEqual(errors([["light", recording()]], ["light", "dark"], 65, failed("test2Dark")), [["light", []]]);
+  // What the walk recorded itself is not said twice.
+  const own = { message: "never saw it", file: "", line: 0 };
+  assert.deepEqual(errors([["light", recording({ errors: [own] })]], ["light"], 65, failed("test1Light")), [["light", [":0 never saw it"]]]);
 });

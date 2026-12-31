@@ -87,6 +87,7 @@ func walk(_ walk: Walk) throws {
 | `other("Pick 10:30") { app in ... }` | Anything else; the text tells the reviewer what happens |
 | `walk.set` | `"light"`, `"dark"` or `"large"`, if a set really needs other steps |
 
+- For a check of your own, use XCTest: `XCTAssertEqual(walk.app.cells.count, 3, "three orders")`, or throw an error. Any failure fails the check, in every set; the walk goes on after a failed assertion, and stops at a thrown error. Swift Testing (`#expect`) is refused.
 - When a page has several ways on, take the main one first, then `restart()` and take the other. Screens that look the same become one, on which both can be clicked.
 - After `restart(state:)` record the state directly; `page(...)` is for the page as it normally opens.
 - When a control is not found, the error lists the controls that are on the screen. Copy the name from there.

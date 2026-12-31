@@ -448,9 +448,12 @@ final class Walk {
         }
         let size = app.state != .runningForeground || app.frame.isEmpty ? CGRect(x: 0, y: 0, width: 402, height: 874) : app.frame
         var result: [String: Any] = ["size": [size.width, size.height], "brightness": brightness, "retries": retries, "ignored": ignored, "screens": list]
-        if let error {
-            result["error"] = ["message": error.message, "file": error.file, "line": error.line, "crashed": error.crashed]
-            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appending(path: "_failed.png"))
+        let errors = failures + (error.map { [$0] } ?? [])
+        if !errors.isEmpty {
+            result["errors"] = errors.map { ["message": $0.message, "file": $0.file, "line": $0.line, "crashed": $0.crashed] }
+            // Of the first one: a failed assertion does not stop the walk.
+            let picture = folder.appending(path: "_failed.png")
+            if !FileManager.default.fileExists(atPath: picture.path) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: picture) }
         }
         try? JSONSerialization.data(withJSONObject: result).write(to: folder.appending(path: "walk.json"))
     }
@@ -466,6 +469,17 @@ final class Walk {
 
     private func crash(_ file: String, _ line: Int) -> WalkError {
         WalkError(message: "the app is not running any more; it probably crashed", file: file, line: line, crashed: true)
+    }
+
+    /// Assertions of Walk.swift that failed. Saved at once, because the walk may not come to its end.
+    private(set) var failures: [WalkError] = []
+
+    func add(_ issue: XCTIssue) {
+        let at = issue.sourceCodeContext.location
+        // Nothing is on the screen of an app that is gone, so there the crash is the reason.
+        let crashed = app.state == .notRunning
+        failures.append(WalkError(message: issue.compactDescription + (crashed ? ". The app is not running any more; it probably crashed" : ""), file: at?.fileURL.path ?? place.file, line: at?.lineNumber ?? place.line, crashed: crashed))
+        save(WalkError?.none)
     }
 
     /// XCTest ends the test by itself when it looks at an app that is gone, so record it first.
@@ -544,7 +558,11 @@ final class PrototypeWalk: XCTestCase {
             MainActor.assumeIsolated { recorder.saveCrash() }
             gone = false
         }
+        let count = testRun?.totalFailureCount ?? 0
+        // For a failure of XCUITest itself, such as typing without a field, XCTest ends the test in here.
         super.record(issue)
+        // A failed assertion comes back, and the walk goes on. An expected failure does not count.
+        if let recorder, Thread.isMainThread, testRun?.totalFailureCount ?? 0 > count { MainActor.assumeIsolated { recorder.add(issue) } }
     }
 
     @MainActor func test1Light() { run("light", dark: false) }
@@ -581,13 +599,16 @@ final class PrototypeWalk: XCTestCase {
             recorder.retries = retries
             try walk(recorder)
             recorder.save(nil)
+            Self.failed = !recorder.failures.isEmpty
         } catch let error as WalkError {
             Self.failed = true
             recorder.save(error)
+            self.recorder = nil
             XCTFail(error.message)
         } catch {
             Self.failed = true
             recorder.save(WalkError(message: "\(error)", file: "", line: 0))
+            self.recorder = nil
             XCTFail("\(error)")
         }
     }
