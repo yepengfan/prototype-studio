@@ -33,7 +33,7 @@ Three more, all optional. Every size is that of the whole window with its title 
 ```
 
 - `window`: how large the app opens with "Open the app". The default is 1200x760.
-- `sizes`: up to four further windows for the pictures. 900x600 and 1440x900 are always taken. From 300x200 to 3840x2160; one larger than the display works, too. **Each adds a third to a half of the time and of the pictures**: the calendar example takes 36 seconds and 6 MB with the usual two, 14 seconds and 3 MB more with 1000x700, and 19 seconds and 3 MB more again with 1920x1080.
+- `sizes`: up to four further windows for the pictures. 900x600 and 1440x900 are always taken. From 300x200 to 3840x2160; one larger than the display works, too. **Each adds a third to a half of the time and of the pictures**: the calendar example takes 45 seconds and 6 MB with the usual two, 14 seconds and 3 MB more with 1000x700, and 19 seconds and 3 MB more again with 1920x1080.
 - `lightOnly`: this state is only taken in light, at every size. The default takes every state in every set, so use it for states where dark mode can show nothing new. It saves time only if the walk leaves the path out, too: put it into `if walk.look == "light" { ... }`. The review page marks such a state with "Light only".
 
 ## Design it for a Mac

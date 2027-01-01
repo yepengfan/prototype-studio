@@ -97,7 +97,7 @@ struct WeekGridSamples: View {
 
 The samples bring invented data of their own and take no parameters. `check` takes the sheet in every look and size of the pages, as high as its content, and prints the picture with the others. Look at it. What scrolls shows all of its content; give it a height (`.frame(height: 400)`) if that is too much.
 
-This adds little to a check: on the web less than half a second per component.
+This adds little to a check, per component: less than half a second on the web, about a second on the Mac, and about 20 seconds on the iPhone, which starts the app once more in each look.
 
 ## What the user sees
 

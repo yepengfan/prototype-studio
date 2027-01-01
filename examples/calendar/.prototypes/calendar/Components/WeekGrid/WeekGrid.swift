@@ -85,7 +85,7 @@ struct WeekGrid: View {
         return Button { onOpen(item.id) } label: {
             VStack(alignment: .leading, spacing: 1) {
                 // A narrow second line would only break words apart.
-                Text(item.title).font(.callout.weight(.medium)).lineLimit(height > 60 && width > 90 ? 2 : 1)
+                Text(item.title).font(.callout.weight(.medium)).lineLimit(height > 60 && width > 60 ? 2 : 1)
                 if height > 36 { Text("\(start.formatted(date: .omitted, time: .shortened)) - \(start.addingTimeInterval(item.end.timeIntervalSince(item.start)).formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }
             .padding(.horizontal, 7)

@@ -142,6 +142,8 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     quiet();
     const { sets } = JSON.parse(read("ledger/screens/walk.json"));
     assert.deepEqual(Object.keys(sets), [...SETS, "light-480x320", "dark-480x320", "light-1920x1080", "dark-1920x1080"]);
+    // It shows only in popovers, which are windows of their own.
+    assert.deepEqual(JSON.parse(read("ledger/screens/components.json")), { Panel: ["ledger--side", "ledger--bottom", "ledger--right"] });
     const windows = /** @type {Record<string, number[]>} */ ({ small: [900, 600], large: [1440, 900] });
     for (const [set, { size, screens }] of Object.entries(sets)) {
       const [look, name] = set.split("-");
