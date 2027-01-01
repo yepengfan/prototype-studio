@@ -271,9 +271,8 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
       assert.ok(attention(viewers(udid()))?.windows, `its window is not counted: ${JSON.stringify(viewers(udid()))} ${spawnSync("osascript", ["-l", "JavaScript", "-e", every], { encoding: "utf8" }).stdout}`);
       if (shots) {
         await sleep(5000);
-        execFileSync("xcrun", ["simctl", ...(set ? ["--set", set] : []), "io", udid(), "screenshot", path.join(shots, "opened-app.png")]);
-        // On a Mac of somebody's own this would show more than the prototype.
-        if (process.env.CI) execFileSync("screencapture", ["-x", path.join(shots, "opened-desktop.png")]);
+        // Only to look at, so the test goes on without it.
+        spawnSync("xcrun", ["simctl", ...(set ? ["--set", set] : []), "io", udid(), "screenshot", path.join(shots, "opened-app.png")]);
       }
       started = Date.now();
       const second = await proto("open", "watering");
