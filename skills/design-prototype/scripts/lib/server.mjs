@@ -228,6 +228,19 @@ export async function startCollection(/** @type {Workspace} */ ws, port = 0) {
     if (!/^application\/json\b/.test(request.headers["content-type"] ?? "")) throw new HttpError(415, "Expected JSON");
   };
 
+  /** Prototypes that are being opened, and what takes so long. For every page that shows them. @type {Map<string, { step: string, since: string }>} */
+  const opening = new Map();
+  const startApp = async (/** @type {import("./workspace.mjs").Prototype} */ info, /** @type {NonNullable<import("../runners/index.mjs").Runner["open"]>} */ open) => {
+    const first = !opening.has(info.id);
+    const say = (/** @type {string} */ step) => void (first && opening.set(info.id, { step, since: new Date().toISOString() }));
+    say("");
+    try {
+      return await open(ws, info, say);
+    } finally {
+      if (first) opening.delete(info.id);
+    }
+  };
+
   const assets = path.join(TEMPLATE_DIR, "collection");
   /** @type {Awaited<ReturnType<typeof listen>>} */
   let collection;
@@ -259,7 +272,7 @@ export async function startCollection(/** @type {Workspace} */ ws, port = 0) {
       const { revision } = (await readBody(request)) ?? {};
       if (revision !== revisionOf(ws, info.id)) throw new HttpError(409, "The prototype changed since it was opened");
       try {
-        return sendJson(response, 200, await open(ws, info));
+        return sendJson(response, 200, await startApp(info, open));
       } catch (error) {
         const { code, message } = /** @type {UserError & { code?: string }} */ (error);
         if (!(error instanceof UserError)) throw error;
@@ -268,7 +281,7 @@ export async function startCollection(/** @type {Workspace} */ ws, port = 0) {
       }
     }
     readOnly(request);
-    if (url.pathname === "/api/collection") return sendJson(response, 200, { ...readCollection(ws), previewUrl: preview.url, token });
+    if (url.pathname === "/api/collection") return sendJson(response, 200, { ...readCollection(ws), opening: Object.fromEntries(opening), previewUrl: preview.url, token });
     const screen = url.pathname.match(/^\/screens\/([^/]+)\/(.+)$/);
     if (screen) {
       if (!listPrototypeIds(ws).includes(screen[1])) throw new HttpError(404, "Not found");

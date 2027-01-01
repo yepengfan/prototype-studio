@@ -89,7 +89,7 @@ test("the walk can be clicked through, and comments follow the screen", async (t
 
   // A click beside every control shows where it would have worked.
   await image("light/list.png");
-  assert.equal(await fromRight(page, "Show where to click"), 0);
+  assert.equal(await fromRight(page, "Open the app"), 0);
   const lit = () => page.locator(".spot").evaluate((node) => node.getAnimations().length > 0);
   assert.equal(await lit(), false);
   await page.locator(".phone").click({ position: { x: 20, y: 20 } });
@@ -147,6 +147,65 @@ test("it fits a phone, in Chinese too", async (t) => {
     await page.locator(".next .go").waitFor();
     await shoot(page, `phone-${locale.slice(0, 2)}`);
   }
+});
+
+test("opening an iPhone prototype says what takes so long and how it ended", async (t) => {
+  const { url } = await start(t);
+  // Side by side: each waits for the page to ask the server again, every two seconds.
+  await Promise.all(/** @type {const} */ ([["en", {}], ["zh", { locale: "zh-CN", viewport: { width: 390, height: 844 } }]]).map(async ([name, options]) => {
+    const english = name === "en";
+    /** What the server says, without starting a simulator. @type {{ step: string, since: string } | undefined} */
+    let opening;
+    /** @type {{ status: number, body: object } | undefined} */
+    let answer;
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: "en-US", ...options });
+    t.after(() => page.close());
+    page.setDefaultTimeout(10_000);
+    await page.route("**/api/collection", async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.prototypes[0].open = "yes";
+      data.prototypes[0].pages[0].howTo = ["Tap a plant", { text: "Scroll down for more", appOnly: true }];
+      await route.fulfill({ response, json: { ...data, opening: opening ? { demo: opening } : {} } });
+    });
+    await page.route("**/api/prototypes/demo/open", async (route) => {
+      while (!answer && !page.isClosed()) await new Promise((resolve) => setTimeout(resolve, 50));
+      if (!answer) return;
+      await route.fulfill({ status: answer.status, json: answer.body });
+      answer = undefined;
+    });
+    await page.goto(`${url}#/p/demo`);
+    const button = page.getByRole("button", { name: english ? "Open the app" : "打开应用" });
+    const says = (/** @type {string} */ text) => page.locator(".opened", { hasText: text }).waitFor();
+    await page.getByText(english ? "Only in the app" : "仅在应用中可用").waitFor();
+    await page.getByText(english ? "Scrolling, dragging and typing do not work here" : "滚动, 拖动和输入在这里不起作用").waitFor();
+
+    await button.click();
+    assert.equal(await button.isDisabled(), true);
+    opening = { step: "create", since: new Date().toISOString() };
+    await says(english ? "only the first time and takes half a minute to two minutes" : "只有第一次需要");
+    await shoot(page, `opening-${name}`);
+    opening = { step: "start", since: new Date(Date.now() - 200_000).toISOString() };
+    await says(english ? "It is taking longer than usual" : "比平时慢");
+    await shoot(page, `opening-slow-${name}`);
+    opening = undefined;
+    answer = { status: 200, body: { built: false } };
+    await says(english ? "after an hour without use it also closes by itself" : "一小时不用也会自动关闭");
+    assert.equal(await button.isDisabled(), false);
+    await shoot(page, `opened-${name}`);
+
+    answer = { status: 409, body: { code: "opening", error: "busy" } };
+    await button.click();
+    await says(english ? "Another iPhone prototype is being opened" : "正在打开另一个 iPhone 原型");
+    assert.equal(await page.locator(".opened.bad").count(), 1);
+    // Opened from another page, or by the agent of this one: the button waits, and is back afterwards.
+    opening = { step: "launch", since: new Date().toISOString() };
+    await says(english ? "Opening the app in the iPhone simulator" : "正在 iPhone 模拟器中打开应用");
+    assert.equal(await button.isDisabled(), true);
+    opening = undefined;
+    await page.waitForFunction(() => !document.querySelector(".opened")?.textContent);
+    assert.equal(await button.isDisabled(), false);
+  }));
 });
 
 test("a Mac window has two sizes, marks that leave text readable, and an app to open", async (t) => {

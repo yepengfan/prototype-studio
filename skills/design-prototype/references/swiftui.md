@@ -19,7 +19,7 @@ Write only these. The skill makes the Xcode project itself, in `.prototypes/.cac
 
 ## prototype.json
 
-As for web, with `"platform": "swiftui"`. Leave out `params`. Add `howTo` lines to every page, see [writing-prototypes.md](writing-prototypes.md#prototypejson). The pictures answer only to what the walk did, so mark every other line: `{ "text": "Clear the search field to see all plants", "appOnly": true }`. The page then says "Not in these pictures". Optional: `"locale": "zh-Hans_CN"` sets the language of system texts such as Cancel, and of dates; the default is `en_US`. Write the prototype's own text in the user's language yourself.
+As for web, with `"platform": "swiftui"`. Leave out `params`. Add `howTo` lines to every page, see [writing-prototypes.md](writing-prototypes.md#prototypejson). The pictures answer only to what the walk did, so mark every other line: `{ "text": "Clear the search field to see all plants", "appOnly": true }`. The page then says "Only in the app": the user can try it with [Open the app](#open-the-app). Scrolling further, dragging, typing something else and swiping are such lines. Optional: `"locale": "zh-Hans_CN"` sets the language of system texts such as Cancel, and of dates; the default is `en_US`. Write the prototype's own text in the user's language yourself.
 
 Two more, both optional:
 
@@ -122,6 +122,17 @@ Errors: compiler errors with file and line; icons, colours and images that do no
 
 A passing walk does not mean the screens look right. Open all of them, the larger text above all: cut-off or overlapping text, controls that cover each other, empty spaces where a picture should be.
 
+## Open the app
+
+The user can try the prototype by hand, with the button "Open the app" on the review page or by asking you: `open <id>`. It brings the simulator's window to the front, so **run it only when the user asks**, never to check your own work.
+
+- It opens the version in the pictures, with animations on, and always on the usual iPhone (402x874), also when the prototype has further `sizes`. In a simulator of this size everything can be tried; how the others look is in the pictures.
+- The first time makes a simulator for this, "design-prototype (skill) open", and takes half a minute to two minutes. Later it takes up to half a minute, or a few seconds while that simulator is still on. The page and the command say what they are doing. Allow 10 minutes for the command.
+- Opened twice, the same app comes to the front as it was left. Another prototype takes its place: one is open at a time on this Mac, also between projects.
+- It waits for no check and disturbs none, because checks have their own simulator. Only when the app in the pictures is gone from this Mac is it built again, and then not while the same prototype is being checked. If the files have changed since, it says so: run `check` first. Pictures from 0.3.4 or older have no app yet, so they need one more `check`, too.
+- The simulator shuts down by itself: about a minute after the user closes its window or quits the app that shows it, or after an hour without use. While it is on it needs about 3 GB of memory.
+- Simulators of others are not touched. Apple's apps for simulator windows, Device Hub in Xcode 27 and Simulator in Xcode 26, stop every simulator on the Mac when they are quit. So the skill opens a second copy that does not: of Device Hub with "stop simulators on quit" off, for that copy only, and of Simulator with a folder of its own that holds nothing but our simulator. **A Device Hub that somebody opened themselves still stops all simulators when they quit it**, ours and those of running tests; its menu also has "Quit and Keep Simulators Running". A Simulator app they opened does the same to all except ours.
+
 ## The project's own components
 
 They must be `public`, with a `public init`, in a **local Swift package** inside the project. The package is built where it is; nothing is copied or changed. `find` lists what can be used and gives the reason for everything else.
@@ -134,7 +145,7 @@ Not supported: views in an app or extension target (it has its own `@main`), vie
 
 ## Storage
 
-One simulator, called "design-prototype (skill)", and the build files of the last three prototypes: together about 5 GB, outside the project. Most of it is what Apple puts into every simulator that has been used. A further size adds a simulator called "design-prototype (skill) 375x667". `storage` shows the space, `storage --clean` removes all of it.
+One simulator, called "design-prototype (skill)", and the build files of the last three prototypes: together about 5 GB, outside the project. Most of it is what Apple puts into every simulator that has been used. A further size adds a simulator called "design-prototype (skill) 375x667", and the first "Open the app" one called "design-prototype (skill) open": about 1 GB at first, up to 4 GB with use. The apps of the last ten checked prototypes are kept for it, about a megabyte each. `storage` shows the space, `storage --clean` removes all of it, except a simulator in which a prototype is open right now.
 
 The skill only uses, changes and deletes simulators it made itself. It leaves a mark in each, `design-prototype.json` in the simulator's own folder. If one has the skill's name but no mark, `check` stops before it changes anything and says what to do. **That happens once after an update from 0.3.3 or older, which left no mark.** Ask the user whether that simulator is only the skill's. If so, `storage --adopt <its id>` hands it over; one that holds other apps is refused.
 

@@ -1,8 +1,9 @@
 // The SwiftUI example with real Xcode and a real simulator, on a throwaway copy.
 // It uses a simulator and build folder of its own, and removes them.
 import assert from "node:assert/strict";
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +15,10 @@ const repo = fileURLToPath(new URL("../../", import.meta.url));
 const cli = path.join(repo, "skills/design-prototype/scripts/proto.mjs");
 const xcode = process.platform === "darwin" && spawnSync("xcodebuild", ["-version"]).status === 0;
 const shots = process.env.PROTO_E2E_SHOTS;
+/** It brings a window to the front, so not on a Mac where somebody is working, unless they ask for it. */
+const mayShow = process.env.CI || process.env.PROTO_E2E_OPEN;
+const tools = path.join(repo, "skills/design-prototype/scripts/runners/swiftui");
+const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }, () => {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "proto-swiftui-"));
@@ -212,6 +217,89 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     assert.deepEqual(simulator(bystander), other);
   });
 
+  test("the app is not opened when it cannot be the version in the pictures, or while that prototype is checked", async () => {
+    const kept = path.join(env.PROTO_SWIFTUI_HOME, "open-iphone");
+    assert.equal(fs.readdirSync(kept).length, 1, "the full check keeps the app, a light one does not");
+    fs.renameSync(kept, `${kept}-away`);
+    try {
+      const other = await changed("Data.swift", "import ", "// Changed after the check.\nimport ", "open", "watering");
+      assert.equal(other.code, 2, other.out);
+      assert.match(other.out, /changed after the pictures were taken/);
+      // Whoever holds this lock is checking this prototype, which takes minutes.
+      const build = fs.readdirSync(path.join(env.PROTO_SWIFTUI_HOME, "builds")).find((at) => at.startsWith("prototype-watering-"));
+      const holder = spawn(process.execPath, ["--input-type=module", "-e", `import { tryLock } from ${JSON.stringify(path.join(tools, "tools.mjs"))}; await tryLock("build-${build}"); console.log("held"); setInterval(() => {}, 1000);`], { env, stdio: ["ignore", "pipe", "inherit"] });
+      await once(/** @type {import("node:stream").Readable} */ (holder.stdout), "data");
+      const busy = await proto("open", "watering");
+      holder.kill();
+      await once(holder, "exit");
+      assert.equal(busy.code, 2, busy.out);
+      assert.match(busy.out, /being checked right now/);
+    } finally {
+      fs.rmSync(kept, { recursive: true, force: true });
+      fs.renameSync(`${kept}-away`, kept);
+    }
+  });
+
+  test("the app opens in front in a simulator of its own, which goes away with its window and leaves others alone", { skip: !mayShow && "shows a window; only on CI or with PROTO_E2E_OPEN" }, async (t) => {
+    const { attention, needsOwnSet, viewers } = await import(path.join(tools, "viewer.mjs"));
+    const set = needsOwnSet() ? path.join(env.PROTO_SWIFTUI_HOME, "open-simulators") : "";
+    /** Stands for one that somebody else's test is using. It has been started before, so that is quick. */
+    const theirs = () => simulator(name)[0];
+    const ours = () => spawnSync("xcrun", ["simctl", ...(set ? ["--set", set] : []), "list", "devices"], { encoding: "utf8" }).stdout.split("\n").map((line) => line.trim()).find((line) => line.startsWith(`${name} open (`)) ?? "";
+    const udid = () => /\(([\dA-F-]{36})\)/.exec(ours())?.[1] ?? "none";
+    const opened = () => execFileSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" }).split("\n").filter((line) => line.includes("/Prototype.app/Prototype ") && line.includes(udid()));
+    try {
+      let started = Date.now();
+      const took = (/** @type {string} */ what) => (t.diagnostic(`${what}: ${((Date.now() - started) / 1000).toFixed(1)} s`), (started = Date.now()));
+      // The app of the pictures, so it does not matter what the files say now.
+      const first = await changed("Data.swift", "import ", "this does not even compile\nimport ", "open", "watering");
+      took("first opening");
+      assert.equal(first.code, 0, first.out);
+      const [running, ...more] = opened();
+      assert.deepEqual(more, []);
+      assert.match(running, /-AppleLocale en_US/);
+      assert.doesNotMatch(running, /prototype-walk/, "animations are on");
+      const inFront = async () => {
+        for (let i = 0; i < 60; i++) if (viewers(udid()).includes(attention([])?.front)) return true; else await sleep(500);
+        return false;
+      };
+      assert.ok(await inFront(), `its window is not in front: ${JSON.stringify({ attention: attention(viewers(udid())), viewers: viewers(udid()) })}\n${first.out}\n${execFileSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" }).split("\n").filter((line) => /Simulator\.app|DeviceHub\.app/.test(line)).join("\n")}`);
+      took("window in front");
+      // Whoever shuts the simulator down goes by this count, so a window it does not see would end the app while it is used.
+      for (let i = 0; i < 30 && !attention(viewers(udid()))?.windows; i++) await sleep(1000);
+      const every = `ObjC.import("CoreGraphics"); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll, $.kCGNullWindowID))).filter((w) => /Simulator|Device/.test(w.kCGWindowOwnerName)))`;
+      assert.ok(attention(viewers(udid()))?.windows, `its window is not counted: ${JSON.stringify(viewers(udid()))} ${spawnSync("osascript", ["-l", "JavaScript", "-e", every], { encoding: "utf8" }).stdout}`);
+      if (shots) {
+        await sleep(5000);
+        // Only to look at, so the test goes on without it.
+        spawnSync("xcrun", ["simctl", ...(set ? ["--set", set] : []), "io", udid(), "screenshot", path.join(shots, "opened-app.png")]);
+      }
+      started = Date.now();
+      const second = await proto("open", "watering");
+      assert.equal(second.code, 0, second.out);
+      took("second opening");
+      assert.doesNotMatch(second.out, /Starting the simulator/, "it was still on");
+      assert.deepEqual(opened(), [running], `the same app, as it was left: ${second.out}`);
+      assert.ok(await inFront());
+
+      // Only now: two that start at once are too much for GitHub's small Macs.
+      execFileSync("xcrun", ["simctl", "boot", name]);
+      assert.match(theirs(), /\(Booted\)/);
+      // Until somebody has seen the window, its simulator stays on longer.
+      await sleep(Math.max(0, started + 20_000 - Date.now()));
+      // Quit like a user does. It is always a copy of ours.
+      started = Date.now();
+      for (const pid of viewers(udid())) execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid}).terminate`]);
+      for (let i = 0; i < 240 && !/\(Shutdown\)/.test(ours()); i++) await sleep(1000);
+      took("shut down");
+      assert.match(ours(), /\(Shutdown\)/);
+      assert.match(theirs(), /\(Booted\)/, "somebody else's simulator was stopped");
+    } finally {
+      if (ours()) spawnSync("xcrun", ["simctl", ...(set ? ["--set", set] : []), "shutdown", `${name} open`]);
+      spawnSync("xcrun", ["simctl", "shutdown", name]);
+    }
+  });
+
   test("a walk drags by a distance, onto something and in a list", async () => {
     const shelf = path.join(project, ".prototypes/shelf");
     fs.cpSync(path.join(repo, "tests/e2e/phone/shelf"), shelf, { recursive: true });
@@ -229,7 +317,7 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
   test("storage shows what is used and removes it", async () => {
     assert.match((await proto("storage")).out, /MB|GB/);
     assert.equal((await proto("storage", "--clean")).code, 0);
-    assert.deepEqual([simulator(name), simulator(`${name} 375x667`), simulator(bystander)], [[], [], other]);
+    assert.deepEqual([simulator(name), simulator(`${name} 375x667`), simulator(`${name} open`), simulator(bystander)], [[], [], [], other]);
     assert.ok(fs.existsSync(file("screens/walk.json")), "screenshots stay");
   });
 });

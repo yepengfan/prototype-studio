@@ -36,7 +36,8 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
                                    --static: components only. --light: SwiftUI in light mode only,
                                    for the Mac in a small window.
                                    Only a full check puts a prototype in the collection.
-  open <id>                        Open a checked Mac prototype as a real app on this Mac, when the user asks
+  open <id>                        Open a checked iPhone or Mac prototype for real on this Mac, when the user asks.
+                                   An iPhone prototype opens in the simulator; the first time takes up to two minutes
   serve | stop                     Start the collection page and print its address, or stop it
   wait [--minutes <n>]             Wait until the user sends a question, a review or an approval on the page,
                                    print it and end. Gives up after 110 minutes. SKILL.md says when to use it
@@ -44,7 +45,7 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
   answer <id> <question> --text <text> [--suggest <text>]
                                    Answer a question on the page, and propose a change if the screen is unclear
   resubmit <id> --note <text>      Return a revised prototype to the user for review
-  storage [--clean]                Space used by the SwiftUI simulator, build files and kept Mac apps, or remove them.
+  storage [--clean]                Space used by the SwiftUI simulators, build files and kept apps, or remove them.
                                    Only simulators this skill made are ever changed or removed
   storage --adopt <id>             Hand a simulator from version 0.3.3 or older to the skill, when the user says so`;
 
@@ -89,6 +90,14 @@ const ws = workspaceAt(values.project ?? findProject(process.cwd()));
 const serverFile = path.join(ws.cache, "server.json");
 
 const VERSION = skillVersion(fileURLToPath(new URL("../", import.meta.url)));
+
+/** @type {Record<import("./runners/index.mjs").OpenStep, string>} */
+const OPENING = {
+  build: "Building the app again, about a minute ...",
+  create: "Making a simulator for opening prototypes, only the first time, half a minute to two minutes ...",
+  start: "Starting the simulator, up to half a minute ...",
+  launch: "Opening the app ...",
+};
 
 const requireArg = (/** @type {string | undefined} */ value, /** @type {string} */ what) => {
   if (!value) throw new UserError(`Missing ${what}.\n\n${HELP}`);
@@ -208,9 +217,10 @@ const commands = {
   async open() {
     const info = readPrototype(ws, requireArg(args[0], "prototype id"));
     const { open } = runnerFor(info.platform);
-    if (!open) throw new UserError(`Only Mac prototypes open as an app. Show the user "${info.id}" in the collection: serve`);
-    const { built } = await open(ws, info);
-    console.log(`"${info.name}" is open on this Mac${built ? ", built again from the same files" : ""}. It is the version in the collection's pictures. The user closes it like any other app.`);
+    if (!open) throw new UserError(`Only iPhone and Mac prototypes open as an app. Show the user "${info.id}" in the collection: serve`);
+    const phone = info.platform === "swiftui";
+    const { built } = await open(ws, info, (step) => void (phone && console.error(OPENING[step])));
+    console.log(`"${info.name}" is open ${phone ? "in the iPhone simulator " : ""}on this Mac${built ? ", built again from the same files" : ""}. It is the version in the collection's pictures. ${phone ? "The user can close its window at any time. The simulator shuts down by itself." : "The user closes it like any other app."}`);
   },
 
   async serve() {

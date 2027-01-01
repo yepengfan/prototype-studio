@@ -663,7 +663,7 @@ final class PrototypeWalk: XCTestCase {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         XCUIDevice.shared.appearance = dark ? .dark : .light
         let language = locale.replacingOccurrences(of: "_[A-Z0-9]+$", with: "", options: .regularExpression)
-        let make = { Walk(set: set, folder: folder, arguments: ["-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-UIPreferredContentSizeCategoryName", textSize]) }
+        let make = { Walk(set: set, folder: folder, arguments: ["-prototype-walk", "YES", "-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-UIPreferredContentSizeCategoryName", textSize]) }
         var recorder = make()
         self.recorder = recorder
         var retries = 0

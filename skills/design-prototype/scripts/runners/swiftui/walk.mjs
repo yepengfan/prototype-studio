@@ -57,10 +57,10 @@ export async function walk(/** @type {Workspace} */ ws, /** @type {Prototype} */
     const saved = {};
     for (const set of sets) saved[set] = publish(/** @type {Recording} */ (recordings.get(set)), path.join(folder, set), path.join(fresh, set));
     const source = fingerprint(content);
-    writeJson(path.join(fresh, "walk.json"), { sets: saved, ...(isMac(info.platform) ? { source } : {}) });
+    writeJson(path.join(fresh, "walk.json"), { sets: saved, source });
     fs.rmSync(final, { recursive: true, force: true });
     fs.cpSync(fresh, final, { recursive: true });
-    if (isMac(info.platform) && !quick) keepForOpening(ws, info, build, source);
+    if (!quick) keepForOpening(ws, info, build, source);
 
     const readable = isMac(info.platform) ? mac.readable(recordings, folder, path.join(cache, "png")) : final;
     return { errors, warnings, screens: sets.flatMap((set) => fs.readdirSync(path.join(readable, set)).filter((f) => f.endsWith(".png")).sort().map((f) => path.join(readable, set, f))) };

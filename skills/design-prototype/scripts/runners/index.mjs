@@ -11,6 +11,7 @@ import { iphone, mac } from "./swiftui/index.mjs";
  * @typedef {import("../lib/choices.mjs").Component} Component
  * @typedef {{ file?: string, line?: number, rule: string, message: string }} Finding  `file` is relative to the prototype.
  * @typedef {{ errors: Finding[], warnings: Finding[] }} Findings
+ * @typedef {"build" | "create" | "start" | "launch"} OpenStep
  * @typedef {{ label: string, command: string, platform: string, note?: string, recommended?: boolean }} SystemOption
  *
  * @typedef {object} Runner
@@ -31,9 +32,9 @@ import { iphone, mac } from "./swiftui/index.mjs";
  * @property {string} [quickNote]  What a quick walk covers. Missing when there is none.
  * @property {(ws: Workspace, info: Prototype) => Promise<string>} [preview]
  *   Build if stale; returns a folder with index.html. Without it, the user reviews clickable screenshots from the walk.
- * @property {(ws: Workspace, info: Prototype) => Promise<{ built: boolean }>} [open]
+ * @property {(ws: Workspace, info: Prototype, say?: (step: OpenStep) => void) => Promise<{ built: boolean }>} [open]
  *   Start the prototype as a real app on this machine, exactly the version in the screenshots. Only ever on a person's request.
- *   Fails with an error that has a `code` for the review page.
+ *   Fails with an error that has a `code` for the review page. `say` hears what takes long.
  * @property {() => string | null} [cannotOpen]  The code of the reason why no prototype can be opened on this machine.
  * @property {{ use: () => Promise<string[]>, clean: () => Promise<void>, adopt?: (id: string) => Promise<string> }} [storage]
  *   Space used outside the project. `clean` removes only what the skill made. `adopt` hands it something it cannot prove to have made.

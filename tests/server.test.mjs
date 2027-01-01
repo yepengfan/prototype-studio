@@ -107,7 +107,39 @@ test("opening an app is as protected as approving, and takes nothing but a known
   assert.equal(shown.open, process.platform === "darwin" ? "yes" : "not-mac");
 });
 
-test("only Mac prototypes have an app to open", async (t) => {
+test("an iPhone prototype is opened by its id too, and every page sees that it is being opened", async (t) => {
+  const { ws, server, open } = await start(t, { platform: "swiftui", system: "apple" });
+  assert.equal((await open({ origin: "https://evil.example" })).status, 403);
+  assert.equal((await open({ "x-prototype-token": "" })).status, 403);
+  assert.equal((await open({}, "/api/prototypes/other/open")).status, 404);
+  const allowed = await open({}, undefined, { simulator: "booted", command: "open -a Calculator" });
+  assert.equal(allowed.status, 409);
+  assert.equal(JSON.parse(allowed.text).code, process.platform === "darwin" ? "unchecked" : "not-mac");
+  const collection = async () => JSON.parse((await send(server.url, "/api/collection")).text);
+  const [shown] = (await collection()).prototypes;
+  assert.equal(shown.open, process.platform === "darwin" ? "yes" : "not-mac");
+  assert.deepEqual((await collection()).opening, {}, "nothing is left behind by a failure");
+
+  const { iphone } = await import("../skills/design-prototype/scripts/runners/swiftui/index.mjs");
+  const real = iphone.open;
+  t.after(() => void (iphone.open = real));
+  /** @type {(value?: unknown) => void} */
+  let finish = () => {};
+  iphone.open = async (_ws, info, say) => {
+    say?.("create");
+    await new Promise((resolve) => (finish = resolve));
+    return { built: info.id !== "demo" };
+  };
+  const answer = open();
+  for (let i = 0; i < 100 && !(await collection()).opening.demo; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  const { step, since } = (await collection()).opening.demo;
+  assert.deepEqual([step, Date.now() - Date.parse(since) < 10_000], ["create", true]);
+  finish();
+  assert.deepEqual([(await answer).status, (await collection()).opening], [200, {}]);
+  assert.equal(readHistory(ws, "demo").length, 0);
+});
+
+test("a prototype that runs on the page has no app to open", async (t) => {
   const { server, open } = await start(t);
   assert.equal((await open()).status, 404);
   assert.equal(JSON.parse((await send(server.url, "/api/collection")).text).prototypes[0].open, null);
