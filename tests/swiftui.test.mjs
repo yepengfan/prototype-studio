@@ -1,6 +1,7 @@
 // The parts of the SwiftUI runner that work without Xcode.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { addUnrecorded, setsOf as phoneSets } from "../skills/design-prototype/scripts/runners/swiftui/iphone-walk.mjs";
@@ -10,7 +11,7 @@ import { moved, setsOf as macSets } from "../skills/design-prototype/scripts/run
 import { parseInterface } from "../skills/design-prototype/scripts/runners/swiftui/sdk.mjs";
 import { codeOnly } from "../skills/design-prototype/scripts/runners/swiftui/source.mjs";
 import { unavailable } from "../skills/design-prototype/scripts/runners/swiftui/tools.mjs";
-import { whyNot } from "../skills/design-prototype/scripts/runners/swiftui/packages.mjs";
+import { modulesIn, whyNot } from "../skills/design-prototype/scripts/runners/swiftui/packages.mjs";
 import { failurePictures, publish, unreached } from "../skills/design-prototype/scripts/runners/swiftui/walk.mjs";
 import { makeWorkspace } from "./helpers.mjs";
 
@@ -149,4 +150,14 @@ test("a failed step names its picture, and both if the walk scrolled away from w
   assert.equal(failurePictures(undefined, undefined), "");
   assert.equal(failurePictures("/walk/light/_failed.png", undefined), "\n    Screenshot: /walk/light/_failed.png");
   assert.equal(failurePictures("/walk/light/_failed.png", "/walk/light/_before.png"), "\n    Screenshot as the step began, before the walk scrolled: /walk/light/_before.png\n    Screenshot when it gave up, after scrolling: /walk/light/_failed.png");
+});
+
+test("a package that failed to build leaves an empty module behind, which is not read", (t) => {
+  const products = fs.mkdtempSync(path.join(os.tmpdir(), "proto-modules-"));
+  t.after(() => fs.rmSync(products, { recursive: true, force: true }));
+  for (const file of ["GardenKit.swiftmodule/arm64-apple-macos.swiftmodule", "TouchKit.swiftmodule/Project/arm64-apple-macos.swiftsourceinfo", "OldKit.swiftmodule", "Assets.car"]) {
+    fs.mkdirSync(path.dirname(path.join(products, file)), { recursive: true });
+    fs.writeFileSync(path.join(products, file), "");
+  }
+  assert.deepEqual(modulesIn(products), ["GardenKit", "OldKit"]);
 });
