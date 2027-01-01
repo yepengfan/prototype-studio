@@ -6,6 +6,11 @@ struct Flow: View {
     @State private var asking = false
 
     var body: some View {
+        // A drawing that only looks like a button, and nothing that could move.
+        if Prototype.state == "still" { Text("Nothing stored").onTapGesture { asking = true }.prototypePage("list") } else { notes }
+    }
+
+    private var notes: some View {
         NavigationStack {
             List {
                 NavigationLink("Shopping") { EditorPage() }
@@ -13,6 +18,7 @@ struct Flow: View {
                 Button("Share") { sheet = true }
                 Menu("Sort") { Button("By name") {}; Button("By date") {} }
                 Button("Remind me") { UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in } }
+                ForEach(1..<40) { Text("Note \($0)") }
             }
             .navigationTitle("Notes")
             .prototypePage("list")
