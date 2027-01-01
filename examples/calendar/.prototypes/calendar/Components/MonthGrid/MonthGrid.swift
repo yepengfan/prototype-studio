@@ -46,7 +46,8 @@ struct MonthGrid<Actions: View>: View {
             HStack(spacing: 0) {
                 ForEach(weeks.first ?? [], id: \.self) { day in
                     Text(day, format: .dateTime.weekday(.abbreviated)).font(.subheadline).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 8)
+                        .lineLimit(1)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing).padding(.trailing, 8)
                 }
             }
             .padding(.vertical, 6)
@@ -88,7 +89,8 @@ struct MonthGrid<Actions: View>: View {
             .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // No event makes its day wider, or the window would grow with them.
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(inMonth ? Color.clear : Color.primary.opacity(0.03))
     }
 
@@ -121,7 +123,7 @@ struct MonthGrid<Actions: View>: View {
         .menuIndicator(.hidden)
         .font(.callout)
         .foregroundStyle(.secondary)
+        .lineLimit(1)
         .padding(.leading, 5)
-        .fixedSize()
     }
 }

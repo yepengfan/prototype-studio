@@ -35,7 +35,8 @@ struct WeekGrid: View {
                     Text("\(day.formatted(.dateTime.weekday(.abbreviated))) \(day.formatted(.dateTime.day()))")
                         .fontWeight(isToday ? .semibold : .regular)
                         .foregroundStyle(isToday ? .red : .primary)
-                        .frame(maxWidth: .infinity)
+                        .lineLimit(1)
+                        .frame(minWidth: 0, maxWidth: .infinity)
                 }
             }
             .padding(.vertical, 8)
@@ -44,7 +45,7 @@ struct WeekGrid: View {
                 HStack(alignment: .top, spacing: 0) {
                     VStack(spacing: 0) {
                         ForEach(hours, id: \.self) { at in
-                            Text(time(at)).font(.caption).monospacedDigit().foregroundStyle(.secondary).frame(width: scale, height: hour, alignment: .top)
+                            Text(time(at)).font(.caption).monospacedDigit().foregroundStyle(.secondary).offset(y: -7).frame(width: scale, height: hour, alignment: .top)
                         }
                     }
                     HStack(alignment: .top, spacing: 0) { ForEach(days, id: \.self, content: column) }
@@ -90,6 +91,8 @@ struct WeekGrid: View {
             .padding(.vertical, height > 36 ? 5 : 1)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(item.color.opacity(selection == item.id || by != nil ? 0.35 : 0.18), in: .rect(cornerRadius: 6))
+            // The lines of the hours do not shine through.
+            .background(.background, in: .rect(cornerRadius: 6))
             .overlay(alignment: .leading) { UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6).fill(item.color).frame(width: 3) }
             .contentShape(.rect)
         }

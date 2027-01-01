@@ -221,7 +221,7 @@ export function Home() {
       await page.waitForTimeout(1100);
       await page.getByRole("button", { name: "Approve", exact: true }).click();
       await page.locator(".badge.approved").waitFor();
-      await page.getByText("No agent is listening, so tell yours:").waitFor();
+      await page.getByText("No agent is listening, so tell yours to propose it to the project:").waitFor();
       await page.getByText("Approved, not in the project yet.").waitFor();
       await shoot("approved");
 

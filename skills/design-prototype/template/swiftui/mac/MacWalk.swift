@@ -654,7 +654,9 @@ nonisolated final class Walk: @unchecked Sendable {
         screens[screens.count - 1]["page"] = page
         screens[screens.count - 1]["state"] = state
         screens[screens.count - 1]["named"] = true
-        let parts = nodes().filter { $0.id.hasPrefix(Node.part) && $0.seen }
+        // Not what lies behind, in another window or under a sheet.
+        let front = on { Desk.key }
+        let parts = nodes().filter { $0.id.hasPrefix(Node.part) && $0.seen && $0.window === front }
         if !parts.isEmpty { screens[screens.count - 1]["shows"] = Array(Set(parts.map { String($0.id.dropFirst(Node.part.count)) })).sorted() }
     }
 

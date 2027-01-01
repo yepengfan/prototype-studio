@@ -109,7 +109,8 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
       assert.ok(month[1] > 1900 && month[1] < 2200, `${set}: ${month}`);
       assert.ok(week[1] > 1200 && week[1] < 2200, `${set}: ${week}`);
     }
-    assert.deepEqual(JSON.parse(read("calendar/screens/components.json")).WeekGrid, ["week", "week--evening", "week--moved"]);
+    // Not on the sheet and the windows that open over it.
+    assert.deepEqual(JSON.parse(read("calendar/screens/components.json")), { MonthGrid: ["month", "month--event", "month--added", "month--jump", "month--menu", "month--search"], WeekGrid: ["week", "week--evening", "week--moved"] });
   });
 
   test("every kind of control works in both sizes: alerts, submenus, rows, long tables, steppers, text, scrolling, keys, dragging", async () => {
