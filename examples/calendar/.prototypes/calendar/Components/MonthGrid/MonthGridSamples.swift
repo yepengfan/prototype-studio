@@ -9,11 +9,11 @@ struct MonthGridSamples: View {
         Sample("More events than a day can show, and long titles") {
             grid((0..<7).map { item(14, ["Breakfast", "Standup", "Interviews", "Lunch", "Call", "Gym", "Dinner"][$0], .orange, hour: 8 + $0) } + [item(21, "Presentation of the results to everybody who took part", .blue)])
         }
-        Sample("Without weekends, the week begins on Sunday") { grid([item(13, "Roadmap", .blue)], weekends: false, first: 1) }
+        Sample("Without weekends") { grid([item(13, "Roadmap", .blue)], weekends: false) }
     }
 
-    private func grid(_ items: [MonthGrid<Button<Text>>.Item], selection: String? = nil, weekends: Bool = true, first: Int = 2) -> some View {
-        MonthGrid(month: Self.date(1), items: items, today: Self.date(14), selection: selection, showsWeekends: weekends, firstWeekday: first, onOpen: { _ in }) { _ in Button("Open") {} }
+    private func grid(_ items: [MonthGrid<Button<Text>>.Item], selection: String? = nil, weekends: Bool = true) -> some View {
+        MonthGrid(month: Self.date(1), items: items, today: Self.date(14), selection: selection, showsWeekends: weekends, firstWeekday: 2, onOpen: { _ in }) { _ in Button("Open") {} }
             .frame(height: 440)
     }
 

@@ -64,7 +64,7 @@ struct WeekGrid: View {
         GeometryReader { room in
             ForEach(placed(on: day), id: \.item.id) { place in
                 let wide = (room.size.width - 4) / Double(place.of)
-                block(place.item, height: max(20, place.hours * hour - 2))
+                block(place.item, width: wide, height: max(20, place.hours * hour - 2))
                     .frame(width: wide - 2)
                     .offset(x: 3 + wide * Double(place.at), y: place.from * hour)
             }
@@ -79,12 +79,13 @@ struct WeekGrid: View {
         .zIndex(items.contains { $0.id == moving?.id && calendar.isDate($0.start, inSameDayAs: day) } ? 1 : 0)
     }
 
-    private func block(_ item: Item, height: Double) -> some View {
+    private func block(_ item: Item, width: Double, height: Double) -> some View {
         let by = moving?.id == item.id ? moving?.by : nil
         let start = by.map { target(of: item, $0) } ?? item.start
         return Button { onOpen(item.id) } label: {
             VStack(alignment: .leading, spacing: 1) {
-                Text(item.title).font(.callout.weight(.medium)).lineLimit(height > 60 ? 2 : 1)
+                // A narrow second line would only break words apart.
+                Text(item.title).font(.callout.weight(.medium)).lineLimit(height > 60 && width > 90 ? 2 : 1)
                 if height > 36 { Text("\(start.formatted(date: .omitted, time: .shortened)) - \(start.addingTimeInterval(item.end.timeIntervalSince(item.start)).formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }
             .padding(.horizontal, 7)
