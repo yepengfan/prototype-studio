@@ -126,7 +126,7 @@ check <id> --light     # plus the walk in light mode: about a minute
 check <id>             # all three sets: two to three minutes. Only this puts it in the collection
 ```
 
-Work with `--light`, then finish with the full check. **Allow 10 minutes for the command**, or run it in the background: the first one creates a simulator, and checks from other projects wait their turn. If your tool stops it halfway, just run it again. `find` and `confirm` build the project's package with Xcode, too, which matters if this Mac has rules for that; only the walk starts a simulator.
+Work with `--light`, then finish with the full check. **Allow 10 minutes for the command**, or run it in the background: the first one creates a simulator, and checks from other projects wait their turn. If your tool stops it halfway, just run it again. `find`, `confirm` and `components` can build the project's package with Xcode, too, which matters if this Mac has rules for that; only the walk starts a simulator.
 
 Errors: compiler errors with file and line; icons, colours and images that do not exist; project components the user did not choose; pages and states the walk never recorded; tapped elements that are not real controls; dark mode that stays light. `handmade` warnings point at gestures and drawings. Look at each one: a coloured shape as a background is fine, a drawn button is not. If the flow needs something Apple does not have, build it as a [new component](new-components.md): there, drawing is fine. A drawing that also claims to be a button for accessibility is not recognised.
 
