@@ -123,7 +123,7 @@ async function walkAt(
   const shoot = async (/** @type {string} */ name) => {
     const file = path.join(shots, size.name, `${name}.png`);
     // Samples are as tall as they are. A page is at least as tall as its window.
-    if (name.startsWith("+")) await page.locator("#root > main").screenshot({ path: file, animations: "disabled" });
+    if (name.startsWith("+")) await page.locator("main[data-samples]").screenshot({ path: file, animations: "disabled" });
     else await page.screenshot({ path: file, fullPage: info.platform === "web", animations: "disabled" });
     const wide = await page.evaluate(() => {
       const limit = document.documentElement.clientWidth;

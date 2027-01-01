@@ -14,12 +14,20 @@ struct PrototypeApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { Setup { Flow() } }.defaultSize(Desk.size("prototype-window") ?? CGSize(width: 1200, height: 760))
+        WindowGroup { Setup { first } }.defaultSize(Desk.size("prototype-window") ?? CGSize(width: 1200, height: 760))
         #if PROTOTYPE_MENUS
             .commands { Menus() }
         #endif
         #if PROTOTYPE_WINDOWS
         Windows()
+        #endif
+    }
+
+    @ViewBuilder private var first: some View {
+        #if PROTOTYPE_COMPONENTS
+        if SampleSheet.wanted.isEmpty { Flow() } else { SampleSheet() }
+        #else
+        Flow()
         #endif
     }
 }

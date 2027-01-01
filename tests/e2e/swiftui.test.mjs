@@ -300,18 +300,41 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     }
   });
 
-  test("a walk drags by a distance, onto something and in a list", async () => {
+  test("a walk drags by a distance, onto something and in a list, and a new component comes with its samples", async () => {
     const shelf = path.join(project, ".prototypes/shelf");
     fs.cpSync(path.join(repo, "tests/e2e/phone/shelf"), shelf, { recursive: true });
-    const { code, out } = await proto("check", "shelf", "--light");
+    // What the compiler alone lets pass, with everything wrong at once.
+    const bar = path.join(shelf, "Components/TimeBar/TimeBar.swift");
+    const good = fs.readFileSync(bar, "utf8");
+    fs.writeFileSync(bar, good.replace(".background(.orange.opacity(0.4))", ".background(Color(red: 1, green: 0.6, blue: 0)).font(.system(size: 13))").replace(/ +\.accessibilityAdjustableAction.*\n/, "").replace("    private func place", "    private let tools = Flow.tools\n    private func place"));
+    const flow = fs.readFileSync(path.join(shelf, "Flow.swift"), "utf8");
+    fs.writeFileSync(path.join(shelf, "Flow.swift"), flow.replace('.newComponent("TimeBar")', "").replace("struct Flow: View {", 'struct Flow: View {\n    static let tools = ["Plane"]'));
+    const wrong = await proto("check", "shelf", "--static");
+    fs.writeFileSync(bar, good);
+    fs.writeFileSync(path.join(shelf, "Flow.swift"), flow);
+    assert.equal(wrong.code, 1, wrong.out);
+    for (const reason of [/TimeBar\.swift:\d+ {2}new-component: This colour is fixed/, /TimeBar\.swift:\d+ {2}new-component: This text has a fixed size/, /TimeBar\.swift:\d+ {2}new-component: VoiceOver cannot use a gesture/, /Flow\.swift:\d+ {2}new-component: Say where the new component shows: TimeBar\(\.\.\.\)\.newComponent\("TimeBar"\)/, /"TimeBar" does not build without the rest of the prototype: cannot find 'Flow' in scope/]) assert.match(wrong.out, reason);
+
+    const { code, out } = await proto("check", "shelf");
     if (shots) fs.cpSync(path.join(project, ".prototypes/.cache/shelf"), path.join(shots, "shelf"), { recursive: true, filter: (at) => !at.includes("/xcode") });
     assert.equal(code, 0, out);
     assert.doesNotMatch(out, /handmade: (Nothing in Walk|A drag)/);
     for (const name of ["Brush", "Label"]) assert.match(out, new RegExp(`"${name}" did nothing the first time and worked the second`));
-    const { sets } = JSON.parse(fs.readFileSync(path.join(project, ".prototypes/.cache/shelf/quick/walk.json"), "utf8"));
+    const { sets } = JSON.parse(fs.readFileSync(path.join(project, ".prototypes/shelf/screens/walk.json"), "utf8"));
     const drags = sets.light.screens.flatMap((/** @type {any} */ s) => s.actions).filter((/** @type {any} */ a) => a.kind === "drag");
     assert.deepEqual(drags.map((/** @type {any} */ a) => [a.label, a.goal]), [["Varnish", undefined], ["Brush", undefined], ["Label", "Box"], ["Label", "Box"], ["Plane", "Mallet"]]);
     for (const { frame, end } of drags) assert.ok(frame.length === 4 && end.length === 2, JSON.stringify(drags));
+
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(shelf, "screens/components.json"), "utf8")), { TimeBar: ["shelf", "shelf--later"] });
+    const sheets = Object.entries(sets).map(([set, { screens }]) => ({ set, ...screens.find((/** @type {any} */ s) => s.image === "+TimeBar") }));
+    assert.deepEqual(sheets.map(({ set, size }) => [set, size?.[0]]), [["light", 402], ["dark", 402], ["large", 402]]);
+    // One picture from several screens, without a gap or a row twice: at half size, 1.5 pixels for a point.
+    for (const { set, size } of sheets) {
+      const png = fs.readFileSync(path.join(shelf, `screens/${set}/+TimeBar.png`));
+      assert.ok(size[1] > 900, `${set}: ${size}`);
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)].map((n, i) => Math.abs(n - size[i] * 1.5) <= 2), [true, true], `${set}: ${size}, ${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`);
+    }
+    assert.ok(sheets[2].size[1] > sheets[0].size[1] * 1.2, "larger text makes the samples higher");
   });
 
   test("storage shows what is used and removes it", async () => {

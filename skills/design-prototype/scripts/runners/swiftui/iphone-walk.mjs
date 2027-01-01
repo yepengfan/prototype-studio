@@ -51,7 +51,7 @@ async function recordSize(/** @type {import("./walk.mjs").Task} */ { build, info
       const { code, out } = await run(
         "xcodebuild",
         ["test-without-building", "-destination", `id=${udid}`, "-resultBundlePath", results, "-collect-test-diagnostics", "never", ...wanted.map((look) => `-only-testing:Walk/PrototypeWalk/${LOOKS[look]}`), ...build.args],
-        { env: { TEST_RUNNER_WALK_FOLDER: folder, TEST_RUNNER_WALK_LOCALE: info.locale ?? "en_US", TEST_RUNNER_WALK_SIZE: size ?? "" }, timeout: 900_000 },
+        { env: { TEST_RUNNER_WALK_FOLDER: folder, TEST_RUNNER_WALK_LOCALE: info.locale ?? "en_US", TEST_RUNNER_WALK_SIZE: size ?? "", TEST_RUNNER_WALK_COMPONENTS: (info.components ?? []).map((c) => c.name).join(",") }, timeout: 900_000 },
       );
       fs.rmSync(results, { recursive: true, force: true });
       const recordings = new Map(wanted.flatMap((look) => read(path.join(folder, setOf(look)), look)));

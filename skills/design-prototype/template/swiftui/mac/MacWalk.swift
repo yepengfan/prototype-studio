@@ -560,7 +560,7 @@ nonisolated final class Walk: @unchecked Sendable {
 
     private func control(_ name: String, as kind: Kind = .control, reveal shows: Bool = true, _ file: String, _ line: Int) throws -> Node {
         // Not the page or a window: whatever is dragged has a name of its own.
-        let own = { (node: Node) in !node.name.isEmpty && !node.id.hasPrefix(Node.mark) && node.role != "AXWindow" }
+        let own = { (node: Node) in !node.name.isEmpty && !node.id.hasPrefix(Node.mark) && !node.id.hasPrefix(Node.part) && node.role != "AXWindow" }
         let rank = { (node: Node) in node.row != nil ? 1 : Self.controls.contains(node.role) ? 0 : 2 }
         let shown = { self.nodes().filter { node in
             guard node.frame.width > 0 else { return false }
@@ -654,6 +654,49 @@ nonisolated final class Walk: @unchecked Sendable {
         screens[screens.count - 1]["page"] = page
         screens[screens.count - 1]["state"] = state
         screens[screens.count - 1]["named"] = true
+        let parts = nodes().filter { $0.id.hasPrefix(Node.part) && $0.seen }
+        if !parts.isEmpty { screens[screens.count - 1]["shows"] = Array(Set(parts.map { String($0.id.dropFirst(Node.part.count)) })).sorted() }
+    }
+
+    // MARK: - New components
+
+    /// The samples of one new component, in a window as high as they are. The picture is its content alone.
+    private func samples(of name: String, width: Double, margin: Double) throws {
+        #if PROTOTYPE_COMPONENTS
+        guard wait({ self.on { SampleSheet.height } > 0 }) else { throw WalkError(message: "the samples of the new component \"\(name)\" did not show", file: "", line: 0) }
+        let edge = SampleSheet.edge
+        // A control can look another way at another width, and then it is not as high as before.
+        var high = 0.0
+        for _ in 0..<5 {
+            let wanted = on { SampleSheet.height }
+            guard wanted != high else { break }
+            guard wanted <= 6000 else { throw WalkError(message: "the samples of the new component \"\(name)\" are \(Int(wanted)) points high. Show fewer, or give what scrolls a height: .frame(height: 400)", file: "", line: 0) }
+            high = wanted
+            on {
+                let window = Desk.home!
+                let bar = window.frame.height - window.contentLayoutRect.height
+                window.setFrame(CGRect(x: margin, y: NSScreen.screens[0].frame.maxY - margin - high - edge - bar, width: width + 2 * edge, height: high + edge + bar), display: true)
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        let content = on { () -> CGRect in
+            let window = Desk.home!
+            self.pictures = Pictures(base: window.frame.insetBy(dx: -margin, dy: -margin))
+            let inner = window.convertToScreen(window.contentLayoutRect)
+            return CGRect(x: inner.minX + edge, y: inner.maxY - high, width: inner.width - 2 * edge, height: high)
+        }
+        let all = nodes().filter { Self.controls.contains($0.role) && content.contains($0.frame.middle) }
+        let named = all.filter { !$0.name.isEmpty && $0.name != $0.id }.map { $0.frame.insetBy(dx: -1, dy: -1) }
+        let nameless = all.filter { node in (node.name.isEmpty || node.name == node.id) && !named.contains { $0.contains(node.frame) } }.count
+        if nameless > 0 { throw WalkError(message: "the samples of the new component \"\(name)\" have \(nameless == 1 ? "a control" : "\(nameless) controls") without a name, which VoiceOver cannot read. Add .accessibilityLabel(...)", file: "", line: 0) }
+        let image = settle()
+        try alive("", 0)
+        let part = on { CGRect(x: content.minX - pictures.canvas.minX, y: pictures.canvas.maxY - content.maxY, width: content.width, height: content.height).applying(CGAffineTransform(scaleX: 2, y: 2)).integral }
+        guard let picture = image?.cropping(to: part) else { throw WalkError(message: "macOS gave no picture of the samples of \"\(name)\"", file: "", line: 0) }
+        let shot = "+\(name).png"
+        Pictures.write(picture, to: folder.appending(path: shot))
+        screens.append(["shot": shot, "page": "+\(name)", "key": "+\(name)", "named": true, "size": [content.width, content.height]])
+        #endif
     }
 
     private func step(_ action: [String: Any], _ file: String, _ line: Int) throws {
@@ -692,7 +735,7 @@ nonisolated final class Walk: @unchecked Sendable {
             let bytes = image?.dataProvider?.data as Data?
             if bytes != nil, bytes == last { return image }
             if Date() > end {
-                if image != nil { restless.insert(marked().first ?? "") }
+                if image != nil { restless.insert(Desk.setting("prototype-samples").map { "+\($0)" } ?? marked().first ?? "") }
                 return image
             }
             last = bytes
@@ -807,11 +850,15 @@ nonisolated final class Walk: @unchecked Sendable {
                 self.pictures = Pictures(base: Desk.home!.frame.insetBy(dx: -margin, dy: -margin))
                 if let actual = Desk.home?.frame.size, abs(actual.width - size.width) > 1 || abs(actual.height - size.height) > 1 { result["actual"] = [actual.width, actual.height] }
             }
-            _ = wait({ !self.marked().isEmpty }, seconds: 3)
-            record(key: key())
-            screens[0]["starts"] = true
-            do { try PrototypeWalk.run(self) } catch is NextPart {}
-            try alive("", 0)
+            if let name = Desk.setting("prototype-samples") {
+                try samples(of: name, width: size.width, margin: margin)
+            } else {
+                _ = wait({ !self.marked().isEmpty }, seconds: 3)
+                record(key: key())
+                screens[0]["starts"] = true
+                do { try PrototypeWalk.run(self) } catch is NextPart {}
+                try alive("", 0)
+            }
         } catch let error as WalkError {
             result["error"] = ["message": error.message, "file": error.file, "line": error.line, "before": error.before ?? ""]
         } catch {

@@ -13,6 +13,14 @@ struct PrototypeApp: App {
 
     var body: some Scene {
         // The home indicator comes and goes by itself, so the same page would give different screenshots.
-        WindowGroup { Setup { Flow() }.persistentSystemOverlays(walking ? .hidden : .automatic) }
+        WindowGroup { Setup { first }.persistentSystemOverlays(walking ? .hidden : .automatic) }
+    }
+
+    @ViewBuilder private var first: some View {
+        #if PROTOTYPE_COMPONENTS
+        if SampleSheet.wanted.isEmpty { Flow() } else { SampleSheet() }
+        #else
+        Flow()
+        #endif
     }
 }

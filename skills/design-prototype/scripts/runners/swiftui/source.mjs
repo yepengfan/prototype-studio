@@ -29,7 +29,7 @@ export function parametersIn(/** @type {string} */ text, /** @type {string} */ n
   const code = codeOnly(text);
   const start = new RegExp(`\\bstruct\\s+${name}\\b`).exec(code);
   if (!start) return null;
-  const body = bodyFrom(text, lineAt(code, start.index)).replace(/^[^{]*\{/, "");
+  const body = bodyFrom(text, lineAt(code, start.index) - 1).replace(/^[^{]*\{/, "");
   // Only what stands directly in the struct, not in its functions or computed properties.
   let depth = 0;
   const own = [...body].map((c) => {
@@ -40,7 +40,7 @@ export function parametersIn(/** @type {string} */ text, /** @type {string} */ n
   }).join("");
   const init = /(?<![\w.])init\s*\(/.exec(own);
   const parts = init ? splitTop(inBrackets(own, init.index + init[0].length - 1)).map((p) => p.replace(/^\s*(\w+)(?:\s+\w+)?\s*:/, "$1:"))
-    : own.split("\n").flatMap((line) => {
+    : own.split(/[\n;]/).flatMap((line) => {
         const [, before, kind, rest] = /^\s*(.*?)\b(let|var)\s+(\w+\s*(?::.*|=.*))$/.exec(line) ?? [];
         // Private ones and what SwiftUI supplies are not given by the caller. A "let" with a value cannot be changed.
         if (!rest || /\b(private|fileprivate|static|lazy)\b|@(State|StateObject|Environment|EnvironmentObject|AppStorage|SceneStorage|FocusState|GestureState|Namespace|ScaledMetric|Query)\b/.test(before)) return [];
@@ -50,7 +50,7 @@ export function parametersIn(/** @type {string} */ text, /** @type {string} */ n
         return [/@Binding\b/.test(before) ? rest.replace(/:\s*([^=]+)/, ": Binding<$1>") : rest];
       });
   return parts.map((part) => part.trim()).filter(Boolean).map((part) => {
-    const [, label, type = "", value] = /** @type {(string | undefined)[]} */ (/^(\w+)\s*(?::\s*(.*?))?\s*(?<![=<>!-])(=(?![=>]).*)?$/s.exec(part) ?? [undefined, part, undefined, undefined]);
+    const [, label, type = "", value] = /** @type {(string | undefined)[]} */ (/^(\w+)\s*(?::\s*(.*?))?\s*((?<![=<>!-])=(?![=>]).*)?$/s.exec(part) ?? [undefined, part, undefined, undefined]);
     return `${label}${value || /\?$/.test(type) ? "?" : ""}: ${type.replace(/@\w+\s+/g, "").replace(/\s+/g, " ").replace(/\s+>/g, ">").trim() || "..."}`;
   });
 }

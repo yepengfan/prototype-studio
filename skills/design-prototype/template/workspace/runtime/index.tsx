@@ -100,7 +100,7 @@ const sheetOf = (Samples: ComponentType) => () => {
     };
   }, []);
   return (
-    <main ref={root} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 32, padding: 24 }}>
+    <main ref={root} data-samples="" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 32, padding: 24 }}>
       <style>{"html,body{height:auto!important;overflow:visible!important}#root{display:block!important;height:auto!important}"}</style>
       <Samples />
     </main>

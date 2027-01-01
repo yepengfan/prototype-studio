@@ -196,7 +196,8 @@ final class Pictures {
         let none = [0.0, 0, 0, 0]
         let most = reaches.values.reduce(none) { zip($0, $1).map(max) }
         let all = reaches
-        _ = each(files.filter { (all[$0.lastPathComponent] ?? none) != most }) { file in
+        // The samples of a new component are no part of the flow, and keep their own size.
+        _ = each(files.filter { !$0.lastPathComponent.hasPrefix("+") && (all[$0.lastPathComponent] ?? none) != most }) { file in
             let own = all[file.lastPathComponent] ?? none
             let more = zip(most, own).map { Int(($0 - $1) * 2) }
             guard let image = read(file), let context = context(image.width + more[0] + more[2], image.height + more[1] + more[3]) else { return }
