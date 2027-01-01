@@ -10,6 +10,7 @@ Needs a Mac with Xcode and its iOS simulator. No Apple account, no signing, and 
   Flow.swift       struct Flow: the first page and the navigation
   Data.swift       demo data for all pages
   Pages/*.swift    the pages
+  Components/      only for new components, one folder each
   Walk.swift       taps through the flow like a user
   screens/         written by check, never by hand
 .prototypes/systems/<system>/Setup.swift   wraps every page: tint, theme, demo models
@@ -118,7 +119,7 @@ check <id>             # all three sets: two to three minutes. Only this puts it
 
 Work with `--light`, then finish with the full check. **Allow 10 minutes for the command**, or run it in the background: the first one creates a simulator, and checks from other projects wait their turn. If your tool stops it halfway, just run it again.
 
-Errors: compiler errors with file and line; icons, colours and images that do not exist; project components the user did not choose; pages and states the walk never recorded; tapped elements that are not real controls; dark mode that stays light. `handmade` warnings point at gestures and drawings. Look at each one: a coloured shape as a background is fine, a drawn button is not. A drawing that also claims to be a button for accessibility is not recognised.
+Errors: compiler errors with file and line; icons, colours and images that do not exist; project components the user did not choose; pages and states the walk never recorded; tapped elements that are not real controls; dark mode that stays light. `handmade` warnings point at gestures and drawings. Look at each one: a coloured shape as a background is fine, a drawn button is not. If the flow needs something Apple does not have, build it as a [new component](new-components.md): there, drawing is fine. A drawing that also claims to be a button for accessibility is not recognised.
 
 A passing walk does not mean the screens look right. Open all of them, the larger text above all: cut-off or overlapping text, controls that cover each other, empty spaces where a picture should be.
 
@@ -137,7 +138,7 @@ The user can try the prototype by hand, with the button "Open the app" on the re
 
 They must be `public`, with a `public init`, in a **local Swift package** inside the project. The package is built where it is; nothing is copied or changed. `find` lists what can be used and gives the reason for everything else.
 
-Not supported: views in an app or extension target (it has its own `@main`), views that are not public, packages that depend on something that must be downloaded, packages with build plug-ins or macros. Tell the user which of these applies. Do not copy the component's code into the prototype, and do not change the project; list it under `missing` or use Apple's.
+Not supported: views in an app or extension target (it has its own `@main`), views that are not public, packages that depend on something that must be downloaded, packages with build plug-ins or macros. Tell the user which of these applies. Do not copy the component's code into the prototype, and do not change the project; use Apple's, or build a [new component](new-components.md).
 
 - `components <system> PlantRow` shows its parameters and how to create the types they need. Make the values in `Data.swift`.
 - "needs X in the environment": create it in `systems/<system>/Setup.swift`, with `.environment(...)`. All prototypes of that system share this file.

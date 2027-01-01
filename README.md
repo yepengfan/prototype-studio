@@ -9,8 +9,9 @@ An agent skill that turns a short description into a clickable, multi-page proto
 - **iPhone, in SwiftUI.** Apple's own components, or the ones in your project's Swift package. It is built and tapped through in a simulator; you review it as clickable screenshots in light, dark and larger text. When you want to try it by hand, "Open the app" starts it in the simulator.
 - **Mac apps, in SwiftUI.** Clicked through on your Mac without a window ever showing, in a small and a large window, light and dark. When you want to feel it, "Open the app" starts the real thing.
 - **Your components first.** The agent lists which of your project's components can be used and which cannot, you choose once, and the checker holds every prototype to it.
+- **New components when nothing fits.** A calendar needs a week with hours, and no library may have one. The agent builds it inside the prototype and marks it as new: why it is needed, how to use it, and how it looks empty, full and with long text. Once you approve the prototype, the agent proposes it to your project as a normal pull request, and the next prototype uses it from there.
 - **Ask during the review.** Each page says how to use it, next to the picture. If that is not enough, ask on the page and read the agent's answer there; one click turns it into a change request.
-- **Separate from your code.** Everything lives in `.prototypes/`; nothing else in the project is touched.
+- **Separate from your code.** Everything lives in `.prototypes/`; nothing else in the project is touched while you prototype.
 
 ![An iPhone prototype as clickable screenshots](docs/swiftui.png)
 
@@ -61,7 +62,7 @@ git clone https://github.com/yepengfan/prototype-studio && cd prototype-studio
 npm run example
 ```
 
-This prepares a sample shop with three prototypes, checks each one in a browser and prints the address of the collection. If it reports that no browser was found, run the command it prints and start again. `npm run example:swiftui` does the same for one iPhone prototype and takes a few minutes; `npm run example:mac` for one Mac prototype. To stop a server: `cd examples/shop && node ../../skills/design-prototype/scripts/proto.mjs stop`, and the same in `examples/garden` or `examples/calendar`.
+This prepares a sample shop with five prototypes, among them one that brought a new component and one that uses it from the project, checks each one in a browser and prints the address of the collection. If it reports that no browser was found, run the command it prints and start again. `npm run example:swiftui` does the same for one iPhone prototype and takes a few minutes; `npm run example:mac` for one Mac prototype. To stop a server: `cd examples/shop && node ../../skills/design-prototype/scripts/proto.mjs stop`, and the same in `examples/garden` or `examples/calendar`.
 
 ### iPhone prototypes: open the app
 

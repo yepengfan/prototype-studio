@@ -10,6 +10,7 @@ Needs a Mac with macOS 26 or newer and Xcode 26 or newer, no Apple account, no s
   Menus.swift      only for commands in the menu bar: struct Menus: Commands
   Data.swift       demo data for all pages
   Pages/*.swift    the pages
+  Components/      only for new components, one folder each
   Walk.swift       clicks through the flow like a user
   screens/         written by check, never by hand
 .prototypes/systems/<system>/Setup.swift   wraps every page: tint, theme, demo models

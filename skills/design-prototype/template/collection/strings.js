@@ -34,7 +34,7 @@ const en = {
   startsThen: (n) => `Your agent then proposes adding ${n === 1 ? "it" : "them"} to the project in a pull request, which you review as usual. Until then the project's code stays as it is.`,
   moveTold: "Your agent has been told. Next, it proposes the new components to the project in a pull request.",
   moveTelling: "Telling your agent to propose the new components to the project...",
-  moveSaved: "The new components can go into the project. No agent is listening, so tell yours:",
+  moveSaved: "Your approval also covers what is new here. No agent is listening, so tell yours to propose it to the project:",
   moveText: (name) => `The prototype "${name}" is approved. Propose its new components to the project in a pull request (design-prototype).`,
   none: "None",
   updated: "Updated",
