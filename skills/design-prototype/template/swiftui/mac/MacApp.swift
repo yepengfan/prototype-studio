@@ -14,7 +14,10 @@ struct PrototypeApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { Setup { Flow() } }.defaultSize(width: 1200, height: 760)
+        WindowGroup { Setup { Flow() } }.defaultSize(Desk.size("prototype-window") ?? CGSize(width: 1200, height: 760))
+        #if PROTOTYPE_MENUS
+            .commands { Menus() }
+        #endif
         #if PROTOTYPE_WINDOWS
         Windows()
         #endif

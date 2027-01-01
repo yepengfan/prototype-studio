@@ -156,6 +156,13 @@ const COMPONENT = /^SwiftUI(?:Core)?\.(View|ViewModifier|\w+Style)$/;
 /** App services a view may reach for by itself. */
 const SERVICES = /\b(URLSession|EKEventStore|CNContactStore|CLLocationManager|PHPhotoLibrary|HKHealthStore|CKContainer|ASAuthorizationController|LAContext|UNUserNotificationCenter|Keychain\w*)\b/;
 
+/** Built modules. One that failed can leave its folder behind with nothing to read in it. Exported for the tests. */
+export function modulesIn(/** @type {string} */ products) {
+  return fs.readdirSync(products, { withFileTypes: true }).filter((f) => f.name.endsWith(".swiftmodule"))
+    .filter((f) => !f.isDirectory() || fs.readdirSync(path.join(products, f.name)).some((inner) => inner.endsWith(".swiftmodule")))
+    .map((f) => f.name.slice(0, -".swiftmodule".length)).sort();
+}
+
 /**
  * Read the components out of built modules.
  * @param {string} products  Folder with the built .swiftmodule files.
@@ -167,7 +174,7 @@ export async function readInventory(products, scratch, platform) {
   const target = targetOf(platform);
   const triple = target.triple(arch, await target.version());
   const sdk = (await must("xcrun", ["--sdk", target.sdk, "--show-sdk-path"])).trim();
-  const modules = fs.readdirSync(products).filter((f) => f.endsWith(".swiftmodule")).map((f) => f.slice(0, -".swiftmodule".length)).filter((name) => name !== "Prototype" && name !== "Walk").sort();
+  const modules = modulesIn(products).filter((name) => name !== "Prototype" && name !== "Walk");
   fs.rmSync(scratch, { recursive: true, force: true });
   fs.mkdirSync(scratch, { recursive: true });
   await Promise.all(

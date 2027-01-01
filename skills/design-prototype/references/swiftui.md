@@ -21,6 +21,16 @@ Write only these. The skill makes the Xcode project itself, in `.prototypes/.cac
 
 As for web, with `"platform": "swiftui"`. Leave out `params`. Add `howTo` lines to every page, see [writing-prototypes.md](writing-prototypes.md#prototypejson). The pictures answer only to what the walk did, so mark every other line: `{ "text": "Clear the search field to see all plants", "appOnly": true }`. The page then says "Not in these pictures". Optional: `"locale": "zh-Hans_CN"` sets the language of system texts such as Cancel, and of dates; the default is `en_US`. Write the prototype's own text in the user's language yourself.
 
+Two more, both optional:
+
+```json
+"sizes": ["375x667"],
+"pages": [{ "id": "orders", "title": "Orders", "states": [{ "id": "empty", "title": "No orders", "lightOnly": true }] }]
+```
+
+- `sizes`: up to four further iPhones, by the points of their screen. The usual one, 402x874, is always taken. `375x667` is the small iPhone SE, `440x956` the largest Pro Max; a size no iPhone has is an error that lists all there are. Each size is walked in light, dark and larger text, in a simulator of its own: **about two minutes and 3.5 GB more per size**. Ask the user before adding one.
+- `lightOnly`: this state is only taken in light, at every size. The default takes every state in every look, so use it for states where dark mode and larger text can show nothing new. It saves time only if the walk leaves the path out, too: put it into `if walk.look == "light" { ... }`. The review page marks such a state with "Light only".
+
 ## Pages
 
 ```swift
@@ -40,6 +50,7 @@ struct OrdersPage: View {
 - Put `.prototypePage` on the outermost view of the page, inside the `NavigationStack`. Sheets, alerts and menus are states of the page below them, not pages. Put `.confirmationDialog` and `.popover` on the button that opens them: iOS draws them next to that view.
 - Every page can be reached by tapping. For a state that is hard to reach, such as an empty list, read `Prototype.state`: `var orders = Prototype.state == "empty" ? [] : samples`. The walk sets it with `walk.restart(state: "empty")`.
 - Share changing data with one `@Observable` class, created in `Flow` and passed with `.environment(...)`. Fix all dates; `Date.now` makes every screenshot different.
+- Ask for no permission and no login: iOS would lay its own dialog over the page, and the check stops there.
 - Animations are switched off during the walk. Do not wait for them, and do not load anything from the network.
 - Use real controls. `components <system>` lists them, `components <system> List sheet buttonStyle` shows parameters and ready-made values. Icons are SF Symbols: `Image(systemName:)`.
 - Use system colours and text styles (`.primary`, `Color(.systemBackground)`, `.font(.headline)`), so dark mode and larger text work. Do not give text a fixed height.
@@ -85,12 +96,14 @@ func walk(_ walk: Walk) throws {
 | `see("text")`, `gone("text")` | Wait for a text to appear or disappear. Use one after a tap that changes the same page |
 | `restart()`, `restart(state: "id")` | Start again from the first page |
 | `other("Pick 10:30") { app in ... }` | Anything else; the text tells the reviewer what happens |
-| `walk.set` | `"light"`, `"dark"` or `"large"`, if a set really needs other steps |
+| `walk.look` | `"light"`, `"dark"` or `"large"`: for the paths of `lightOnly` states, or if a look really needs other steps |
+| `walk.set` | The look and, for a further size, its name: `"dark"`, `"dark-375x667"` |
 
 - For a check of your own, use XCTest: `XCTAssertEqual(walk.app.cells.count, 3, "three orders")`, or throw an error. Any failure fails the check, in every set; the walk goes on after a failed assertion, and stops at a thrown error. Swift Testing (`#expect`) is refused.
 - When a page has several ways on, take the main one first, then `restart()` and take the other. Screens that look the same become one, on which both can be clicked.
 - After `restart(state:)` record the state directly; `page(...)` is for the page as it normally opens.
 - When a control is not found, the error lists the controls that are on the screen. Copy the name from there.
+- **A field for several lines needs an `.accessibilityLabel`.** A `TextEditor` has no placeholder, and a `TextField(..., axis: .vertical)` stops saying its placeholder as soon as it has text. So write `TextEditor(text: $note).accessibilityLabel("Note")`. A `TextField` with one line is found by its placeholder, also when it is filled.
 - When a name fits several controls, use a longer text, or give the view `.accessibilityIdentifier("delete-1042")` and tap that.
 - `.draggable` and rows with `.onMove` begin with a long press, and so does a drag inside something that scrolls: `drag("Oak", to: "Shelf", hold: 0.6)`. A drag that changes nothing is an error. A picture during a drag exists only for the Mac.
 - "Not a real control" means a tap gesture or a drawing. Use `Button`, `NavigationLink` or `Toggle`.
@@ -100,7 +113,7 @@ func walk(_ walk: Walk) throws {
 ```sh
 check <id> --static    # compiler, icons, project components: a few seconds
 check <id> --light     # plus the walk in light mode: about a minute
-check <id>             # all three sets: about two minutes. Only this puts it in the collection
+check <id>             # all three sets: two to three minutes. Only this puts it in the collection
 ```
 
 Work with `--light`, then finish with the full check. **Allow 10 minutes for the command**, or run it in the background: the first one creates a simulator, and checks from other projects wait their turn. If your tool stops it halfway, just run it again.
@@ -121,4 +134,8 @@ Not supported: views in an app or extension target (it has its own `@main`), vie
 
 ## Storage
 
-One simulator, called "design-prototype (skill)", and the build files of the last three prototypes: together about 5 GB, outside the project. Most of it is what Apple puts into every simulator that has been used. `storage` shows the space, `storage --clean` removes both. No other simulator is touched.
+One simulator, called "design-prototype (skill)", and the build files of the last three prototypes: together about 5 GB, outside the project. Most of it is what Apple puts into every simulator that has been used. A further size adds a simulator called "design-prototype (skill) 375x667". `storage` shows the space, `storage --clean` removes all of it.
+
+The skill only uses, changes and deletes simulators it made itself. It leaves a mark in each, `design-prototype.json` in the simulator's own folder. If one has the skill's name but no mark, `check` stops before it changes anything and says what to do. **That happens once after an update from 0.3.3 or older, which left no mark.** Ask the user whether that simulator is only the skill's. If so, `storage --adopt <its id>` hands it over; one that holds other apps is refused.
+
+`PROTO_SIMULATOR_NAME` gives the simulator another name, for example to keep two projects apart. It is a name for the skill to make a simulator with, not a way to choose one the user has: use a name no simulator has yet.

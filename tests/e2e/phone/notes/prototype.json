@@ -1,0 +1,13 @@
+{
+  "id": "notes",
+  "name": "Notes",
+  "description": "Everything a prototype can open over a page, and every mistake a walk names, for the tests.",
+  "platform": "swiftui",
+  "system": "project",
+  "pages": [
+    { "id": "list", "title": "Notes", "howTo": ["Tap Shopping to edit it"], "states": [{ "id": "alert", "title": "Remove?" }, { "id": "sheet", "title": "Sheet" }, { "id": "menu", "title": "Menu" }] },
+    { "id": "editor", "title": "Editor", "howTo": ["Tap the title to change it"], "states": [{ "id": "typed", "title": "Keyboard" }] }
+  ],
+  "flow": [{ "from": "list", "to": "editor", "action": "Tap Shopping" }],
+  "missing": []
+}

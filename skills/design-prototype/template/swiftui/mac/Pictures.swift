@@ -15,14 +15,18 @@ final class Pictures {
     private static let oneWindow = call(calls[0]).map { unsafeBitCast($0, to: OneWindow.self) }
     private static let manyWindows = call(calls[1]).map { unsafeBitCast($0, to: ManyWindows.self) }
 
-    /// The part of the desk that is in every picture, in screen coordinates.
-    let canvas: CGRect
+    /// The main window with room for its shadow, in screen coordinates. Every picture shows at least this.
+    let base: CGRect
+    /// What the last picture shows. It is larger while a popover or another window reaches further out.
+    private(set) var canvas: CGRect
+    /// How far that is beyond the base: to the left, up, to the right and down.
+    var reach: [Double] { [base.minX - canvas.minX, canvas.maxY - base.maxY, canvas.maxX - base.maxX, base.minY - canvas.minY] }
     /// Why the last picture could not be used, or nil.
     private(set) var problem: String?
-    /// Per window: how far its shadow reaches to the left and up, and its sharpness.
-    private var insets: [String: (CGPoint, Double)] = [:]
+    /// Per window: how far its shadow reaches to the left and up, how large it is with it, and its sharpness.
+    private var insets: [String: (CGPoint, CGSize, Double)] = [:]
 
-    init(canvas: CGRect) { self.canvas = canvas }
+    init(base: CGRect) { (self.base, canvas) = (base, base) }
 
     /// All windows of the app, drawn by the window server, stacked as they are on the desk.
     func take() -> CGImage? {
@@ -32,9 +36,9 @@ final class Pictures {
             problem = exposed
             return nil
         }
-        let whole = CGRect(x: 0, y: 0, width: canvas.width * 2, height: canvas.height * 2)
-        guard !windows.isEmpty, let context = Self.context(Int(whole.width), Int(whole.height)) else { return refuse("no window is open") }
+        guard !windows.isEmpty else { return refuse("no window is open") }
         var (left, up, scale) = (Double.infinity, -Double.infinity, 2.0)
+        var shown = base
         for window in windows {
             let id = UInt32(window.windowNumber)
             let key = "\(id) \(NSStringFromSize(window.frame.size)) \(window.isKeyWindow)"
@@ -42,20 +46,61 @@ final class Pictures {
                 guard let image = Self.oneWindow?(.null, 1 << 3, id, 1 << 3)?.takeRetainedValue(), let bare = Self.oneWindow?(.null, 1 << 3, id, 1 << 3 | 1)?.takeRetainedValue() else { return refuse("macOS gave no picture of the window \"\(window.title)\"") }
                 let sharpness = Double(bare.width) / window.frame.width
                 let (a, b) = (Self.corner(image), Self.corner(bare))
-                insets[key] = (CGPoint(x: (a.x - b.x) / sharpness, y: (a.y - b.y) / sharpness), sharpness)
+                insets[key] = (CGPoint(x: (a.x - b.x) / sharpness, y: (a.y - b.y) / sharpness), CGSize(width: Double(image.width) / sharpness, height: Double(image.height) / sharpness), sharpness)
             }
-            let (inset, sharpness) = insets[key]!
+            let (inset, size, sharpness) = insets[key]!
             scale = sharpness
             (left, up) = (min(left, window.frame.minX - inset.x), max(up, window.frame.maxY + inset.y))
+            // macOS also keeps windows that show nothing, anywhere on the desk.
+            let all = CGRect(x: window.frame.minX - inset.x, y: window.frame.maxY + inset.y - size.height, width: size.width, height: size.height)
+            if window !== Desk.home, !base.contains(all), let image = Self.oneWindow?(.null, 1 << 3, id, 1 << 3)?.takeRetainedValue(), Self.shows(image) { shown = shown.union(all).integral }
         }
+        canvas = shown
+        let whole = CGRect(x: 0, y: 0, width: canvas.width * 2, height: canvas.height * 2)
+        guard let context = Self.context(Int(whole.width), Int(whole.height)) else { return refuse("the windows reach over an area of \(Int(canvas.width)) by \(Int(canvas.height)) points, which is too large for a picture") }
         // All in one picture: the glass of a popover or a menu needs the window behind it.
         var numbers = windows.map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
         guard let list = CFArrayCreate(nil, &numbers, numbers.count, nil), let image = Self.manyWindows?(.null, list, 1 << 3)?.takeRetainedValue() else { return refuse("macOS gave no picture of the app's windows") }
         guard (scale - 2).magnitude < 0.05 else { return refuse("macOS drew the window at \(scale) pixels per point instead of 2, so the picture would not be sharp") }
         guard !Self.empty(image) else { return refuse("macOS gave an empty picture of the app's windows") }
-        context.draw(image, in: CGRect(x: (left - canvas.minX) * 2, y: whole.height - (canvas.maxY - up) * 2 - Double(image.height), width: Double(image.width), height: Double(image.height)))
+        let draw = { (image: CGImage, left: Double, up: Double, context: CGContext) in
+            context.draw(image, in: CGRect(x: (left - self.canvas.minX) * 2, y: whole.height - (self.canvas.maxY - up) * 2 - Double(image.height), width: Double(image.width), height: Double(image.height)))
+        }
+        draw(image, left, up, context)
+        if let home = Desk.home, case let outside = windows.filter({ $0 !== home && !home.frame.contains($0.frame) }), !outside.isEmpty {
+            // Glass shows what lies behind it. Beside the window that is nothing here, and macOS draws it grey. So these
+            // are taken once more over plain ground. Shadows stay as they are, or the ground would show in them.
+            let ground = ground()
+            var numbers = (windows + [ground]).map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+            guard let list = CFArrayCreate(nil, &numbers, numbers.count, nil), let backed = Self.manyWindows?(.null, list, 1 << 3)?.takeRetainedValue(), let second = Self.context(Int(whole.width), Int(whole.height)) else { return refuse("macOS gave no picture of the app's windows") }
+            draw(backed, min(left, canvas.minX), max(up, canvas.maxY), second)
+            for window in outside { Self.copySolid(window.frame.intersection(canvas).offsetBy(dx: -canvas.minX, dy: -canvas.maxY), from: second, to: context) }
+        }
         problem = nil
         return context.makeImage()
+    }
+
+    /// As large as the picture and behind everything, in a shade that a window of this look usually lies on.
+    private func ground() -> NSWindow {
+        let window = Desk.ground ?? NSWindow(contentRect: canvas, styleMask: .borderless, backing: .buffered, defer: false)
+        if Desk.ground == nil {
+            window.isReleasedWhenClosed = false
+            window.hasShadow = false
+            window.backgroundColor = NSColor(white: Desk.setting("walk-dark") == "1" ? 0.17 : 0.93, alpha: 1)
+            Desk.ground = window
+        }
+        if window.frame != canvas { window.setFrame(canvas, display: true) }
+        window.orderBack(nil)
+        return window
+    }
+
+    /// `part` in points from the upper left corner, downwards less than 0.
+    private static func copySolid(_ part: CGRect, from source: CGContext, to target: CGContext) {
+        guard let from = source.data?.assumingMemoryBound(to: UInt32.self), let to = target.data?.assumingMemoryBound(to: UInt32.self) else { return }
+        let width = target.bytesPerRow / 4
+        for y in max(0, Int(-part.maxY * 2))..<min(target.height, Int(-part.minY * 2)) {
+            for at in (y * width + max(0, Int(part.minX * 2)))..<(y * width + min(target.width, Int(part.maxX * 2))) where to[at] >> 24 > 250 { to[at] = from[at] }
+        }
     }
 
     private func refuse(_ why: String) -> CGImage? { problem = why; return nil }
@@ -69,6 +114,15 @@ final class Pictures {
         let pixels = UnsafeBufferPointer(start: data.bindMemory(to: UInt32.self, capacity: context.bytesPerRow / 4 * height), count: context.bytesPerRow / 4 * height)
         guard let first = pixels.first(where: { $0 >> 24 == 255 }) else { return true }
         return pixels.allSatisfy { $0 >> 24 != 255 || $0 == first }
+    }
+
+    /// Anything at all, even a shadow.
+    private static func shows(_ image: CGImage) -> Bool {
+        let (width, height) = (200, 130)
+        guard let context = context(width, height), let data = context.data else { return false }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return UnsafeBufferPointer(start: data.bindMemory(to: UInt32.self, capacity: context.bytesPerRow / 4 * height), count: context.bytesPerRow / 4 * height).contains { $0 >> 24 > 0 }
     }
 
     nonisolated private static func context(_ width: Int, _ height: Int) -> CGContext? {
@@ -114,6 +168,7 @@ final class Pictures {
         for set in sets {
             let files = ((try? FileManager.default.contentsOfDirectory(at: set, includingPropertiesForKeys: nil)) ?? [])
                 .filter { $0.pathExtension == "png" && !$0.lastPathComponent.hasPrefix("_") }.sorted { $0.path < $1.path }
+            let reach = widen(files, in: set)
             let sketches = each(files) { read($0).flatMap { bytes($0, 97, 61) } ?? [] }
             var kept: [Int] = []
             var same: [String: String] = [:]
@@ -123,10 +178,32 @@ final class Pictures {
                 same[file.lastPathComponent] = files[twin ?? i].lastPathComponent
             }
             let written = each(kept.map { files[$0] }) { !small || shrink($0) }
-            let result: [String: Any] = ["same": same, "type": small && written.allSatisfy { $0 } ? "avif" : "png"]
+            let result: [String: Any] = ["same": same, "type": small && written.allSatisfy { $0 } ? "avif" : "png", "reach": reach]
             try? JSONSerialization.data(withJSONObject: result).write(to: set.appending(path: "pictures.json"))
         }
         exit(0)
+    }
+
+    /// The window stays in its place from picture to picture, so all pictures of a set get the size of the
+    /// one that reaches furthest. Returns how far that is.
+    nonisolated private static func widen(_ files: [URL], in set: URL) -> [Double] {
+        let parts = ((try? FileManager.default.contentsOfDirectory(at: set, includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent.hasPrefix("part-") }
+        var reaches: [String: [Double]] = [:]
+        for part in parts {
+            let recording = (try? Data(contentsOf: part)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            reaches.merge(recording?["reaches"] as? [String: [Double]] ?? [:]) { $1 }
+        }
+        let none = [0.0, 0, 0, 0]
+        let most = reaches.values.reduce(none) { zip($0, $1).map(max) }
+        let all = reaches
+        _ = each(files.filter { (all[$0.lastPathComponent] ?? none) != most }) { file in
+            let own = all[file.lastPathComponent] ?? none
+            let more = zip(most, own).map { Int(($0 - $1) * 2) }
+            guard let image = read(file), let context = context(image.width + more[0] + more[2], image.height + more[1] + more[3]) else { return }
+            context.draw(image, in: CGRect(x: more[0], y: more[3], width: image.width, height: image.height))
+            if let wide = context.makeImage() { write(wide, to: file) }
+        }
+        return most
     }
 
     nonisolated private static func shrink(_ file: URL) -> Bool {

@@ -75,9 +75,9 @@ export function readTarget(/** @type {Workspace} */ ws, /** @type {import("./wor
   if (page !== null && !found) throw new UserError("Refers to an unknown page.");
   const state = input?.state;
   if (state !== undefined && !found?.states?.some((s) => s.id === state)) throw new UserError("Refers to an unknown state.");
-  // Which look of a Mac window the user had in front of them.
+  // Which look the user had in front of them, such as dark-large or light-1000x700.
   const set = input?.set;
-  if (set !== undefined && !(typeof set === "string" && /^[a-z]+(-[a-z]+)?$/.test(set) && fs.existsSync(path.join(prototypeDir(ws, info.id), "screens", set)))) throw new UserError("Refers to an unknown look.");
+  if (set !== undefined && !(typeof set === "string" && /^[a-z]+(-([a-z]+|\d+x\d+))?$/.test(set) && fs.existsSync(path.join(prototypeDir(ws, info.id), "screens", set)))) throw new UserError("Refers to an unknown look.");
   return { page, ...(state ? { state } : {}), ...(set ? { set } : {}) };
 }
 

@@ -17,13 +17,15 @@ export class UserError extends Error {}
 /**
  * @typedef {{ project: string, dir: string, cache: string }} Workspace
  * @typedef {string | { text: string, appOnly?: boolean }} HowTo  `appOnly`: works in the real app, but not in its pictures.
- * @typedef {{ id: string, title: string, howTo?: HowTo[], params?: Record<string, string>, states?: { id: string, title: string, howTo?: HowTo[] }[] }} Page
+ * @typedef {{ id: string, title: string, howTo?: HowTo[], lightOnly?: boolean }} State  `lightOnly`: its picture is taken in light mode only.
+ * @typedef {{ id: string, title: string, howTo?: HowTo[], params?: Record<string, string>, states?: State[] }} Page
  * @typedef {{
  *   id: string, name: string, description?: string, platform: string, system: string,
  *   pages: Page[], flow: { from: string, to: string, action: string }[],
  *   missing: { name: string, note: string }[], locale?: string,
+ *   sizes?: string[], window?: string,
  *   checked?: { at: string, revision: string }
- * }} Prototype
+ * }} Prototype  `sizes`: further ones to take pictures in. `window`: what a Mac app opens with. All in points, as "1000x700".
  * @typedef {{
  *   id: string, name: string, platform: string, kind: "public" | "project",
  *   sources: ({ dir: string } | { package: string })[],
@@ -131,6 +133,28 @@ const isHowTo = (/** @type {any} */ value) =>
       return isText(text) && text.length <= 200 && [undefined, true, false].includes(appOnly);
     }));
 
+const isSize = (/** @type {unknown} */ value) => typeof value === "string" && /^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(value);
+const isSwiftUI = (/** @type {any} */ info) => info.platform === "swiftui" || info.platform === "swiftui-mac";
+
+/** What only SwiftUI prototypes can say about their pictures. Whether a size can be taken depends on this Mac, so the check looks at that. */
+function pictureProblems(/** @type {any} */ info, /** @type {any[]} */ pages) {
+  /** @type {string[]} */
+  const problems = [];
+  const form = 'in points, written "WIDTHxHEIGHT", such as "1000x700"';
+  if (info.sizes !== undefined) {
+    const list = Array.isArray(info.sizes) ? info.sizes : [];
+    if (!list.length || list.length > 4 || !list.every(isSize)) problems.push(`"sizes" must list 1 to 4 further sizes ${form}`);
+    else if (new Set(list).size < list.length) problems.push(`"sizes" lists the same size twice`);
+  }
+  if (info.window !== undefined && info.platform === "swiftui-mac" && !isSize(info.window)) problems.push(`"window" must be the size the app opens with, ${form}`);
+  for (const page of pages) {
+    if (page?.lightOnly !== undefined) problems.push(`page "${page.id}": "lightOnly" is for states. The page itself is taken in every look`);
+    for (const state of Array.isArray(page?.states) ? page.states : [])
+      if (![undefined, true, false].includes(state?.lightOnly)) problems.push(`page "${page.id}", state "${state.id}": "lightOnly" must be true or false`);
+  }
+  return problems;
+}
+
 /** Problems in an info file, phrased as instructions. */
 export function infoProblems(/** @type {any} */ info, /** @type {string} */ id) {
   /** @type {string[]} */
@@ -157,6 +181,7 @@ export function infoProblems(/** @type {any} */ info, /** @type {string} */ id) 
       need(isHowTo(state?.howTo), `page "${page?.id}", state "${state?.id}": ${howTo}`);
     }
   }
+  if (isSwiftUI(info)) problems.push(...pictureProblems(info, pages));
   need(info.locale === undefined || /^[a-z]{2,3}(-[A-Z][a-z]{3})?_[A-Z]{2}$/.test(info.locale), `"locale" must look like en_US or zh-Hans_CN`);
   for (const step of Array.isArray(info.flow) ? info.flow : [])
     need(seen.has(step?.from) && seen.has(step?.to) && isText(step?.action), `flow step ${JSON.stringify(step)} must link two listed pages and name the action`);
@@ -171,6 +196,8 @@ export function infoWarnings(/** @type {Prototype} */ info, /** @type {boolean} 
   const lines = info.pages.flatMap((page) => [page, ...(page.states ?? [])]).flatMap((part) => part.howTo ?? []);
   return [
     ...(silent.length ? [`prototype.json does not say how to use: ${silent.join(", ")}. Add "howTo" to each page, 1 to 3 short lines on what can be done there and how, first what cannot be seen on the screen (shortcuts, dragging, right-click).`] : []),
+    ...(live && (info.sizes || info.window || info.pages.some((page) => page.states?.some((state) => state.lightOnly))) ? ['"sizes", "window" and "lightOnly" are for SwiftUI pictures and do nothing here.'] : []),
+    ...(info.platform === "swiftui" && info.window ? ['"window" is the size a Mac app opens with. It does nothing for an iPhone; to take pictures on another iPhone, use "sizes".'] : []),
     ...(live && lines.some((line) => typeof line !== "string" && line.appOnly) ? [`"appOnly" is for SwiftUI pictures. This prototype runs on the review page, so everything in "howTo" must work there.`] : []),
   ];
 }

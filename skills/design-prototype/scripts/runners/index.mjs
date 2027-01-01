@@ -35,7 +35,8 @@ import { iphone, mac } from "./swiftui/index.mjs";
  *   Start the prototype as a real app on this machine, exactly the version in the screenshots. Only ever on a person's request.
  *   Fails with an error that has a `code` for the review page.
  * @property {() => string | null} [cannotOpen]  The code of the reason why no prototype can be opened on this machine.
- * @property {{ use: () => Promise<string[]>, clean: () => Promise<void> }} [storage]  Space used outside the project.
+ * @property {{ use: () => Promise<string[]>, clean: () => Promise<void>, adopt?: (id: string) => Promise<string> }} [storage]
+ *   Space used outside the project. `clean` removes only what the skill made. `adopt` hands it something it cannot prove to have made.
  */
 
 /** @type {Runner[]} */

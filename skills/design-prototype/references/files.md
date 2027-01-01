@@ -20,7 +20,8 @@
 - `wait` watches the review files, not the server, so it survives a restart of the server. There is one per project; a new one ends the old one. It ends on `stop`, after 110 minutes (`--minutes` changes that), and when the program that started it is gone. The server never starts an agent, and nothing leaves this machine.
 - `.cache/waiting.json` exists while an agent waits, and `.cache/told.json` lists what one was handed. The page's "Your agent has been told" comes from these. Losing them only means that something is reported again.
 - "Open the app" on the page can start one thing: the checked Mac app of a prototype in this collection, by its id, on the Mac where the server runs. It never happens by itself.
-- SwiftUI keeps build files of the last three prototypes per platform in `~/Library`. iPhone prototypes add one simulator, about 5 GB, most of it Apple's own files; Mac prototypes add the apps for "Open the app", at most ten. `storage` shows the space, `storage --clean` removes them.
+- SwiftUI keeps build files of the last three prototypes per platform in `~/Library`. iPhone prototypes add one simulator, about 5 GB, most of it Apple's own files, and one more for each further size in `sizes`; Mac prototypes add the apps for "Open the app", at most ten. `storage` shows the space, `storage --clean` removes them.
+- A simulator is only used, changed or deleted if the skill made it: it carries a mark in its own folder. One with the same name and no mark is left alone, and `check` says what to do. `PROTO_SIMULATOR_NAME` sets another name; see [swiftui.md](swiftui.md#storage).
 - If no browser is found, `check` prints the command that installs one. It downloads about 100 MB, so tell the user before running it.
 
 ## Version and updates

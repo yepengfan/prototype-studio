@@ -2,7 +2,7 @@
 // rest of this folder works for both and takes the platform as a parameter.
 import fs from "node:fs";
 import path from "node:path";
-import { runtime } from "./simulator.mjs";
+import { phoneFor, runtime } from "./simulator.mjs";
 import { must, spawnText } from "./tools.mjs";
 
 export const IPHONE = "swiftui";
@@ -20,7 +20,13 @@ export const isMac = (/** @type {string} */ platform) => platform === MAC;
  * @property {() => Promise<string>} version  The system version prototypes run on.
  * @property {(arch: string, version: string) => string} triple
  * @property {() => Promise<string>} icons  The folder with the names of all SF Symbols.
+ * @property {(size: string) => Promise<string | null>} refuses  Why a further size of prototype.json cannot be taken, or null.
  */
+
+/** The windows every Mac prototype is taken in. */
+export const MAC_SIZES = /** @type {Record<string, string>} */ ({ small: "900x600", large: "1440x900" });
+/** Smaller is no window of a Mac app. Larger, one picture takes hundreds of megabytes of memory. */
+const [LEAST, MOST] = [[300, 200], [3840, 2160]];
 
 const ICONS = "System/Library/CoreServices/CoreGlyphs.bundle";
 
@@ -36,6 +42,10 @@ const TARGETS = {
     version: async () => (await runtime()).version,
     triple: (arch, version) => `${arch}-apple-ios${version}-simulator`,
     icons: async () => path.join((await runtime()).root, ICONS),
+    refuses: async (size) => {
+      const { problem } = phoneFor(await runtime(), size);
+      return problem ?? null;
+    },
   },
   [MAC]: {
     device: "Mac",
@@ -47,6 +57,11 @@ const TARGETS = {
     version: () => (macVersion ??= findMacVersion()),
     triple: (arch, version) => `${arch}-apple-macos${version}`,
     icons: async () => path.join("/", ICONS),
+    refuses: async (size) => {
+      if (Object.values(MAC_SIZES).includes(size)) return `"sizes" in prototype.json lists ${size}, which is always taken. List only further sizes.`;
+      const fits = size.split("x").every((side, i) => Number(side) >= LEAST[i] && Number(side) <= MOST[i]);
+      return fits ? null : `"sizes" in prototype.json lists ${size}. A window can be from ${LEAST.join("x")} to ${MOST.join("x")} points.`;
+    },
   },
 };
 

@@ -320,3 +320,82 @@ test("a drag shows what was dragged and where to, and leads to the next picture"
     await image("week--moved.avif");
   }
 });
+
+test("further sizes and light-only states show which pictures exist, and nothing looks as if it were missing", async (t) => {
+  const { url } = await sized(t);
+  const words = {
+    "en-US": { look: ["Light", "Dark", "Larger text"], only: "Light only", hint: "This state was only taken in light mode", sizes: ["402 × 874", "375 × 667"], windows: ["Small window", "Large window", "1000 × 700", "1920 × 1080"], back: "Default" },
+    "zh-CN": { look: ["浅色", "深色", "大字号"], only: "仅浅色", hint: "这个状态只有浅色截图", sizes: ["402 × 874", "375 × 667"], windows: ["小窗口", "大窗口", "1000 × 700", "1920 × 1080"], back: "默认" },
+  };
+  for (const [locale, say] of Object.entries(words))
+    for (const [id, sizes, last] of /** @type {const} */ ([["phone", say.sizes, "375x667"], ["desk", say.windows, "1920x1080"]]))
+      for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+        const page = await browser.newPage({ viewport, locale });
+        page.setDefaultTimeout(10_000);
+        await page.goto(`${url}#/p/${id}`);
+        const shows = (/** @type {string} */ part) => page.waitForFunction((text) => { const img = document.querySelector(".device img"); return img instanceof HTMLImageElement && img.src.includes(text) && img.complete && img.naturalWidth > 0; }, part);
+        const bar = (/** @type {number} */ at) => page.locator(".controls .segmented").nth(at).locator("button");
+        const press = async (/** @type {import("playwright-core").Locator} */ of, /** @type {string} */ name) => of.filter({ hasText: name }).first().click();
+        await page.locator(".device img").waitFor();
+        assert.deepEqual(await bar(1).allTextContents(), sizes);
+        await press(bar(0), say.look[1]);
+        await press(bar(1), sizes[sizes.length - 1]);
+        await shows(`dark-${last}/list.png`);
+
+        // A state that is only there in light says so before it is chosen, and then shows light.
+        const states = page.locator(".states button");
+        assert.deepEqual(await states.locator(".only").allTextContents(), [say.only]);
+        await states.nth(1).click();
+        await shows(`light-${last}/list--empty.png`);
+        const [light, ...others] = await bar(0).all();
+        assert.equal(await light.isEnabled(), true);
+        for (const other of others) {
+          assert.equal(await other.isDisabled(), true);
+          assert.equal(await other.getAttribute("title"), say.hint);
+        }
+        await shoot(page, `sizes-${id}-${viewport.width}-${locale}`);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0, `${id} ${locale} is wider than a screen of ${viewport.width}`);
+        // Elsewhere, the look the reviewer had chosen is back.
+        await states.nth(2).click();
+        await shows(`dark-${last}/list--search.png`);
+        await states.nth(1).click();
+        await press(bar(1), sizes[0]);
+        await shows(id === "phone" ? "light/list--empty.png" : "light-small/list--empty.png");
+        await press(states, say.back);
+        await shows(id === "phone" ? "dark/list.png" : "dark-small/list.png");
+        await page.close();
+      }
+});
+
+/** An iPhone and a Mac prototype with further sizes and a state that is only taken in light. @param {import("node:test").TestContext} t */
+async function sized(t) {
+  const pages = [{ id: "list", title: "Plants", states: [{ id: "empty", title: "No plants", lightOnly: true }, { id: "search", title: "Searching" }] }];
+  const ws = makeWorkspace(t, { name: "Plants", platform: "swiftui", system: "apple", pages, flow: [] });
+  const drawing = await browser.newPage();
+  const make = async (/** @type {string} */ id, /** @type {object} */ info, /** @type {string[]} */ looks, /** @type {[string, number, number][]} */ sizes, /** @type {number} */ margin) => {
+    /** @type {Record<string, unknown>} */
+    const sets = {};
+    for (const [size, width, height] of sizes)
+      for (const look of looks) {
+        const set = size ? `${look}-${size}` : look;
+        const images = ["list", ...(look === "light" ? ["list--empty"] : []), "list--search"];
+        await drawing.setViewportSize({ width: width + 2 * margin, height: height + 2 * margin });
+        for (const image of images) {
+          await drawing.setContent(`<body style="margin:${margin}px;height:${height}px;box-sizing:border-box;padding:70px 20px;font:${look === "large" ? 34 : 22}px sans-serif;background:${look === "dark" ? "#222;color:#eee" : "#f2f2f7;color:#111"}">${image}<br>${set}`);
+          const file = path.join(ws.dir, id, "screens", set, `${image}.png`);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          await drawing.screenshot({ path: file });
+        }
+        sets[set] = { size: [width + 2 * margin, height + 2 * margin], screens: images.map((image, i) => ({ image, page: "list", ...(image.includes("--") ? { state: image.split("--")[1] } : {}), keys: [`0/${i}#1`], actions: [] })) };
+      }
+    writeJson(path.join(ws.dir, id, "prototype.json"), { id, name: id, pages, flow: [], missing: [], ...info });
+    writeJson(path.join(ws.dir, id, "screens/walk.json"), { sets });
+    markChecked(ws, id);
+  };
+  await make("phone", { platform: "swiftui", system: "apple", sizes: ["375x667"] }, ["light", "dark", "large"], [["", 402, 874], ["375x667", 375, 667]], 0);
+  await make("desk", { platform: "swiftui-mac", system: "apple-mac", sizes: ["1000x700", "1920x1080"] }, ["light", "dark"], [["small", 900, 600], ["large", 1440, 900], ["1000x700", 1000, 700], ["1920x1080", 1920, 1080]], 56);
+  await drawing.close();
+  const server = await startCollection(ws);
+  t.after(() => server.close());
+  return { ws, url: server.url };
+}

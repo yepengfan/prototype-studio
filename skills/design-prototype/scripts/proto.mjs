@@ -44,7 +44,9 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
   answer <id> <question> --text <text> [--suggest <text>]
                                    Answer a question on the page, and propose a change if the screen is unclear
   resubmit <id> --note <text>      Return a revised prototype to the user for review
-  storage [--clean]                Space used by the SwiftUI simulator, build files and kept Mac apps, or remove them`;
+  storage [--clean]                Space used by the SwiftUI simulator, build files and kept Mac apps, or remove them.
+                                   Only simulators this skill made are ever changed or removed
+  storage --adopt <id>             Hand a simulator from version 0.3.3 or older to the skill, when the user says so`;
 
 const OPTIONS = /** @type {const} */ ({
   project: { type: "string" },
@@ -64,6 +66,7 @@ const OPTIONS = /** @type {const} */ ({
   all: { type: "boolean" },
   none: { type: "boolean" },
   clean: { type: "boolean" },
+  adopt: { type: "string" },
   static: { type: "boolean" },
   light: { type: "boolean" },
   foreground: { type: "boolean" },
@@ -296,6 +299,12 @@ const commands = {
   },
 
   async storage() {
+    if (values.adopt !== undefined) {
+      const runner = allRunners().find((r) => r.storage?.adopt);
+      const why = runner?.unavailable();
+      if (why) throw new UserError(why);
+      return console.log(`The skill now uses the simulator ${await runner?.storage?.adopt?.(values.adopt)}. It may change and delete it.`);
+    }
     /** @type {string[]} */
     const lines = [];
     for (const { storage } of allRunners()) {
@@ -305,7 +314,7 @@ const commands = {
     }
     if (!lines.length) return console.log("Nothing is stored outside the project: SwiftUI prototypes are not available on this machine.");
     console.log(lines.join("\n"));
-    if (values.clean) console.log("Removed. Prototypes, screenshots and reviews are untouched; the next SwiftUI check makes the simulator again.");
+    if (values.clean) console.log("Removed. Prototypes, screenshots and reviews are untouched; the next SwiftUI check makes what it needs again.");
     else console.log("Remove all of it with: storage --clean");
   },
 };

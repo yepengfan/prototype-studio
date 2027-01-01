@@ -23,6 +23,8 @@ The parameters are read from the source every time. After a change in the projec
 
 The reasons are found by reading the code, so they can be wrong. On web and mobile a flagged component can still be chosen by name if the user wants it. A project set up before version 0.2.0 keeps working without a choice: every component may be used until the user makes one.
 
+**From iPhone to Mac.** A design system belongs to one platform. A Mac prototype cannot use `apple`: run `add-system apple --platform swiftui-mac`, which makes `apple-mac` with a `Setup.swift` of its own. Do not copy the iPhone's `Setup.swift` over as it is. UIKit does not exist on the Mac, so `UIColor`, `UIFont` and `Color(.systemBackground)` do not compile there: write a colour as `Color(red: 0.12, green: 0.42, blue: 0.29)`, or use what works on both, such as `Color.accentColor`, `.primary` and `.background`. The same goes for the pages.
+
 For SwiftUI, see [swiftui.md](swiftui.md) and [swiftui-mac.md](swiftui-mac.md). For web and mobile:
 
 - Install the project's dependencies first. Its components run on its own React (18 or newer).

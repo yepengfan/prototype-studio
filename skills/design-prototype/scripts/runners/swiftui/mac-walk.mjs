@@ -1,5 +1,5 @@
-// Runs a Mac prototype's walk on this Mac: a small and a large window, each in light
-// and dark mode. The app walks and captures itself, below the wallpaper, so the user
+// Runs a Mac prototype's walk on this Mac: a small and a large window, and the sizes the
+// prototype adds, each in light and dark mode. The app walks and captures itself, below the wallpaper, so the user
 // can keep working. Every restart in the walk is a start of its own, several at once.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -7,18 +7,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { UserError, toPosix } from "../../lib/workspace.mjs";
-import { publish } from "./walk.mjs";
+import { failurePictures, publish } from "./walk.mjs";
+import { MAC_SIZES } from "./platforms.mjs";
 import { HOME, must, run, withCleanup, withLock } from "./tools.mjs";
 
 /**
  * @typedef {import("./walk.mjs").Recording} Recording
  * @typedef {import("../index.mjs").Finding} Finding
- * @typedef {{ message: string, file?: string, line?: number, crashed?: boolean }} Problem
+ * @typedef {{ message: string, file?: string, line?: number, crashed?: boolean, before?: string }} Problem
  * @typedef {{ size: [number, number], actual?: [number, number], brightness: number, screens: import("./walk.mjs").Step[], restless: string[], error?: Problem, missing?: string[] }} Part
  */
 
-const SIZES = /** @type {Record<string, string>} */ ({ small: "900x600", large: "1440x900" });
-export const sets = ["light-small", "dark-small", "light-large", "dark-large"];
+/** A further size is its own name. */
+const pointsOf = (/** @type {string} */ set) => MAC_SIZES[set.split("-")[1]] ?? set.split("-")[1];
+export const setsOf = (/** @type {import("../index.mjs").Prototype} */ info) => [...Object.keys(MAC_SIZES), ...(info.sizes ?? [])].flatMap((size) => [`light-${size}`, `dark-${size}`]);
 export const quickSets = ["light-small"];
 
 /** Copies of the app at once. Each has its own identifier, so their saved settings stay apart. */
@@ -151,22 +153,22 @@ async function recordAll(app, copies, folder, dir, wanted, locale, kept) {
   /** @type {Finding[]} */
   const warnings = [];
   // The same mistake usually shows in every set; say it once.
-  /** @type {Map<string, { problem: Problem, sets: string[], shot: string }>} */
+  /** @type {Map<string, { problem: Problem, sets: string[], shots: (string | undefined)[] }>} */
   const problems = new Map();
   for (const [set, list] of parts)
     list.forEach(({ error }, part) => {
       if (!error) return;
       const key = `${error.file}:${error.line} ${error.message}`;
-      const known = problems.get(key) ?? { problem: error, sets: [], shot: path.join(set, `_failed-${part}.png`) };
+      const known = problems.get(key) ?? { problem: error, sets: [], shots: [`_failed-${part}.png`, error.before].map((shot) => (shot && fs.existsSync(path.join(folder, set, shot)) ? path.join(kept, set, shot) : undefined)) };
       known.sets.push(set);
       problems.set(key, known);
     });
-  for (const { problem, sets, shot } of problems.values())
-    errors.push({ ...(problem.file ? { file: toPosix(path.relative(dir, problem.file)), line: problem.line } : {}), rule: "walk", message: `[${[...new Set(sets)].join(", ")}] ${problem.message}${fs.existsSync(path.join(folder, shot)) ? `\n    Screenshot: ${toPosix(path.join(kept, shot))}` : ""}` });
+  for (const { problem, sets, shots } of problems.values())
+    errors.push({ ...(problem.file ? { file: toPosix(path.relative(dir, problem.file)), line: problem.line } : {}), rule: "walk", message: `[${[...new Set(sets)].join(", ")}] ${problem.message}${failurePictures(shots[0], shots[1])}` });
 
   if (refused) warnings.push({ rule: "walk", message: `macOS refused to start the app ${refused === 1 ? "once" : `${refused} times`}, before it ran, and started it the second time. This says nothing about the prototype.` });
   for (const page of new Set([...parts.values()].flat().flatMap((p) => p.restless))) warnings.push({ rule: "walk", message: `Page "${page}" never came to rest: something on it keeps moving, so its pictures differ from check to check.` });
-  for (const [set, [first]] of parts) if (first?.actual) warnings.push({ rule: "window", message: `[${set}] The window should be ${SIZES[set.split("-")[1]].replace("x", " by ")} points and is ${first.actual.join(" by ")}: the page sets a smallest, largest or fixed size.` });
+  for (const [set, [first]] of parts) if (first?.actual) warnings.push({ rule: "window", message: `[${set}] The window should be ${pointsOf(set).replace("x", " by ")} points and is ${first.actual.join(" by ")}: the page sets a smallest, largest or fixed size.` });
 
   const absent = missingAssets(folder, wanted);
   if (errors.length) return { recordings: new Map(), errors, warnings, absent };
@@ -175,12 +177,23 @@ async function recordAll(app, copies, folder, dir, wanted, locale, kept) {
   /** @type {Map<string, Recording>} */
   const recordings = new Map();
   for (const [set, list] of parts) {
-    /** @type {{ same: Record<string, string>, type: string }} */
-    const { same, type } = JSON.parse(fs.readFileSync(path.join(folder, set, "pictures.json"), "utf8"));
-    const screens = list.flatMap((p) => p.screens).map((s) => ({ ...s, shot: same[s.shot].replace(/png$/, type) }));
-    recordings.set(set, { size: list[0].size, brightness: list[0].brightness, screens });
+    /** @type {{ same: Record<string, string>, type: string, reach: number[] }} */
+    const { same, type, reach } = JSON.parse(fs.readFileSync(path.join(folder, set, "pictures.json"), "utf8"));
+    const screens = list.flatMap((p) => p.screens).map((s) => ({ ...s, shot: same[s.shot].replace(/png$/, type), ...(s.action ? { action: moved(s.action, reach) } : {}) }));
+    const [width, height] = list[0].size;
+    recordings.set(set, { size: [width + reach[0] + reach[2], height + reach[1] + reach[3]], brightness: list[0].brightness, screens });
   }
   return { recordings, errors, warnings, absent };
+}
+
+/**
+ * A popover that reaches further out makes every picture of its set larger, to the left, up,
+ * to the right and down, and so moves what is in it. Exported for the tests.
+ * @param {import("./walk.mjs").Action} action @param {number[]} reach @returns {import("./walk.mjs").Action}
+ */
+export function moved(action, [left, up]) {
+  const { frame, end } = action;
+  return { ...action, ...(frame ? { frame: [frame[0] + left, frame[1] + up, frame[2], frame[3]] } : {}), ...(end ? { end: [end[0] + left, end[1] + up] } : {}) };
 }
 
 const OWN_CHECK = 'Walk.swift also runs once without the app, to find its restarts, so a check of your own cannot look at the app. Write try walk.see("text") or try walk.gone("text").';
@@ -195,14 +208,14 @@ const at = (/** @type {number | undefined} */ line) => (line ? { file: "Walk.swi
 
 /** One start of the app, for one part of the walk. */
 async function start(/** @type {{ app: string, id: string }} */ copy, /** @type {string} */ folder, /** @type {{ set: string, part: number, state: string }} */ { set, part, state }, /** @type {string} */ locale) {
-  const [look, size] = set.split("-");
+  const [look] = set.split("-");
   forget(copy.id);
   const log = path.join(folder, `log-${part}.txt`);
   // The alert style: macOS 27 draws an alert's text in one window and its glass in another, and a picture has only the glass.
   // "open" makes the app answer for its own permissions instead of borrowing the terminal's. -g keeps it in the background.
   const open = () =>
     run("open", [
-      "-g", "-n", "-W", "--stderr", log, "--env", "OS_ACTIVITY_DT_MODE=YES", copy.app, "--args", "-walk-folder", folder, "-walk-set", set, "-walk-part", String(part), "-walk-size", SIZES[size], "-walk-dark", look === "dark" ? "1" : "0", "-prototype-state", state, ...language(locale),
+      "-g", "-n", "-W", "--stderr", log, "--env", "OS_ACTIVITY_DT_MODE=YES", copy.app, "--args", "-walk-folder", folder, "-walk-set", set, "-walk-part", String(part), "-walk-size", pointsOf(set), "-walk-dark", look === "dark" ? "1" : "0", "-prototype-state", state, ...language(locale),
       "-AppleReduceDesktopTinting", "YES", "-AppleShowScrollBars", "WhenScrolling", "-NSAutomaticWindowAnimationsEnabled", "NO", "-NSAlertUseGlassWindowStyle", "NO", "-NSTextInsertionPointBlinkPeriodOff", "0", "-NSTextInsertionPointBlinkPeriodOn", "100000",
     ], { timeout: 240_000 });
   let { code, out } = await open();
