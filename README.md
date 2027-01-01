@@ -2,7 +2,7 @@
 
 An agent skill that turns a short description into a clickable, multi-page prototype built from a **real** design system, and collects every prototype in a local page where you approve it, ask for changes or ask how something works.
 
-![The collection page with three prototypes](docs/collection.png)
+![The collection page with five prototypes](docs/collection.png)
 
 - **Your agent writes the pages.** The skill gives it the workflow, the actual component list and a checker that rejects components that do not exist.
 - **Web and mobile.** shadcn/ui, React Native Paper, most typed npm libraries, or the components already in your project. Compose is not supported yet.
