@@ -2,8 +2,8 @@
   "history": [
     {
       "type": "review",
-      "at": "2027-01-01T21:21:38.839Z",
-      "revision": "d63f5572fd94b878",
+      "at": "2027-01-01T22:01:59.380Z",
+      "revision": "25ecf2104d36251f",
       "verdict": "changes",
       "comments": [
         {
@@ -14,14 +14,14 @@
     },
     {
       "type": "revision",
-      "at": "2027-01-01T21:21:43.132Z",
-      "revision": "018a31fd4615ca0b",
+      "at": "2027-01-01T22:02:03.626Z",
+      "revision": "54ffba3d35e9e957",
       "note": "A line below the buttons now says why the amount cannot go higher, for example that the box is full."
     },
     {
       "type": "review",
-      "at": "2027-01-01T21:21:43.178Z",
-      "revision": "018a31fd4615ca0b",
+      "at": "2027-01-01T22:02:03.674Z",
+      "revision": "54ffba3d35e9e957",
       "verdict": "approved",
       "comments": []
     }

@@ -48,13 +48,14 @@ One folder per component, and nothing else in it. Without the samples, this fold
 What `check` demands of it:
 
 - **Data from outside.** It takes what it shows, and what happens on a click, as parameters. It may use nothing else of the prototype: not its data, not its pages, not `@prototype/runtime` or `Prototype.state`. It may use the design system and other new components.
-- **The design system's look.** Its colours, type and spacing, never fixed ones. So it works in dark mode and with larger text. A colour that belongs to the data, such as that of a calendar, is a parameter.
+- **The design system's look.** Its colours and its type, never fixed ones, so that it works in dark mode and with larger text. On the web, a text size is a variable of the design system, or in `rem` or `em`. A colour that belongs to the data, such as that of a calendar, is a parameter.
 - **Real controls.** Whatever can be clicked is a button or another control with a name. Where no control fits, give it a role, a name and a way without the gesture: on the web `role`, `aria-label`, `tabIndex` and keys; in SwiftUI `.accessibilityAddTraits`, `.accessibilityLabel`, and `.accessibilityAction(named:)` or `.accessibilityAdjustableAction` for a drag.
 - **Built from what exists.** If the design system has a button, the buttons in it are that one.
 
 What `check` cannot see, and you have to look at:
 
 - It works for other data than this flow has: none, one, very many, overlapping, a long text, another language.
+- Its spacing and corners are those of the design system. On mobile, its text sizes too.
 - It has a sensible size in a narrow and a wide place, and nothing jumps when a text gets longer.
 - Its parameters are named as the project names things, and only as many as needed.
 - No text in it belongs to this one prototype.

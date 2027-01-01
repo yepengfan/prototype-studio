@@ -126,15 +126,31 @@ export function Home() {
       assert.match(await errorOf({ "rate/home.tsx": `${home}export const Raw = () => <button>Raw</button>;\n` }, {}, "--static"), /undeclared-gap: <button>.*make it a new component: references\/new-components\.md/);
     });
 
-    test("it stands alone: no prototype code, no runtime, no fixed data or colours", async () => {
+    test("one that only another new component uses is in use too, as long as that one is", async () => {
+      const star = `import { Star } from "../Star/Star";\nexport const RatingStars = ({ value, onChange }: { value: number; onChange: (value: number) => void }) => <div role="group" aria-label="Rating">{[1, 2, 3].map((n) => <Star key={n} n={n} on={n <= value} onClick={() => onChange(n)} />)}</div>;\n`;
+      const files = {
+        [`${folder}/RatingStars.tsx`]: star,
+        "rate/components/Star/Star.tsx": "export const Star = ({ n, on, onClick }: { n: number; on: boolean; onClick: () => void }) => <button type=\"button\" aria-label={`${n} stars`} aria-pressed={on} onClick={onClick}>*</button>;\n",
+        "rate/components/Star/Star.samples.tsx": 'import { Sample } from "@prototype/runtime";\nimport { Star } from "./Star";\nexport default () => <><Sample title="Off"><Star n={1} on={false} onClick={() => {}} /></Sample><Sample title="On"><Star n={2} on onClick={() => {}} /></Sample></>;\n',
+      };
+      const components = [entry, { ...entry, name: "Star", title: "Star" }];
+      const { code, out } = await check(files, { components });
+      assert.equal(code, 0, out);
+      assert.deepEqual(JSON.parse(read("rate/screens/components.json")), { RatingStars: ["home"], Star: ["home"] });
+      const unused = await check({ ...files, "rate/home.tsx": "export const Home = () => <p>Hi</p>;\n" }, { components }, "--static");
+      for (const name of ["RatingStars", "Star"]) assert.match(unused.out, new RegExp(`"${name}" is declared as a new component, but no page uses it`));
+    });
+
+    test("it stands alone: no prototype code, no runtime, no fixed data, colours or text sizes", async () => {
       const { code, out } = await check({
-        [`${folder}/RatingStars.tsx`]: `import { go } from "@prototype/runtime";\nimport { max } from "../../data";\nimport styles from "./RatingStars.module.css";\nexport const RatingStars = () => <i className={styles.star} style={{ background: "#fff" }} onClick={() => go("home")}>{max}</i>;\n`,
-        [`${folder}/RatingStars.module.css`]: ".star {\n  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);\n  color: #ffcc00;\n}\n",
+        [`${folder}/RatingStars.tsx`]: `import { go } from "@prototype/runtime";\nimport { max } from "../../data";\nimport styles from "./RatingStars.module.css";\nexport const RatingStars = () => <i className={styles.star} style={{ background: "#fff" }} onClick={() => go("home")}>{max}<b style={{ fontSize: 13 }} /><b className="text-[13px]" /><b style={{ fontSize: "1.2em" }} /></i>;\n`,
+        [`${folder}/RatingStars.module.css`]: ".star {\n  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);\n  color: #ffcc00;\n  font-size: 13px;\n  font: 600 1.1rem/20px inherit;\n}\n",
         "rate/data.ts": "export const max = 3;\n",
       }, {}, "--static");
       assert.equal(code, 1, out);
-      for (const line of [/RatingStars\.tsx:1 {2}new-component: .*prototype's runtime/, /RatingStars\.tsx:2 {2}new-component: .*needs "\.\.\/\.\.\/data" of this prototype/, /takes no parameters/, /RatingStars\.tsx:4 {2}hardcoded-color/, /module\.css:3 {2}hardcoded-color: "#ffcc00"/]) assert.match(out, line);
-      assert.doesNotMatch(out, /module\.css:2/);
+      for (const line of [/RatingStars\.tsx:1 {2}new-component: .*prototype's runtime/, /RatingStars\.tsx:2 {2}new-component: .*needs "\.\.\/\.\.\/data" of this prototype/, /takes no parameters/, /RatingStars\.tsx:4 {2}hardcoded-color/, /module\.css:3 {2}hardcoded-color: "#ffcc00"/, /module\.css:4 {2}fixed-text-size: "font-size: 13px"/]) assert.match(out, line);
+      assert.equal(out.match(/RatingStars\.tsx:4 {2}fixed-text-size/g)?.length, 2, out);
+      assert.doesNotMatch(out, /module\.css:[25]/);
     });
 
     test("its samples show that everything can be operated and has a name", async () => {

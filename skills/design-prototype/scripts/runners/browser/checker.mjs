@@ -113,7 +113,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
   const added = (info.components ?? []).map((component) => {
     const place = componentPlace(ws, info, component.name);
     const entry = addedOf(inProject, component.name, hashOf(ws, info, component.name));
-    return { ...component, ...place, dir: fs.realpathSync(place.dir), used: false, there: Boolean(entry && isHere(ws, entry)) };
+    return { ...component, ...place, dir: fs.realpathSync(place.dir), used: false, inside: new Set(), there: Boolean(entry && isHere(ws, entry)) };
   });
   const isSamples = (/** @type {string} */ file) => added.some((c) => c.samples && fs.realpathSync(c.samples) === file);
   /** The new component a file belongs to. Its samples do not count: they are written for it, and stay here. */
@@ -180,7 +180,11 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
     const local = target && !target.includes("/node_modules/") && isInside(dir, fs.realpathSync(target)) ? fs.realpathSync(target) : null;
     if (own && specifier === "@prototype/runtime") return report("errors", node, "new-component", `"${own.name}" uses the prototype's runtime, which the project does not have. Give it what it needs as parameters, also what happens on a click.`);
     if (own && local && !added.some((c) => isInside(c.dir, local))) return report("errors", node, "new-component", `"${own.name}" needs "${specifier}" of this prototype. Only its own folder goes to the project: pass data and actions as parameters, and keep types and helpers in that folder.`);
-    if (!own && !isSamples(from) && local) for (const c of added) if (isInside(c.dir, local)) c.used = true;
+    if (!isSamples(from) && local) for (const c of added) {
+      if (!isInside(c.dir, local)) continue;
+      if (!own) c.used = true;
+      else if (own !== c) c.inside.add(own);
+    }
     const origin = originOf(specifier, from);
     if (origin === null) {
       const inSystem = Object.keys(paths).some((pattern) => pattern !== "@prototype/runtime" && matchPattern(pattern, specifier) !== null);
@@ -292,6 +296,10 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
         if (/(^|\.)createElement$/.test(callee) && first && !ts.isIdentifier(first) && !ts.isPropertyAccessExpression(first)) report("errors", node, "dynamic-element", "createElement with a tag name hides markup from this check. Use JSX.");
         else if (node.expression.kind === ts.SyntaxKind.ImportKeyword || callee === "require") report("errors", node, "dynamic-import", "Use static imports, so every component can be checked.");
       } else if (ts.isStringLiteralLike(node) && /#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|oklch)\(/i.test(node.text) && !ts.isImportDeclaration(node.parent)) report(partOf(file) ? "errors" : "warnings", node, "hardcoded-color", `"${node.text.slice(0, 40)}" hardcodes a colour. Use the design system's variables.`);
+      if (system.platform === "web" && partOf(file)) {
+        const size = ts.isPropertyAssignment(node) && node.name.getText() === "fontSize" ? /^(-?[\d.]+|["'`][\d.]+(px|pt)["'`])$/.exec(node.initializer.getText()) && node.getText() : ts.isStringLiteralLike(node) ? /(?<![-\w])text-\[[\d.]+(px|pt)\]/.exec(node.text)?.[0] : null;
+        if (size) report("errors", node, "fixed-text-size", fixedSize(size));
+      }
       ts.forEachChild(node, visit);
     };
     visit(source);
@@ -299,6 +307,11 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
     if (silenced >= 0) findings.errors.push({ file: toPosix(path.relative(dir, file)), line: source.getLineAndCharacterOfPosition(silenced).line + 1, rule: "silenced-types", message: "Type errors must be fixed, not silenced." });
   }
 
+  // A new component inside another one that is used is used as well, however deep.
+  for (let more = true; more; ) {
+    more = false;
+    for (const c of added) if (!c.used && [...c.inside].some((outer) => outer.used)) more = c.used = true;
+  }
   for (const c of added) {
     if (!c.used) report("errors", null, "new-component", `"${c.name}" is declared as a new component, but no page uses it. Use it, or remove it with its folder.`);
     const source = program.getSourceFile(fs.realpathSync(c.main ?? ""));
@@ -310,7 +323,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
     }
     const { own, inherited } = propsOf(ts, checker, checker.getTypeOfSymbol(exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported));
     if (!own.length && !inherited) report("errors", source.statements[0] ?? null, "new-component", `"${c.name}" takes no parameters, so it always shows the same. Its data, and what happens on a click, come from outside.`);
-    for (const file of c.files.filter((f) => /\.(css|scss)$/.test(f))) findings.errors.push(...fixedColours(file).map((found) => ({ file: toPosix(path.relative(dir, fs.realpathSync(file))), ...found })));
+    for (const file of c.files.filter((f) => /\.(css|scss)$/.test(f))) findings.errors.push(...[...fixedColours(file), ...(system.platform === "web" ? fixedSizes(file) : [])].map((found) => ({ file: toPosix(path.relative(dir, fs.realpathSync(file))), ...found })));
   }
 
   // ---- Types: wrong props, wrong variants, missing parts such as Card.Foo ----
@@ -327,10 +340,22 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
   return findings;
 }
 
+/** The lines of a stylesheet, with its comments blank. */
+const cssLines = (/** @type {string} */ file) => fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " ")).split("\n");
+
+const fixedSize = (/** @type {string} */ found) => `"${found.trim()}" stays as it is when someone uses larger text. Use the design system's type variables, or rem or em.`;
+
+/** Text sizes in px or pt. A line height after the slash of "font" is not one. */
+function fixedSizes(/** @type {string} */ file) {
+  return cssLines(file).flatMap((line, i) => {
+    const value = /(?:^|[\s;{])(font-size\s*:\s*[\d.]+(?:px|pt)|font\s*:[^;/}]*?\b[\d.]+(?:px|pt))\b/i.exec(line);
+    return value ? [{ line: i + 1, rule: "fixed-text-size", message: fixedSize(value[1]) }] : [];
+  });
+}
+
 /** A project changes its colours in one place and has more than one look, so a component that goes there uses its variables. Shadows are left alone. */
 function fixedColours(/** @type {string} */ file) {
-  const text = fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
-  return text.split("\n").flatMap((line, i) => {
+  return cssLines(file).flatMap((line, i) => {
     const value = /^\s*[\w-]*shadow[\w-]*\s*:/.test(line) ? null : /:[^;]*?(#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lch|lab)\([^)]*\))/i.exec(line);
     return value ? [{ line: i + 1, rule: "hardcoded-color", message: `"${value[1]}" hardcodes a colour. A new component uses the design system's variables, so it also fits other looks.` }] : [];
   });

@@ -12,7 +12,7 @@
 .step {
   width: 44px;
   padding: 0;
-  font-size: 18px;
+  font-size: 1.2em;
 }
 .value {
   min-width: 3ch;
@@ -25,5 +25,5 @@
   min-width: 100%;
   text-align: center;
   color: var(--shop-warning);
-  font-size: 13px;
+  font-size: var(--shop-text-small);
 }

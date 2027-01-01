@@ -3,10 +3,10 @@
     {
       "name": "QuantityStepper",
       "prototype": "gift-box",
-      "hash": "b76b37e3224e8905",
+      "hash": "7a8db96d25d94899",
       "as": "QuantityStepper",
       "file": "src/components/quantity-stepper.tsx",
-      "at": "2027-01-01T21:21:43.728Z"
+      "at": "2027-01-01T22:02:04.283Z"
     }
   ]
 }

@@ -11,6 +11,7 @@
   --shop-accent-soft: #e0eee6;
   --shop-radius: 14px;
   --shop-gap: 16px;
+  --shop-text-small: 0.8125rem;
 }
 
 * {
