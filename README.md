@@ -17,6 +17,8 @@ An agent skill that turns a short description into a clickable, multi-page proto
 
 ![A Mac prototype on its review page](docs/swiftui-mac.png)
 
+![A new component with its samples, before the approval](docs/new-component.png)
+
 ![Asking a question on the review page](docs/questions.png)
 
 ## Install

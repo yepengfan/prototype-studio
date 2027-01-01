@@ -120,13 +120,15 @@ nonisolated final class Walk: @unchecked Sendable {
         // No button and no menu item has it. Without Command it goes to what has the focus, as a real key does.
         guard !modifiers.contains(.command) else { throw fail("nothing reacts to the shortcut \(text)", file, line) }
         let before = settle()
-        on {
+        // A list can take the focus a moment after the click on it. A key that nobody got did nothing, so it may come again.
+        let heard = wait({ self.on {
             Desk.unheard = false
-            guard let window = Desk.key, let event = Keys.event(key, modifiers) else { return Desk.unheard = true }
+            guard let window = Desk.key, let event = Keys.event(key, modifiers) else { return false }
             window.sendEvent(event)
-        }
+            return !Desk.unheard
+        } }, seconds: 2)
         try step(["kind": "shortcut", "label": text], file, line)
-        guard !on({ Desk.unheard }), changed(since: before) else { throw fail("nothing reacts to the key \(text). A list or a field needs the focus first: click it", file, line) }
+        guard heard, changed(since: before) else { throw fail("nothing reacts to the key \(text). A list or a field needs the focus first: click it", file, line) }
     }
 
     /// Choose a command that the prototype put into the menu bar, by its name: `command("Mark as Paid")`. If two
