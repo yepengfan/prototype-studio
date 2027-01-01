@@ -163,9 +163,18 @@
       "why": "The month page has to show every event in its day. Apple's graphical date picker shows a month, but only to choose a date: no events fit into it.",
       "closest": "DatePicker",
       "howTo": [
-        "Click an event to open it",
-        "Click \"5 more\" to see what does not fit into a day",
-        "Right-click an event for its menu"
+        {
+          "text": "Click an event to open it",
+          "appOnly": true
+        },
+        {
+          "text": "Click \"5 more\" to see what does not fit into a day",
+          "appOnly": true
+        },
+        {
+          "text": "Right-click an event for its menu",
+          "appOnly": true
+        }
       ]
     },
     {
@@ -174,8 +183,14 @@
       "why": "The week page shows when events begin, how long they take and which overlap. Apple has no view with a time scale.",
       "closest": null,
       "howTo": [
-        "Click an event to open it",
-        "Drag an event to another time or day. It moves in quarters of an hour"
+        {
+          "text": "Click an event to open it",
+          "appOnly": true
+        },
+        {
+          "text": "Drag an event to another time or day. It moves in quarters of an hour",
+          "appOnly": true
+        }
       ]
     }
   ],

@@ -99,11 +99,17 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     assert.deepEqual(Object.keys(sets), SETS);
     for (const [set, { size, screens }] of Object.entries(sets)) {
       assert.deepEqual(size, set.endsWith("small") ? [1012, 712] : [1552, 1012], set);
-      for (const image of ["month", "month--event", "month--menu", "month--jump", "month--added", "month--search", "month--empty", "week", "editor", "editor--error", "totals", "settings", "settings--alerts"]) assert.ok(screens.some((/** @type {any} */ s) => s.image === image), `${set} lacks ${image}`);
+      for (const image of ["month", "month--event", "month--menu", "month--jump", "month--added", "month--search", "month--empty", "week", "week--moved", "+MonthGrid", "+WeekGrid", "editor", "editor--error", "totals", "settings", "settings--alerts"]) assert.ok(screens.some((/** @type {any} */ s) => s.image === image), `${set} lacks ${image}`);
       for (const { image } of screens) assert.ok(fs.statSync(path.join(work, `calendar/screens/${set}/${image}.avif`)).size > 5000, `${set}/${image}`);
       const actions = screens.flatMap((/** @type {any} */ s) => s.actions);
-      for (const kind of ["tap", "type", "shortcut", "rightClick", ...(set.endsWith("small") ? ["scroll"] : [])]) assert.ok(actions.some((/** @type {any} */ a) => a.kind === kind), `${set} has no ${kind}`);
+      for (const kind of ["tap", "type", "shortcut", "rightClick", "drag", ...(set.endsWith("small") ? ["scroll"] : [])]) assert.ok(actions.some((/** @type {any} */ a) => a.kind === kind), `${set} has no ${kind}`);
+      // As wide as the window, and as high as they need: no display is that high.
+      const [month, week] = ["+MonthGrid", "+WeekGrid"].map((image) => screens.find((/** @type {any} */ s) => s.image === image).size);
+      for (const sheet of [month, week]) assert.equal(sheet[0], set.endsWith("small") ? 900 : 1440, set);
+      assert.ok(month[1] > 1900 && month[1] < 2200, `${set}: ${month}`);
+      assert.ok(week[1] > 1200 && week[1] < 2200, `${set}: ${week}`);
     }
+    assert.deepEqual(JSON.parse(read("calendar/screens/components.json")).WeekGrid, ["week", "week--evening", "week--moved"]);
   });
 
   test("every kind of control works in both sizes: alerts, submenus, rows, long tables, steppers, text, scrolling, keys, dragging", async () => {
