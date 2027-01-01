@@ -27,7 +27,7 @@ nonisolated func walk(_ walk: Walk) throws {
     try walk.see("Last: table")
     try walk.command("Show Totals")
     try walk.see("Total 42")
-    try walk.shortcut("e")
+    try walk.shortcut("n")
     try walk.see("Made by command")
     try walk.state("ledger", "made")
 }

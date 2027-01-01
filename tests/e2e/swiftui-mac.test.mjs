@@ -134,7 +134,7 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     assert.equal(code, 0, out);
     quiet();
     const { sets } = JSON.parse(read("ledger/screens/walk.json"));
-    assert.deepEqual(Object.keys(sets), [...SETS, "light-1000x700", "dark-1000x700", "light-1920x1080", "dark-1920x1080"]);
+    assert.deepEqual(Object.keys(sets), [...SETS, "light-480x320", "dark-480x320", "light-1920x1080", "dark-1920x1080"]);
     const windows = /** @type {Record<string, number[]>} */ ({ small: [900, 600], large: [1440, 900] });
     for (const [set, { size, screens }] of Object.entries(sets)) {
       const [look, name] = set.split("-");
@@ -143,15 +143,16 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
       assert.equal(images.includes("ledger--bottom"), look === "light", set);
       const [width, height] = windows[name] ?? name.split("x").map(Number);
       assert.ok(size[0] >= width + 112 && size[1] >= height + 112, `${set}: ${size}`);
-      // The popover below the window makes room for itself, and nothing that was clicked is outside the picture.
-      if (set === "light-small") assert.ok(size[1] > height + 112 + 60, `the popover is cut off: ${size}`);
+      // Popovers beside the smallest window make room for themselves; beside a larger one, a small display has none and
+      // macOS opens them inside. Nothing that was clicked is outside the picture.
+      if (set === "light-480x320") assert.ok(size[0] > width + 112 + 60 && size[1] > height + 112 + 60, `the popover is cut off: ${size}`);
       const actions = screens.flatMap((/** @type {any} */ s) => s.actions);
       for (const { frame, label } of actions) if (frame) assert.ok(frame[0] >= 0 && frame[1] >= 0 && frame[0] + frame[2] <= size[0] && frame[1] + frame[3] <= size[1], `${set}: ${label} at ${frame} of ${size}`);
       assert.deepEqual(actions.filter((/** @type {any} */ a) => a.kind === "command").map((/** @type {any} */ a) => a.label), ["Entry > Mark as Paid", "Entry > Export > As Table", "Entry > Show Totals"]);
     }
     const wrongly = await replaced({ "ledger/Walk.swift": wrong("wrong-ledger.swift") }, "check", "ledger", "--light");
     assert.equal(wrongly.code, 1, wrongly.out);
-    for (const reason of ['the command "Entry > Never" is disabled', 'no command named "Burn the Book" in the menu bar. The prototype has: "File > New Window", "File > New Entry", "Entry > Mark as Paid"', '"Edit > Copy" is a command of macOS and not of the prototype']) assert.ok(wrongly.out.includes(reason), `${reason}\n\n${wrongly.out}`);
+    for (const reason of ['the command "Entry > Never" is disabled', 'no command named "Burn the Book" in the menu bar. The prototype has: "File > New Entry", "Entry > Mark as Paid"', '"Edit > Copy" is a command of macOS and not of the prototype']) assert.ok(wrongly.out.includes(reason), `${reason}\n\n${wrongly.out}`);
   });
 
   test("eight wrong walks fail, each with its reason", async () => {
@@ -316,11 +317,15 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
   // It shows a window, so not on a Mac where somebody is working.
   test("the app opens in front once, in the version of the pictures and the size it asks for", { skip: !process.env.CI && "shows a window; only on CI" }, async () => {
     const report = path.join(root, "opened.json");
-    const watch = spawn(path.join(root, "desktop"), ["Prototype", report], { stdio: ["pipe", "inherit", "inherit"] });
+    const watch = spawn(path.join(root, "desktop"), ["Prototype", report], { stdio: ["pipe", "pipe", "inherit"] });
+    let shown = false;
+    watch.stdout.once("data", () => (shown = true));
     const info = JSON.stringify({ ...JSON.parse(read("calendar/prototype.json")), window: "900x640" });
     const first = await replaced({ "calendar/Data.swift": `${read("calendar/Data.swift")}\nthis does not even compile\n`, "calendar/prototype.json": info }, "open", "calendar");
     assert.equal(first.code, 0, first.out);
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    // The first start of an app takes a slow machine many seconds.
+    for (let i = 0; i < 120 && !shown; i++) await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, 2000));
     watch.stdin.end();
     await once(watch, "exit");
     assert.ok(JSON.parse(fs.readFileSync(report, "utf8")).sizes.includes("900x640"), fs.readFileSync(report, "utf8"));

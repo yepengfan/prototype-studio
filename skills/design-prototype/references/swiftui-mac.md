@@ -74,7 +74,7 @@ struct Menus: Commands {
     private var planner: Planner { .shared }
 
     var body: some Commands {
-        CommandGroup(after: .newItem) { Button("New Event") { planner.editing = true }.keyboardShortcut("n") }
+        CommandGroup(replacing: .newItem) { Button("New Event") { planner.editing = true }.keyboardShortcut("n") }
         CommandMenu("Event") {
             Button("Move to Next Day") { planner.moveSelected() }.disabled(planner.selected == nil)
             Toggle("Show Weekends", isOn: Bindable(planner).weekends)
@@ -83,7 +83,7 @@ struct Menus: Commands {
 }
 ```
 
-They belong to the app and not to a window, so they share its data through one instance (`static let shared`). The walk chooses one with `walk.command("Move to Next Day")` or by its shortcut. The menu bar itself is never opened, because it belongs to the app in front, so there is no picture of it: say in `howTo` which commands there are.
+They belong to the app and not to a window, so they share its data through one instance (`static let shared`). The walk chooses one with `walk.command("Move to Next Day")` or by its shortcut. SwiftUI already has File > New Window on ⌘N. The example replaces it; with `after: .newItem` both stay, and yours needs another key. The menu bar itself is never opened, because it belongs to the app in front, so there is no picture of it: say in `howTo` which commands there are.
 
 ## Walk.swift
 
@@ -182,7 +182,7 @@ The user can open the real app to hover, type, resize and drag freely, with the 
 
 ## What the pictures do not prove
 
-- A popover that reaches over the edge of the window shows whole. All pictures of that set then get the room around the window, so that it stays in its place.
+- A popover that reaches over the edge of the window shows whole. macOS opens it where the display has room, so on a small display it can lie inside the window instead. All pictures of that set then get the room around the window, so that it stays in its place.
 - Menus are drawings of the real items: order, text, ticks and shortcuts are right, the exact look is not.
 - The app only pretends to be the active one. How it looks while another app is in front is not shown.
 - The walk uses methods Apple does not document. A new macOS can break them; the check at the start of every walk notices.

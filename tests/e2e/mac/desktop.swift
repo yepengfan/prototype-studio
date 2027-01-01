@@ -33,7 +33,11 @@ Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
     let layers = list.filter { $0[kCGWindowOwnerName as String] as? String == name }.compactMap { $0[kCGWindowLayer as String] as? Int }
     if layers.contains(where: { $0 >= wallpaper }) { above += 1 }
     for window in list where window[kCGWindowOwnerName as String] as? String == name && window[kCGWindowLayer as String] as? Int == 0 {
-        if let frame = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }) { sizes.insert("\(Int(frame.width))x\(Int(frame.height))") }
+        if let frame = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }) {
+            // Whoever waits for a window reads this.
+            if sizes.isEmpty { print("shown"); fflush(stdout) }
+            sizes.insert("\(Int(frame.width))x\(Int(frame.height))")
+        }
     }
     if layers.contains(where: { $0 < wallpaper }) { below += 1 }
 }
