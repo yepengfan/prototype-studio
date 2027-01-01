@@ -6,6 +6,7 @@ struct Flow: View {
     @State private var moved = 0
     @State private var count = 0
     private var stored: String { count == 0 ? "Nothing stored" : "Stored \(count)" }
+    @State private var brushed = 0
     @State private var tools = ["Plane", "Chisel", "Mallet"]
 
     var body: some View {
@@ -18,6 +19,8 @@ struct Flow: View {
                     return true
                 }
                 Text(stored)
+                // Takes no notice of the first drag, as when a busy simulator loses one.
+                Text("Brush").padding(12).background(brushed > 1 ? .green : .gray).gesture(DragGesture().onEnded { _ in brushed += 1 })
             }
             HStack(alignment: .top) {
                 VStack(spacing: 0) { ForEach(9..<13, id: \.self) { Text("\($0):00").frame(height: Self.hour, alignment: .top) } }
