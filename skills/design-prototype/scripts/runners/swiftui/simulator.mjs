@@ -119,13 +119,16 @@ async function remove(/** @type {string} */ udid, set = SHARED) {
   await simctl(...set.args, "delete", udid);
 }
 
-/** Apps somebody installed in a simulator, read from its files without starting it. */
-function appsIn(/** @type {string} */ udid) {
-  const root = path.join(folder(udid), "data/Containers/Bundle/Application");
+/** One value of an app's Info.plist, or "". */
+const infoOf = (/** @type {string} */ app, /** @type {string} */ key) => spawnText("plutil", ["-extract", key, "raw", "-o", "-", path.join(app, "Info.plist")]);
+
+/** Apps somebody installed in a simulator, read from its files without starting it. @returns {{ app: string, id: string }[]} */
+function appsIn(/** @type {string} */ udid, set = SHARED) {
+  const root = path.join(folder(udid, set), "data/Containers/Bundle/Application");
   const inside = (/** @type {string} */ dir) => (fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? fs.readdirSync(dir).map((name) => path.join(dir, name)) : []);
-  return inside(root).flatMap(inside).filter((app) => app.endsWith(".app")).map((app) => spawnText("plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", path.join(app, "Info.plist")]) || path.basename(app));
+  return inside(root).flatMap(inside).filter((app) => app.endsWith(".app")).map((app) => ({ app, id: infoOf(app, "CFBundleIdentifier") || path.basename(app) }));
 }
-const othersIn = (/** @type {string} */ udid) => appsIn(udid).filter((id) => !/^local\.design-prototype\./.test(id));
+const othersIn = (/** @type {string} */ udid) => appsIn(udid).map(({ id }) => id).filter((id) => !/^local\.design-prototype\./.test(id));
 
 const iosOf = (/** @type {Device} */ d) => `iOS ${/iOS-(\d+(?:-\d+)*)/.exec(d.runtime)?.[1].replaceAll("-", ".") ?? "unknown"}`;
 const describe = (/** @type {Device} */ d) => `"${d.name}" (${iosOf(d)}, ${d.udid})`;
@@ -225,7 +228,8 @@ const OPEN_LOCK = "open-simulator";
 /** Whoever is shutting it down needs a few seconds. */
 const lockForOpening = () => tryLock(OPEN_LOCK, 15);
 
-/** @typedef {{ udid: string, simctl: (...args: string[]) => Promise<{ code: number | null, out: string }>, set: string }} OpenSimulator  `set`: its own folder of simulators, or "". */
+/** @typedef {{ udid: string, simctl: (...args: string[]) => Promise<{ code: number | null, out: string }>, set: string, installed: (id: string, key: string) => string[] }} OpenSimulator
+ * `set`: its own folder of simulators, or "". `installed`: what the apps in it with this identifier say for a key of their Info.plist. */
 
 /**
  * Run something in the simulator for "Open the app", which stays on afterwards.
@@ -262,7 +266,7 @@ export async function withOpenSimulator({ say, starting }, action) {
         throw new UserError(`The simulator did not start${code === null ? " within five minutes" : ""}:\n${out.trim().slice(-500)}`);
       }
     }
-    return await action({ udid, simctl: (...args) => run("xcrun", ["simctl", ...set.args, ...args], { timeout: 300_000 }), set: dir });
+    return await action({ udid, simctl: (...args) => run("xcrun", ["simctl", ...set.args, ...args], { timeout: 300_000 }), set: dir, installed: (id, key) => appsIn(udid, set).filter((a) => a.id === id).map(({ app }) => infoOf(app, key)) });
   } finally {
     release();
   }

@@ -39,8 +39,7 @@ const tools = {
     if (command === "create") { s.devices.push({ udid: "MADE", name: rest[0], state: "Shutdown", set }); fs.mkdirSync(path.join(dir, "MADE"), { recursive: true }); done("MADE"); }
     if (command === "bootstatus") { if (s.fail === "boot") done("it hangs", 1); device.state = "Booted"; }
     if (command === "shutdown") device.state = "Shutdown";
-    const app = path.join(dir, rest[0], "app");
-    if (command === "get_app_container") done(app, fs.existsSync(app) ? 0 : 2);
+    const app = path.join(dir, rest[0], "data/Containers/Bundle/Application/ONE/Prototype.app");
     if (command === "uninstall") fs.rmSync(app, { recursive: true });
     if (command === "install") { if (s.fail === "install") done("no room", 1); fs.cpSync(rest[1], app, { recursive: true }); }
     if (command === "launch") done(rest[1] + ": " + (s.fail === "launch" ? 99999999 : ${process.pid}));
@@ -71,7 +70,7 @@ const set = (/** @type {object} */ values) => fs.writeFileSync(state, JSON.strin
 const calls = () => {
   const list = read().calls;
   set({ calls: [] });
-  return list.map((/** @type {string} */ call) => call.replaceAll(root, "")).filter((/** @type {string} */ call) => !call.includes("get_app_container"));
+  return list.map((/** @type {string} */ call) => call.replaceAll(root, ""));
 };
 beforeEach(() => {
   fs.rmSync(home, { recursive: true, force: true });
@@ -95,7 +94,7 @@ test("the first opening makes a simulator, later ones only bring the same app to
   const first = await opening("notes 1");
   assert.deepEqual(first, { problem: null, steps: ["create", "launch"] });
   assert.deepEqual(calls(), ["create Notes phone open type.18 " + IOS, "bootstatus MADE -b", "install MADE /copy/Prototype.app", START, SHOW]);
-  const info = JSON.parse(fs.readFileSync(path.join(devices, "MADE/app/Info.plist"), "utf8"));
+  const info = JSON.parse(fs.readFileSync(path.join(devices, "MADE/data/Containers/Bundle/Application/ONE/Prototype.app/Info.plist"), "utf8"));
   assert.deepEqual(info, { CFBundleIdentifier: "local.design-prototype.open", CFBundleName: "Notes", CFBundleDisplayName: "Notes", PrototypeStamp: "notes 1" });
 
   assert.deepEqual((await opening("notes 1")).steps, ["launch"]);

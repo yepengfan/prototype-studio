@@ -5,7 +5,6 @@ import path from "node:path";
 import { cloneApp, setInfo } from "./mac-walk.mjs";
 import { watch } from "./open-watch.mjs";
 import { withOpenSimulator } from "./simulator.mjs";
-import { spawnText } from "./tools.mjs";
 import { show } from "./viewer.mjs";
 
 /** One for all prototypes, so the last one opened is the only one in there. */
@@ -19,14 +18,13 @@ const STAMP = "PrototypeStamp";
  * @returns {Promise<{ code: string, message: string } | null>}  What went wrong, with its code for the review page.
  */
 export async function launch({ kept, copy, stamp, name, arguments: args }, say) {
-  const result = await withOpenSimulator({ say, starting: watch }, async ({ udid, simctl, set }) => {
+  const result = await withOpenSimulator({ say, starting: watch }, async ({ udid, simctl, set, installed }) => {
     say("launch");
     const failed = (/** @type {string} */ what, /** @type {{ code: number | null, out: string }} */ { code, out }) => ({ problem: { code: "failed", message: `${what}: ${out.trim().slice(-500) || (code === null ? "it took too long. This Mac may be busy; try again" : `code ${code}`)}` } });
-    const installed = await simctl("get_app_container", udid, BUNDLE, "app");
-    const same = installed.code === 0 && spawnText("plutil", ["-extract", STAMP, "raw", "-o", "-", path.join(installed.out.trim(), "Info.plist")]) === stamp;
-    if (!same) {
+    const stamps = installed(BUNDLE, STAMP);
+    if (!stamps.includes(stamp)) {
       // With everything the other one had saved.
-      if (installed.code === 0) await simctl("uninstall", udid, BUNDLE);
+      if (stamps.length) await simctl("uninstall", udid, BUNDLE);
       try {
         fs.mkdirSync(path.dirname(copy), { recursive: true });
         cloneApp(kept, copy);

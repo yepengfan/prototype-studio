@@ -265,26 +265,32 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
       };
       assert.ok(await inFront(), `its window is not in front: ${JSON.stringify({ attention: attention(viewers(udid())), viewers: viewers(udid()) })}\n${first.out}\n${execFileSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" }).split("\n").filter((line) => /Simulator\.app|DeviceHub\.app/.test(line)).join("\n")}`);
       took("window in front");
+      // Whoever shuts the simulator down goes by this count, so a window it does not see would end the app while it is used.
+      for (let i = 0; i < 30 && !attention(viewers(udid()))?.windows; i++) await sleep(1000);
+      const every = `ObjC.import("CoreGraphics"); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll, $.kCGNullWindowID))).filter((w) => /Simulator|Device/.test(w.kCGWindowOwnerName)))`;
+      assert.ok(attention(viewers(udid()))?.windows, `its window is not counted: ${JSON.stringify(viewers(udid()))} ${spawnSync("osascript", ["-l", "JavaScript", "-e", every], { encoding: "utf8" }).stdout}`);
       if (shots) {
         await sleep(5000);
         execFileSync("xcrun", ["simctl", ...(set ? ["--set", set] : []), "io", udid(), "screenshot", path.join(shots, "opened-app.png")]);
         // On a Mac of somebody's own this would show more than the prototype.
         if (process.env.CI) execFileSync("screencapture", ["-x", path.join(shots, "opened-desktop.png")]);
       }
-      // Only now: two that start at once are too much for GitHub's small Macs.
-      execFileSync("xcrun", ["simctl", "bootstatus", name, "-b"], { stdio: "ignore" });
       started = Date.now();
       const second = await proto("open", "watering");
       assert.equal(second.code, 0, second.out);
       took("second opening");
-      assert.deepEqual(opened(), [running], "the same app, as it was left");
+      assert.doesNotMatch(second.out, /Starting the simulator/, "it was still on");
+      assert.deepEqual(opened(), [running], `the same app, as it was left: ${second.out}`);
       assert.ok(await inFront());
-      assert.match(theirs(), /\(Booted\)/);
 
+      // Only now: two that start at once are too much for GitHub's small Macs.
+      execFileSync("xcrun", ["simctl", "boot", name]);
+      assert.match(theirs(), /\(Booted\)/);
+      // Until somebody has seen the window, its simulator stays on longer.
+      await sleep(Math.max(0, started + 20_000 - Date.now()));
       // Quit like a user does. It is always a copy of ours.
       started = Date.now();
       for (const pid of viewers(udid())) execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid}).terminate`]);
-      // Quit this soon, it can take the time that a first window has to appear.
       for (let i = 0; i < 240 && !/\(Shutdown\)/.test(ours()); i++) await sleep(1000);
       took("shut down");
       assert.match(ours(), /\(Shutdown\)/);
