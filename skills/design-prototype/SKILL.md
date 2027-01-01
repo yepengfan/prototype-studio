@@ -30,7 +30,7 @@ Then set it up with the command `systems` printed, for example `add-system shadc
 **If the project has its own components**, the same three steps apply on every platform:
 
 1. Find: `find --platform <platform>` lists which can be used, and which cannot and why.
-2. Confirm once: show the user the whole list and let them choose. Record it with `confirm <system> <Name ...>` or `--all`. It is saved for the project, so do not ask again. Only components marked `[new]` need a yes.
+2. Confirm once: show the user the whole list and let them choose. Record it with `confirm <system> <Name ...>` or `--all`. If they already said which, record that without asking. It is saved for the project, so do not ask again. Only components marked `[new]` need a yes.
 3. Use in this order: the project's own components first; then Apple's, or the public library the user chose; only then a new component.
 
 **2. Read the real components.** Run `components <system>` for the full list and style variables, then `components <system> Name Name ...` for the parameters of the ones you plan to use. Trust this output over your memory: names, variants and parameters differ between versions.
@@ -44,7 +44,7 @@ If nothing there can do what the flow needs, **build a new component** inside th
 - components each page uses
 - new components you would build, why, and which existing one comes closest; and what you would leave out
 
-Skip the wait only if the user already told you to go ahead without asking.
+Skip the wait only if the user already told you to go ahead without asking; then say the plan in a few lines and go on.
 
 **4. Write it.** Run `create <id> --name "..." --platform <platform> --system <system>`, then edit the files in `.prototypes/<id>/`. Read the guide first; it covers the info file, how-to-use lines, navigation, shared data, states and the walkthrough script: [references/writing-prototypes.md](references/writing-prototypes.md) for web and mobile, [references/swiftui.md](references/swiftui.md) for iPhone, [references/swiftui-mac.md](references/swiftui-mac.md) for the Mac.
 

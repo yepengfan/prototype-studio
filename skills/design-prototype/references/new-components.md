@@ -32,7 +32,7 @@ In `prototype.json`:
 
 - `name`: the component's name in code. `title`: what the user calls it.
 - `why`: what the flow needs and the existing ones cannot do. The user reads this, so write it in their language and without code.
-- `closest`: the existing component that comes nearest, by its name, or `null`.
+- `closest`: the existing component that comes nearest, by its name, or `null`. If two are equally near, name one here and the other in `why`.
 - `howTo`: one to three lines on how to use it, as for a page. A picture does not show that something can be dragged. For SwiftUI, mark what only works in the app with `"appOnly": true`: the samples are pictures.
 
 ## Build it
@@ -47,7 +47,7 @@ One folder per component, and nothing else in it. Without the samples, this fold
 
 What `check` demands of it:
 
-- **Data from outside.** It takes what it shows, and what happens on a click, as parameters. It may use nothing else of the prototype: not its data, not its pages, not `@prototype/runtime` or `Prototype.state`. It may use the design system and other new components.
+- **Data from outside.** It takes what it shows, and what happens on a click, as parameters. It may use nothing else of the prototype: not its data, not its pages, not `@prototype/runtime` or `Prototype.state`. It may use the design system and other new components. The other way round is fine: pages may use types and helpers from its folder.
 - **The design system's look.** Its colours and its type, never fixed ones, so that it works in dark mode and with larger text. On the web, a text size is a variable of the design system, or in `rem` or `em`. A colour that belongs to the data, such as that of a calendar, is a parameter.
 - **Real controls.** Whatever can be clicked is a button or another control with a name. Where no control fits, give it a role, a name and a way without the gesture: on the web `role`, `aria-label`, `tabIndex` and keys; in SwiftUI `.accessibilityAddTraits`, `.accessibilityLabel`, and `.accessibilityAction(named:)` or `.accessibilityAdjustableAction` for a drag.
 - **Built from what exists.** If the design system has a button, the buttons in it are that one.
@@ -131,6 +131,6 @@ Nothing is guessed from a name: a component counts as added only when you record
 
 The page then says what this computer knows: that it was added on a branch but is not in the main one yet, and "In the project" only once it is on the main branch. If the pull request is refused, it says that the component is not in the project. Do not propose it again unless the user asks.
 
-SwiftUI: prototypes can use the project's component only if it is `public` in a local Swift package. Put it there if the project has one and keeps its components there. In an app target it is in the project, too, but prototypes cannot use it.
+SwiftUI: inside the project's package it does not import that package any more. Prototypes can use the project's component only if it is `public` in a local Swift package. Put it there if the project has one and keeps its components there. In an app target it is in the project, too, but prototypes cannot use it.
 
 The approved prototype keeps its own copy and its approval. The next prototype finds the component with `components <system>` and uses it like any other. When an old prototype with its own copy changes anyway, replace the copy with the project's component and remove it from `components`.

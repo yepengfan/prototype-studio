@@ -58,7 +58,7 @@ struct OrdersPage: View {
 
 ## Walk.swift
 
-The reviewer sees the screenshots of the walk and can click **exactly what the walk tapped**. So tap every control that matters, and go back at the end of the main path. The same steps run three times: light, dark, and a larger text size.
+The reviewer sees the screenshots of the walk and can click **exactly what the walk tapped**. So tap every control that matters, and go back at the end of the main path. The same steps run three times: light, dark, and a larger text size. That one is Apple's accessibility size L, with body text of 33 instead of 17 points, so lay pages and components out for it.
 
 ```swift
 import XCTest
@@ -107,17 +107,26 @@ func walk(_ walk: Walk) throws {
 - **A field for several lines needs an `.accessibilityLabel`.** A `TextEditor` has no placeholder, and a `TextField(..., axis: .vertical)` stops saying its placeholder as soon as it has text. So write `TextEditor(text: $note).accessibilityLabel("Note")`. A `TextField` with one line is found by its placeholder, also when it is filled.
 - When a name fits several controls, use a longer text, or give the view `.accessibilityIdentifier("delete-1042")` and tap that.
 - `.draggable` and rows with `.onMove` begin with a long press, and so does a drag inside something that scrolls: `drag("Oak", to: "Shelf", hold: 0.6)`. A drag that changes nothing is an error. A picture during a drag exists only for the Mac.
+- `drag` starts in the middle of a thing, so it cannot turn a dial or move one end of something. Move between two points of it with `other`, and check the result with `see`:
+
+  ```swift
+  try walk.other("Turn the dial to the right") { app in
+      let dial = app.descendants(matching: .any)["Amount"].firstMatch
+      let at = { (x: Double, y: Double) in dial.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+      at(0.5, 0.06).press(forDuration: 0.1, thenDragTo: at(0.94, 0.5))
+  }
+  ```
 - "Not a real control" means a tap gesture or a drawing. Use `Button`, `NavigationLink` or `Toggle`.
 
 ## Checking
 
 ```sh
-check <id> --static    # compiler, icons, project components: a few seconds
+check <id> --static    # builds with Xcode, no simulator: compiler, icons, project components. Seconds
 check <id> --light     # plus the walk in light mode: about a minute
 check <id>             # all three sets: two to three minutes. Only this puts it in the collection
 ```
 
-Work with `--light`, then finish with the full check. **Allow 10 minutes for the command**, or run it in the background: the first one creates a simulator, and checks from other projects wait their turn. If your tool stops it halfway, just run it again.
+Work with `--light`, then finish with the full check. **Allow 10 minutes for the command**, or run it in the background: the first one creates a simulator, and checks from other projects wait their turn. If your tool stops it halfway, just run it again. `find` and `confirm` build the project's package with Xcode, too, which matters if this Mac has rules for that; only the walk starts a simulator.
 
 Errors: compiler errors with file and line; icons, colours and images that do not exist; project components the user did not choose; pages and states the walk never recorded; tapped elements that are not real controls; dark mode that stays light. `handmade` warnings point at gestures and drawings. Look at each one: a coloured shape as a background is fine, a drawn button is not. If the flow needs something Apple does not have, build it as a [new component](new-components.md): there, drawing is fine. A drawing that also claims to be a button for accessibility is not recognised.
 

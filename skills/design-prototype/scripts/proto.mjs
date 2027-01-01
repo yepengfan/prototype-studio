@@ -35,7 +35,7 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
                                    Real components and style variables, or the parameters of some
   create <id> --name <text> --platform web|mobile|swiftui|swiftui-mac --system <system>
   check <id> [--static | --light]  Check components, build, walk the flow, take screenshots
-                                   --static: components only. --light: SwiftUI in light mode only,
+                                   --static: no walk, no screenshots. --light: SwiftUI in light mode only,
                                    for the Mac in a small window.
                                    Only a full check puts a prototype in the collection.
   open <id>                        Open a checked iPhone or Mac prototype for real on this Mac, when the user asks.
