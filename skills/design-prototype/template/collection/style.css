@@ -115,7 +115,7 @@ a { color: var(--accent); }
 .button.open { min-height: 38px; padding: 0 14px; font-size: 14px; }
 .message.opened { margin: 0; }
 .opened.working { display: flex; gap: 10px; color: var(--ink); }
-.opened.working::before { content: ""; flex: none; width: 14px; height: 14px; margin-top: 4px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: turn 1s linear infinite; }
+.opened.working::before { content: ""; flex: none; width: 14px; height: 14px; margin-top: 2px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: turn 1s linear infinite; }
 .stage:has(.phone) { padding: 10px 0; }
 .spots { position: absolute; inset: 0; }
 .spot { position: absolute; padding: 0; border: 0; border-radius: 10px; background: none; }

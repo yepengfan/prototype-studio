@@ -65,7 +65,7 @@ This prepares a sample shop with three prototypes, checks each one in a browser 
 
 ### iPhone prototypes: open the app
 
-"Open the app" on the review page starts the prototype in the iOS simulator, on the usual iPhone, in the version of the pictures: tap, scroll, drag and type with all animations. The first time sets up a simulator for this and takes a minute or two; the page says what it is doing. Close the simulator when you are done. It also shuts down by itself after an hour without use. Simulators of other projects are left alone.
+"Open the app" on the review page starts the prototype in the iOS simulator, on the usual iPhone, in the version of the pictures: tap, scroll, drag and type with all animations. The first time sets up a simulator for this (1 to 4 GB) and takes up to two minutes; the page says what it is doing. Close its window when you are done, and the simulator shuts down about a minute later. It also does after an hour without use. Simulators of other projects are left alone.
 
 ### Mac prototypes: what to know
 

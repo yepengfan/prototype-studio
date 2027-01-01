@@ -1,5 +1,5 @@
-// Shuts down the simulator of "Open the app" when nobody uses it any more: as soon as its
-// window's app has quit, or an hour after somebody last used that. Started with each opening,
+// Shuts down the simulator of "Open the app" when nobody uses it any more: soon after its
+// window was closed, or an hour after somebody last used that. Started with each opening,
 // outlives it, and ends with the simulator or when a later opening has started the next one.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -9,24 +9,24 @@ import { fileURLToPath } from "node:url";
 import { writeJson } from "../../lib/workspace.mjs";
 import { isOn, shutDown } from "./simulator.mjs";
 import { HOME } from "./tools.mjs";
-import { attention, viewers } from "./viewer.mjs";
+import { attention, hide, viewers } from "./viewer.mjs";
 
 const EVERY = 15_000;
 /** Long enough to write a review in between, or to have lunch. */
 const UNUSED = 60 * 60_000;
-/** So many looks without the window's app are a coincidence. */
+/** So many looks without a window can happen while one opens. */
 const GONE = 2;
 /** Who watches now. */
 const NOTE = path.join(HOME, "open-watch.json");
 
 /**
  * Exported for the tests.
- * @typedef {{ at: number, pids: number[], attention: { front: number, idle: number } | null }} Look  `at`: when, in milliseconds.
- * @typedef {{ used: number, gone: number }} Memory  When somebody last used it, and how many looks in a row found no window's app.
+ * @typedef {{ at: number, pids: number[], attention: ReturnType<typeof attention> }} Look  `at`: when, in milliseconds.
+ * @typedef {{ used: number, gone: number }} Memory  When somebody last used it, and how many looks in a row found no window.
  * @returns {Memory & { close: boolean }}
  */
 export function judge(/** @type {Memory} */ memory, /** @type {Look} */ { at, pids, attention }) {
-  const gone = pids.length ? 0 : memory.gone + 1;
+  const gone = pids.length && attention?.windows !== 0 ? 0 : memory.gone + 1;
   const used = attention && pids.includes(attention.front) ? Math.max(memory.used, at - attention.idle * 1000) : memory.used;
   return { used, gone, close: gone > GONE || at - used > UNUSED };
 }
@@ -50,12 +50,16 @@ async function main(/** @type {string} */ watcher, /** @type {string} */ udid, s
   /** @type {Memory & { close?: boolean }} */
   let memory = { used: Date.now(), gone: 0 };
   while (isWatching(watcher)) {
-    memory = judge(memory, { at: Date.now(), pids: viewers(set), attention: attention() });
-    if (memory.close && (await shutDown(udid, set, () => !isWatching(watcher)))) return;
+    const pids = viewers(udid);
+    const now = attention(pids);
+    memory = judge(memory, { at: Date.now(), pids, attention: now });
+    if (memory.close && (await shutDown(udid, set, () => !isWatching(watcher)))) break;
     await new Promise((resolve) => setTimeout(resolve, EVERY));
     // When simctl cannot tell, it may still be on.
-    if (!(await isOn(udid, set).catch(() => true))) return;
+    if (!(await isOn(udid, set).catch(() => true))) break;
   }
+  // Without a simulator our copy of its window's app is of no use, unless the user has opened something else in it.
+  if (isWatching(watcher) && (attention(viewers(udid))?.windows ?? 2) < 2) hide(udid);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main(process.argv[2], process.argv[3], process.argv[4]);

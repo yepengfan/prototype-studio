@@ -243,12 +243,12 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
   test("the app opens in front in a simulator of its own, which goes away with its window and leaves others alone", { skip: !mayShow && "shows a window; only on CI or with PROTO_E2E_OPEN" }, async (t) => {
     const { attention, needsOwnSet, viewers } = await import(path.join(tools, "viewer.mjs"));
     const set = needsOwnSet() ? path.join(env.PROTO_SWIFTUI_HOME, "open-simulators") : "";
-    const before = viewers(set);
     /** A simulator of somebody else, in the middle of a test. */
     execFileSync("xcrun", ["simctl", "boot", bystander]);
     const theirs = () => simulator(bystander)[0];
-    const ours = () => execFileSync("xcrun", ["simctl", ...(set ? ["--set", set] : []), "list", "devices"], { encoding: "utf8" }).split("\n").map((line) => line.trim()).find((line) => line.startsWith(`${name} open (`)) ?? "";
-    const opened = () => execFileSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" }).split("\n").filter((line) => line.includes("/Prototype.app/Prototype ") && line.includes(/\(([\dA-F-]{36})\)/.exec(ours())?.[1] ?? "none"));
+    const ours = () => spawnSync("xcrun", ["simctl", ...(set ? ["--set", set] : []), "list", "devices"], { encoding: "utf8" }).stdout.split("\n").map((line) => line.trim()).find((line) => line.startsWith(`${name} open (`)) ?? "";
+    const udid = () => /\(([\dA-F-]{36})\)/.exec(ours())?.[1] ?? "none";
+    const opened = () => execFileSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" }).split("\n").filter((line) => line.includes("/Prototype.app/Prototype ") && line.includes(udid()));
     try {
       let started = Date.now();
       const took = (/** @type {string} */ what) => (t.diagnostic(`${what}: ${((Date.now() - started) / 1000).toFixed(1)} s`), (started = Date.now()));
@@ -261,14 +261,14 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
       assert.match(running, /-AppleLocale en_US/);
       assert.doesNotMatch(running, /prototype-walk/, "animations are on");
       const inFront = async () => {
-        for (let i = 0; i < 60; i++) if (viewers(set).includes(attention()?.front)) return true; else await sleep(500);
+        for (let i = 0; i < 60; i++) if (viewers(udid()).includes(attention([])?.front)) return true; else await sleep(500);
         return false;
       };
-      assert.ok(await inFront(), `its window is not in front: ${JSON.stringify({ attention: attention(), viewers: viewers(set) })}\n${first.out}\n${execFileSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" }).split("\n").filter((line) => /Simulator\.app|DeviceHub\.app/.test(line)).join("\n")}`);
+      assert.ok(await inFront(), `its window is not in front: ${JSON.stringify({ attention: attention(viewers(udid())), viewers: viewers(udid()) })}\n${first.out}\n${execFileSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" }).split("\n").filter((line) => /Simulator\.app|DeviceHub\.app/.test(line)).join("\n")}`);
       took("window in front");
       if (shots) {
         await sleep(5000);
-        execFileSync("xcrun", ["simctl", ...(set ? ["--set", set] : []), "io", /\(([\dA-F-]{36})\)/.exec(ours())?.[1] ?? "", "screenshot", path.join(shots, "opened-app.png")]);
+        execFileSync("xcrun", ["simctl", ...(set ? ["--set", set] : []), "io", udid(), "screenshot", path.join(shots, "opened-app.png")]);
         // On a Mac of somebody's own this would show more than the prototype.
         if (process.env.CI) execFileSync("screencapture", ["-x", path.join(shots, "opened-desktop.png")]);
       }
@@ -279,13 +279,12 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
       assert.ok(await inFront());
       assert.match(theirs(), /\(Booted\)/);
 
-      // Quit like a user does, unless it was running before.
+      // Quit like a user does. It is always a copy of ours.
       started = Date.now();
-      for (const pid of viewers(set)) if (!before.includes(pid)) execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid}).terminate`]);
-      if (!before.length) for (let i = 0; i < 120 && !/\(Shutdown\)/.test(ours()); i++) await sleep(1000);
-      else t.diagnostic("the window's app was running before, so it is not quit");
+      for (const pid of viewers(udid())) execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid}).terminate`]);
+      for (let i = 0; i < 120 && !/\(Shutdown\)/.test(ours()); i++) await sleep(1000);
       took("shut down");
-      if (!before.length) assert.match(ours(), /\(Shutdown\)/);
+      assert.match(ours(), /\(Shutdown\)/);
       assert.match(theirs(), /\(Booted\)/, "somebody else's simulator was stopped");
     } finally {
       if (ours()) spawnSync("xcrun", ["simctl", ...(set ? ["--set", set] : []), "shutdown", `${name} open`]);

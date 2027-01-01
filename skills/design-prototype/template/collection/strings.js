@@ -45,12 +45,12 @@ const en = {
   opening: "Opening the app. If it has to be built first, this takes about a minute.",
   openingPhone: {
     build: "Building the app again. This takes about a minute.",
-    create: "Setting up an iPhone simulator. This happens only the first time and takes one to two minutes.",
-    start: "Starting the iPhone simulator. This takes about half a minute.",
+    create: "Setting up an iPhone simulator. This happens only the first time and takes half a minute to two minutes.",
+    start: "Starting the iPhone simulator. This takes up to half a minute.",
     launch: "Opening the app in the iPhone simulator.",
   },
   openingSlow: "It is taking longer than usual, probably because this Mac is busy.",
-  openedPhone: "The app is open in the iPhone simulator, in the version of these pictures. What you do there changes nothing here. When you are done, close the simulator; it also shuts down after an hour without use.",
+  openedPhone: "The app is open in the iPhone simulator, in the version of these pictures. What you do there changes nothing here. When you are done, close its window; after an hour without use it also closes by itself.",
   opened: "The app is open, in the version of these pictures. What you do there changes nothing here.",
   openFailed: {
     "not-mac": "This app opens only on a Mac with Xcode. You can review the pictures anywhere.",
@@ -195,12 +195,12 @@ const zh = {
   opening: "正在打开应用. 如果需要先编译, 大约要一分钟.",
   openingPhone: {
     build: "正在重新编译应用, 大约要一分钟.",
-    create: "正在准备 iPhone 模拟器. 只有第一次需要, 大约要一到两分钟.",
-    start: "正在启动 iPhone 模拟器, 大约要半分钟.",
+    create: "正在准备 iPhone 模拟器. 只有第一次需要, 大约要半分钟到两分钟.",
+    start: "正在启动 iPhone 模拟器, 最多要半分钟左右.",
     launch: "正在 iPhone 模拟器中打开应用.",
   },
   openingSlow: "比平时慢, 可能是这台 Mac 正忙.",
-  openedPhone: "应用已在 iPhone 模拟器中打开, 版本与这些截图一致. 在里面的操作不会影响这里. 用完后关闭模拟器即可, 一小时不用也会自动关闭.",
+  openedPhone: "应用已在 iPhone 模拟器中打开, 版本与这些截图一致. 在里面的操作不会影响这里. 用完后关闭模拟器窗口即可, 一小时不用也会自动关闭.",
   opened: "应用已打开, 版本与这些截图一致. 在里面的操作不会影响这里.",
   openFailed: {
     "not-mac": "这个应用只能在装有 Xcode 的 Mac 上打开. 截图在任何设备上都能审核.",

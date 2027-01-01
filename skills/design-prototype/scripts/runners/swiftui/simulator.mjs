@@ -160,6 +160,8 @@ export async function ensure(/** @type {string} */ size = "", set = SHARED, crea
   const { id: model, problem } = size && size !== OPEN ? phoneFor(wanted, size) : { id: wanted.device };
   if (!model) throw new UserError(problem ?? "");
   const name = nameOf(size);
+  // simctl does not even list a folder that is not there.
+  if (set !== SHARED) fs.mkdirSync(set.dir, { recursive: true });
   const same = (await named(set)).filter((d) => d.name === name);
   const ours = same.filter((d) => isOurs(d.udid, set));
   const keep = ours.find((d) => d.runtime === identifier);
@@ -168,7 +170,6 @@ export async function ensure(/** @type {string} */ size = "", set = SHARED, crea
   if (keep) return keep.udid;
   creating();
   console.error(`Creating the simulator "${name}" (first run only) ...`);
-  if (set !== SHARED) fs.mkdirSync(set.dir, { recursive: true });
   const udid = (await simctl(...set.args, "create", name, model, identifier)).trim();
   mark(udid, set);
   return udid;

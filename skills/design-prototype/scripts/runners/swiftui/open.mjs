@@ -23,7 +23,7 @@ import { fingerprint } from "./walk.mjs";
 const MAC_APPS = path.join(HOME, "open");
 const IPHONE_APPS = path.join(HOME, "open-iphone");
 const appsOf = (/** @type {string} */ platform) => (isMac(platform) ? MAC_APPS : IPHONE_APPS);
-/** Prototypes of a kind whose app is kept. Each takes a few megabytes. */
+/** Prototypes of a kind whose app is kept. Each takes about a megabyte. */
 const KEEP = 10;
 
 /** An expected failure. The review page has its own words for each code. */

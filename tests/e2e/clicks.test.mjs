@@ -169,7 +169,8 @@ test("opening an iPhone prototype says what takes so long and how it ended", asy
       await route.fulfill({ response, json: { ...data, opening: opening ? { demo: opening } : {} } });
     });
     await page.route("**/api/prototypes/demo/open", async (route) => {
-      while (!answer) await new Promise((resolve) => setTimeout(resolve, 50));
+      while (!answer && !page.isClosed()) await new Promise((resolve) => setTimeout(resolve, 50));
+      if (!answer) return;
       await route.fulfill({ status: answer.status, json: answer.body });
       answer = undefined;
     });
@@ -182,14 +183,14 @@ test("opening an iPhone prototype says what takes so long and how it ended", asy
     await button.click();
     assert.equal(await button.isDisabled(), true);
     opening = { step: "create", since: new Date().toISOString() };
-    await says(english ? "only the first time and takes one to two minutes" : "只有第一次需要");
+    await says(english ? "only the first time and takes half a minute to two minutes" : "只有第一次需要");
     await shoot(page, `opening-${name}`);
     opening = { step: "start", since: new Date(Date.now() - 200_000).toISOString() };
     await says(english ? "It is taking longer than usual" : "比平时慢");
     await shoot(page, `opening-slow-${name}`);
     opening = undefined;
     answer = { status: 200, body: { built: false } };
-    await says(english ? "shuts down after an hour without use" : "一小时不用也会自动关闭");
+    await says(english ? "after an hour without use it also closes by itself" : "一小时不用也会自动关闭");
     assert.equal(await button.isDisabled(), false);
     await shoot(page, `opened-${name}`);
 

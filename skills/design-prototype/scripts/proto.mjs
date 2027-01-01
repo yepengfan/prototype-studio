@@ -37,7 +37,7 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
                                    for the Mac in a small window.
                                    Only a full check puts a prototype in the collection.
   open <id>                        Open a checked iPhone or Mac prototype for real on this Mac, when the user asks.
-                                   An iPhone prototype opens in the simulator; the first time takes a minute or two
+                                   An iPhone prototype opens in the simulator; the first time takes up to two minutes
   serve | stop                     Start the collection page and print its address, or stop it
   wait [--minutes <n>]             Wait until the user sends a question, a review or an approval on the page,
                                    print it and end. Gives up after 110 minutes. SKILL.md says when to use it
@@ -94,8 +94,8 @@ const VERSION = skillVersion(fileURLToPath(new URL("../", import.meta.url)));
 /** @type {Record<import("./runners/index.mjs").OpenStep, string>} */
 const OPENING = {
   build: "Building the app again, about a minute ...",
-  create: "Making a simulator for opening prototypes, only the first time, a minute or two ...",
-  start: "Starting the simulator, about half a minute ...",
+  create: "Making a simulator for opening prototypes, only the first time, half a minute to two minutes ...",
+  start: "Starting the simulator, up to half a minute ...",
   launch: "Opening the app ...",
 };
 
