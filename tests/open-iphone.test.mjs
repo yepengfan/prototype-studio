@@ -6,6 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, beforeEach, test } from "node:test";
+import { writeJson } from "../skills/design-prototype/scripts/lib/workspace.mjs";
+import { makeWorkspace } from "./helpers.mjs";
 
 const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "proto-open-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -17,6 +19,7 @@ const begin = `#!${process.execPath}\nconst fs = require("node:fs"), path = requ
  * write nothing, because the process that watches the simulator makes some at any time. */
 const tools = {
   "xcode-select": `done(${JSON.stringify(path.join(xcode, "Developer"))});`,
+  xcodebuild: 'done("Xcode 27.3");',
   ps: "done(s.ps);",
   open: 's.calls.push(["open", ...args].join(" ")); done("", s.fail === "open" ? 1 : 0);',
   kill: 's.calls.push(["kill", ...args].join(" ")); done();',
@@ -53,6 +56,7 @@ fs.mkdirSync(hub, { recursive: true });
 
 Object.assign(process.env, { PATH: `${bin}${path.delimiter}${process.env.PATH}`, HOME: home, PROTO_SWIFTUI_HOME: path.join(home, "cache"), PROTO_SIMULATOR_NAME: "Notes phone" });
 const { launch } = await import("../skills/design-prototype/scripts/runners/swiftui/open-iphone.mjs");
+const { keepForOpening, openIphone } = await import("../skills/design-prototype/scripts/runners/swiftui/open.mjs");
 const { shutDown, simulatorUse, deleteOurs } = await import("../skills/design-prototype/scripts/runners/swiftui/simulator.mjs");
 const { tryLock } = await import("../skills/design-prototype/scripts/runners/swiftui/tools.mjs");
 const { fresh, judge } = await import("../skills/design-prototype/scripts/runners/swiftui/open-watch.mjs");
@@ -110,6 +114,19 @@ test("the first opening makes a simulator, later ones only bring the same app to
   await shutDown("MADE", "");
   assert.deepEqual((await opening("garden 7")).steps, ["start", "launch"]);
   assert.deepEqual(calls(), ["shutdown MADE", "bootstatus MADE -b", START, SHOW]);
+});
+
+test("a prototype opened twice stays as it was left, with and without a language of its own", mac, async (t) => {
+  const ws = makeWorkspace(t), products = path.dirname(kept);
+  for (const locale of [undefined, "zh_CN"]) {
+    const info = /** @type {any} */ ({ id: "demo", name: "Notes", platform: "swiftui", locale });
+    writeJson(path.join(ws.dir, "demo/screens/walk.json"), { source: "abc" });
+    keepForOpening(ws, info, /** @type {any} */ ({ products }), "abc");
+    for (const installs of [1, 0]) {
+      assert.deepEqual(await openIphone(ws, info), { built: false });
+      assert.equal(calls().filter((/** @type {string} */ call) => call.startsWith("install ")).length, installs, `${locale}`);
+    }
+  }
 });
 
 test("whatever goes wrong is said, and the next try begins clean", mac, async () => {

@@ -129,7 +129,8 @@ export async function openIphone(/** @type {Workspace} */ ws, /** @type {Prototy
     say("build");
     await buildAgain(ws, info, source, kept);
   }
-  const problem = await launch({ kept, copy: open, stamp: [path.basename(path.dirname(path.dirname(kept))), source, info.locale ?? ""].join(" "), name: info.name, arguments: language(info.locale ?? "en_US") }, say);
+  const locale = info.locale ?? "en_US";
+  const problem = await launch({ kept, copy: open, stamp: [path.basename(path.dirname(path.dirname(kept))), source, locale].join(" "), name: info.name, arguments: language(locale) }, say);
   if (problem) throw new OpenError(problem.code, problem.message);
   return { built };
 }
