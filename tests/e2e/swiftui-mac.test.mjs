@@ -317,7 +317,8 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
   // It shows a window, so not on a Mac where somebody is working.
   test("the app opens in front once, in the version of the pictures and the size it asks for", { skip: !process.env.CI && "shows a window; only on CI" }, async () => {
     const report = path.join(root, "opened.json");
-    const watch = spawn(path.join(root, "desktop"), ["Prototype", report], { stdio: ["pipe", "pipe", "inherit"] });
+    // Opened as an app, it has the name of the prototype.
+    const watch = spawn(path.join(root, "desktop"), ["Calendar", report], { stdio: ["pipe", "pipe", "inherit"] });
     let shown = false;
     watch.stdout.once("data", () => (shown = true));
     const info = JSON.stringify({ ...JSON.parse(read("calendar/prototype.json")), window: "900x640" });
