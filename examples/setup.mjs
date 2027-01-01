@@ -25,6 +25,6 @@ else {
   proto("add-system", "paper");
   proto("find", "--platform", "web");
   proto("confirm", "project", "--all");
-  for (const id of ["refund-desk", "class-booking", "restock"]) proto("check", id);
+  for (const id of ["refund-desk", "class-booking", "restock", "gift-box", "shelf-count"]) proto("check", id);
 }
 proto("serve");

@@ -1,0 +1,30 @@
+{
+  "id": "gift-box",
+  "name": "Gift box",
+  "description": "A customer fills a gift box with small things from the shop and sees the price at once.",
+  "platform": "web",
+  "system": "project",
+  "pages": [
+    {
+      "id": "fill",
+      "title": "Fill the box",
+      "howTo": ["Click + and − to change how many of each go into the box", "A box holds 8 things. When it is full, every + stops working"],
+      "states": [{ "id": "full", "title": "Box is full" }]
+    },
+    { "id": "done", "title": "Box ready", "howTo": ["Click Change the box to go back. What you picked is still there"] }
+  ],
+  "flow": [
+    { "from": "fill", "to": "done", "action": "Click Finish the box" },
+    { "from": "done", "to": "fill", "action": "Click Change the box" }
+  ],
+  "components": [
+    {
+      "name": "QuantityStepper",
+      "title": "Quantity stepper",
+      "why": "Customers change small amounts one by one and must see where the limit is. The project's text field takes any number and needs the keyboard.",
+      "closest": "TextField",
+      "howTo": ["Click + or −, or press Tab to reach them and Space to use them", "At the limit the button turns off, and a line below says why"]
+    }
+  ],
+  "missing": []
+}

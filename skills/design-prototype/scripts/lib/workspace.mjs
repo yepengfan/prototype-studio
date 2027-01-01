@@ -19,10 +19,12 @@ export class UserError extends Error {}
  * @typedef {string | { text: string, appOnly?: boolean }} HowTo  `appOnly`: works in the real app, but not in its pictures.
  * @typedef {{ id: string, title: string, howTo?: HowTo[], lightOnly?: boolean }} State  `lightOnly`: its picture is taken in light mode only.
  * @typedef {{ id: string, title: string, howTo?: HowTo[], params?: Record<string, string>, states?: State[] }} Page
+ * @typedef {{ name: string, title: string, why: string, closest: string | null, howTo?: HowTo[] }} NewComponent
+ *   Built for this prototype, because neither the project nor its design system has it. See components.mjs.
  * @typedef {{
  *   id: string, name: string, description?: string, platform: string, system: string,
  *   pages: Page[], flow: { from: string, to: string, action: string }[],
- *   missing: { name: string, note: string }[], locale?: string,
+ *   components?: NewComponent[], missing: { name: string, note: string }[], locale?: string,
  *   sizes?: string[], window?: string,
  *   checked?: { at: string, revision: string }
  * }} Prototype  `sizes`: further ones to take pictures in. `window`: what a Mac app opens with. All in points, as "1000x700".
@@ -155,6 +157,28 @@ function pictureProblems(/** @type {any} */ info, /** @type {any[]} */ pages) {
   return problems;
 }
 
+const COMPONENT = /^[A-Z][A-Za-z0-9]{0,63}$/;
+
+function componentProblems(/** @type {unknown} */ list) {
+  const form = '{ "name": "WeekGrid", "title": "Week time grid", "why": "...", "closest": "DatePicker", "howTo": ["..."] }';
+  if (!Array.isArray(list)) return [`"components" must be a list of ${form}`];
+  /** @type {string[]} */
+  const problems = [];
+  const seen = new Set();
+  for (const item of list) {
+    const name = String(item?.name);
+    if (!COMPONENT.test(name)) problems.push(`new component "${name}": "name" is its name in the code, such as WeekGrid`);
+    // Two names that differ only in their capitals are one folder on a Mac.
+    if (seen.has(name.toLowerCase())) problems.push(`new component "${name}" is listed twice`);
+    seen.add(name.toLowerCase());
+    if (!isText(item?.title) || item.title.length > 60) problems.push(`new component "${name}" needs a "title" of a few words, for the user`);
+    if (!isText(item?.why) || item.why.length > 400) problems.push(`new component "${name}" needs a "why": one or two sentences for the user on what the existing components cannot do`);
+    if (item?.closest !== null && !isText(item?.closest)) problems.push(`new component "${name}" needs "closest": the name of the existing component that comes closest, or null when nothing does`);
+    if (!isHowTo(item?.howTo)) problems.push(`new component "${name}": "howTo" must list 1 to 3 short lines, each a text or { "text": "...", "appOnly": true }`);
+  }
+  return problems;
+}
+
 /** Problems in an info file, phrased as instructions. */
 export function infoProblems(/** @type {any} */ info, /** @type {string} */ id) {
   /** @type {string[]} */
@@ -181,6 +205,7 @@ export function infoProblems(/** @type {any} */ info, /** @type {string} */ id) 
       need(isHowTo(state?.howTo), `page "${page?.id}", state "${state?.id}": ${howTo}`);
     }
   }
+  if (info.components !== undefined) problems.push(...componentProblems(info.components));
   if (isSwiftUI(info)) problems.push(...pictureProblems(info, pages));
   need(info.locale === undefined || /^[a-z]{2,3}(-[A-Z][a-z]{3})?_[A-Z]{2}$/.test(info.locale), `"locale" must look like en_US or zh-Hans_CN`);
   for (const step of Array.isArray(info.flow) ? info.flow : [])
@@ -193,14 +218,22 @@ export function infoProblems(/** @type {any} */ info, /** @type {string} */ id) 
 /** What the reviewer will miss, for the check. `live`: the prototype itself runs on the review page. */
 export function infoWarnings(/** @type {Prototype} */ info, /** @type {boolean} */ live) {
   const silent = info.pages.filter((page) => !page.howTo).map((page) => page.id);
-  const lines = info.pages.flatMap((page) => [page, ...(page.states ?? [])]).flatMap((part) => part.howTo ?? []);
+  const mute = (info.components ?? []).filter((c) => !c.howTo).map((c) => c.name);
+  const lines = [...info.pages.flatMap((page) => [page, ...(page.states ?? [])]), ...(info.components ?? [])].flatMap((part) => part.howTo ?? []);
   return [
     ...(silent.length ? [`prototype.json does not say how to use: ${silent.join(", ")}. Add "howTo" to each page, 1 to 3 short lines on what can be done there and how, first what cannot be seen on the screen (shortcuts, dragging, right-click).`] : []),
+    ...(mute.length ? [`prototype.json does not say how to use the new ${mute.length === 1 ? "component" : "components"} ${mute.join(", ")}. Add "howTo", 1 to 3 short lines on what can be done with it and how, first what cannot be seen (dragging, double-click, keys).`] : []),
     ...(live && (info.sizes || info.window || info.pages.some((page) => page.states?.some((state) => state.lightOnly))) ? ['"sizes", "window" and "lightOnly" are for SwiftUI pictures and do nothing here.'] : []),
     ...(info.platform === "swiftui" && info.window ? ['"window" is the size a Mac app opens with. It does nothing for an iPhone; to take pictures on another iPhone, use "sizes".'] : []),
     ...(live && lines.some((line) => typeof line !== "string" && line.appOnly) ? [`"appOnly" is for SwiftUI pictures. This prototype runs on the review page, so everything in "howTo" must work there.`] : []),
   ];
 }
+
+/** The view of a new component. No page id starts with "+", so both share one space of names, in files and addresses too. */
+export const viewId = (/** @type {string} */ name) => `+${name}`;
+
+/** Everything that has pictures and that a comment can be about: the pages, and a sheet of samples for each new component. @returns {Page[]} */
+export const viewsOf = (/** @type {Prototype} */ info) => [...info.pages, ...(info.components ?? []).map((c) => ({ id: viewId(c.name), title: c.title }))];
 
 /** @returns {Prototype} */
 export function readPrototype(/** @type {Workspace} */ ws, /** @type {string} */ id) {

@@ -3,7 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { format } from "node:util";
-import { UserError, prototypeDir, revisionOf, toPosix } from "../../lib/workspace.mjs";
+import { UserError, prototypeDir, revisionOf, toPosix, viewId, writeJson } from "../../lib/workspace.mjs";
+import { savedSeen } from "../../lib/components.mjs";
 import { serveFiles } from "../../lib/server.mjs";
 import { build } from "./build.mjs";
 import { loadTools } from "./tooling.mjs";
@@ -48,6 +49,8 @@ export async function walk(/** @type {Workspace} */ ws, /** @type {Prototype} */
   fs.rmSync(shots, { recursive: true, force: true });
   /** @type {import("../index.mjs").Finding[]} */
   const errors = [];
+  /** @type {Record<string, string[]>} */
+  const seen = {};
   // Node only prints a failed console.assert and goes on. In walk.mjs it is a check like any other.
   const { assert } = console;
   console.assert = (ok, ...data) => {
@@ -57,13 +60,16 @@ export async function walk(/** @type {Workspace} */ ws, /** @type {Prototype} */
     if (!errors.some((e) => e.line === line && e.message === message)) errors.push({ ...(line ? { file: "walk.mjs", line } : {}), rule: "walk", message });
   };
   try {
-    errors.push(...(await Promise.all(SIZES[info.platform].map((size) => walkAt(browser, site.url, info, steps, size, shots)))).flat());
+    errors.push(...(await Promise.all(SIZES[info.platform].map((size) => walkAt(browser, site.url, info, steps, size, shots, seen)))).flat());
   } finally {
     console.assert = assert;
     await browser.close();
     await site.close();
   }
+  for (const { name } of info.components ?? [])
+    if (!errors.length && !seen[name]) errors.push({ rule: "new-component", message: `"${name}" is declared as a new component, but no page or state in the pictures shows it.` });
   if (errors.length) return { errors, warnings: [], screens: listShots(shots) };
+  if (info.components?.length) writeJson(path.join(shots, savedSeen), seen);
   const final = path.join(prototypeDir(ws, info.id), "screens");
   fs.rmSync(final, { recursive: true, force: true });
   fs.cpSync(shots, final, { recursive: true });
@@ -80,6 +86,7 @@ async function walkAt(
   /** @type {(context: any) => Promise<void>} */ steps,
   /** @type {Size} */ size,
   /** @type {string} */ shots,
+  /** @type {Record<string, string[]>} */ seen,
 ) {
   /** @type {import("../index.mjs").Finding[]} */
   const errors = [];
@@ -115,13 +122,17 @@ async function walkAt(
   };
   const shoot = async (/** @type {string} */ name) => {
     const file = path.join(shots, size.name, `${name}.png`);
-    await page.screenshot({ path: file, fullPage: info.platform === "web", animations: "disabled" });
+    // Samples are as tall as they are. A page is at least as tall as its window.
+    if (name.startsWith("+")) await page.locator("#root > main").screenshot({ path: file, animations: "disabled" });
+    else await page.screenshot({ path: file, fullPage: info.platform === "web", animations: "disabled" });
     const wide = await page.evaluate(() => {
       const limit = document.documentElement.clientWidth;
       if (document.documentElement.scrollWidth <= limit + 1) return null;
       const culprit = [...document.querySelectorAll("#root *")].find((el) => el.getBoundingClientRect().right > limit + 1);
       return `${document.documentElement.scrollWidth}px of content in ${limit}px${culprit ? `, first at <${culprit.tagName.toLowerCase()} class="${String(culprit.className).slice(0, 80)}">` : ""}`;
     });
+    // Where the user finds a new component, from what React really shows there.
+    if (!name.startsWith("+")) for (const component of await page.evaluate(() => /** @type {any} */ (window).__prototype.shownNow())) seen[component] = [...new Set([...(seen[component] ?? []), name])];
     if (wide) fail("overflow", `"${name}" scrolls sideways: ${wide}`);
   };
   const open = async (/** @type {string} */ id, /** @type {Record<string, string>} */ params) => {
@@ -168,10 +179,51 @@ async function walkAt(
         await shoot(`${item.id}--${state.id}`);
       }
     }
+    for (const { name } of info.components ?? []) {
+      await open(viewId(name), {});
+      await shoot(viewId(name));
+      for (const problem of await sampleProblems(page)) fail("new-component", `${name}: ${problem}`);
+    }
   } catch (error) {
     fail("walk", /** @type {Error} */ (error).message);
   } finally {
     await context.close();
   }
   return errors;
+}
+
+/** Roles a person operates. An element with one of them needs a name, or a screen reader only says "button". */
+const OPERATED = "button|link|textbox|searchbox|checkbox|radio|switch|slider|spinbutton|combobox|menuitem|menuitemcheckbox|menuitemradio|tab|option|gridcell";
+
+/** What a machine can tell about the samples of a new component, in the page that shows them. */
+async function sampleProblems(/** @type {import("playwright-core").Page} */ page) {
+  /** @type {string[]} */
+  const problems = [];
+  const samples = await page.locator("[data-sample]").count();
+  if (samples < 2) problems.push(`its samples show ${samples || "nothing"}. Show it at least as it usually is and at its limits, each in <Sample title="...">: empty, full, long text.`);
+  const empty = await page.evaluate(() => [...document.querySelectorAll("[data-sample]")].filter((s) => s.children.length < 2).map((s) => s.getAttribute("data-sample")));
+  if (empty.length) problems.push(`the sample "${empty[0]}" shows nothing.`);
+  problems.push(...(await page.evaluate(() => {
+    const NATIVE = "a[href], button, input, select, textarea, summary, label, option, video, audio";
+    const handlers = ["onClick", "onDoubleClick", "onMouseDown", "onPointerDown", "onTouchStart"];
+    /** @type {Set<string>} */
+    const found = new Set();
+    for (const element of document.querySelectorAll("[data-sample] *")) {
+      if (element.matches(NATIVE)) continue;
+      const key = Object.keys(element).find((k) => k.startsWith("__reactProps$"));
+      const props = key ? /** @type {any} */ (element)[key] : {};
+      const handler = handlers.find((name) => typeof props[name] === "function");
+      if (!handler) continue;
+      const role = element.getAttribute("role");
+      const reached = /** @type {HTMLElement} */ (element).tabIndex >= 0 || element.querySelector("[tabindex], a[href], button, input, select, textarea");
+      const what = `<${element.tagName.toLowerCase()}${role ? ` role="${role}"` : ""}> with "${(element.textContent ?? "").trim().slice(0, 40)}"`;
+      if (!role || role === "presentation" || role === "none") found.add(`${what} reacts to ${handler} but is no control. Use a <button>, or give it a role, a name and a tabIndex.`);
+      else if (!reached) found.add(`${what} cannot be reached with the keyboard. Use a <button>, or give it a tabIndex and handle the keys.`);
+    }
+    return [...found];
+  })));
+  const tree = samples ? (await Promise.all((await page.locator("[data-sample]").all()).map((sample) => sample.ariaSnapshot()))).join("\n") : "";
+  const nameless = new RegExp(`^\\s*- (${OPERATED})\\b(?! ")`, "m").exec(tree);
+  if (nameless) problems.push(`a ${nameless[1]} has no name. Give it a text or an aria-label that says what it does.`);
+  return problems;
 }

@@ -8,4 +8,10 @@ examples/shop/.prototypes/*
 !examples/shop/.prototypes/refund-desk/
 !examples/shop/.prototypes/class-booking/
 !examples/shop/.prototypes/restock/
+!examples/shop/.prototypes/gift-box/
+!examples/shop/.prototypes/shelf-count/
+!examples/shop/.prototypes/components.json
+!examples/shop/.prototypes/reviews/
+examples/shop/.prototypes/reviews/*
+!examples/shop/.prototypes/reviews/gift-box.json
 examples/*/.prototypes/*/screens/

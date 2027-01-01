@@ -18,6 +18,8 @@ export const kinds = ["shadcn", "paper", "npm", "project"];
 export const files = ["the pages", "data.ts", "walk.mjs"];
 export const unavailable = () => null;
 
+export const parametersOf = inventory.parametersOf;
+
 export async function describeComponents(/** @type {import("../index.mjs").Workspace} */ ws, /** @type {string} */ id, /** @type {string[]} */ names) {
   const list = await inventory.describeComponents(ws, id, names);
   const changes = names.length ? "" : await changesInProject(ws, readSystem(ws, id));

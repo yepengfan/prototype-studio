@@ -1,6 +1,6 @@
 // Preview runtime, copied from the design-prototype skill. Do not edit: it is
 // refreshed on every run. Prototypes import it as "@prototype/runtime".
-import { Component, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { Component, useEffect, useRef, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 export type Params = Record<string, string>;
@@ -72,6 +72,56 @@ export function createData<T>(initial: T) {
   return () => [useSyncExternalStore(subscribe, () => value), set] as const;
 }
 
+/** One sample of a new component, in `components/<Name>/<Name>.samples.tsx`. */
+export function Sample({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section data-sample={title} style={{ display: "block" }}>
+      <h2 style={{ margin: "0 0 12px", font: "600 13px/1.4 system-ui, sans-serif", opacity: 0.65 }}>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** A component that only this prototype has, and its samples. The generated entry names them. */
+type NewComponent = { name: string; component: unknown; samples: ComponentType };
+
+/** All samples of one component below each other, as tall as they need to be, also where a phone's page fills the screen. */
+const sheetOf = (Samples: ComponentType) => () => {
+  const root = useRef<HTMLElement>(null);
+  // The review page shows all of it at once, and only the sheet knows how tall that is.
+  useEffect(() => {
+    const tell = () => window.parent.postMessage({ type: "prototype:height", page: current.page, width: window.innerWidth, height: Math.ceil(root.current?.getBoundingClientRect().height ?? 0) }, "*");
+    const observer = new ResizeObserver(tell);
+    if (root.current) observer.observe(root.current);
+    window.addEventListener("resize", tell);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", tell);
+    };
+  }, []);
+  return (
+    <main ref={root} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 32, padding: 24 }}>
+      <style>{"html,body{height:auto!important;overflow:visible!important}#root{display:block!important;height:auto!important}"}</style>
+      <Samples />
+    </main>
+  );
+};
+
+type Fiber = { type: unknown; elementType: unknown; child: Fiber | null; sibling: Fiber | null };
+
+/** Which of the new components React is showing right now. */
+function shownNow(root: unknown, list: NewComponent[]) {
+  const found = new Set<string>();
+  const visit = (first: Fiber | null) => {
+    for (let fiber = first; fiber; fiber = fiber.sibling) {
+      for (const { name, component } of list) if (fiber.type === component || fiber.elementType === component) found.add(name);
+      visit(fiber.child);
+    }
+  };
+  visit((root as { _internalRoot?: { current: Fiber } })._internalRoot?.current ?? null);
+  return [...found];
+}
+
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null };
   static getDerivedStateFromError(error: Error) {
@@ -90,18 +140,20 @@ function Preview({ flow }: { flow: Flow }) {
   return <Page key={page} />;
 }
 
-export function mount(flow: Flow, providers: ComponentType<{ children: ReactNode }>[]) {
+export function mount(flow: Flow, providers: ComponentType<{ children: ReactNode }>[], components: NewComponent[] = []) {
   start = flow.start;
-  (window as unknown as { __prototype: unknown }).__prototype = { start, pages: Object.keys(flow.pages) };
+  const root = createRoot(document.getElementById("root")!);
+  const all = { ...flow, pages: { ...flow.pages, ...Object.fromEntries(components.map((c) => [`+${c.name}`, sheetOf(c.samples)])) } };
+  (window as unknown as { __prototype: unknown }).__prototype = { start, pages: Object.keys(flow.pages), shownNow: () => shownNow(root, components) };
   show(readHash());
   // The collection and the walkthrough open a page by changing the hash.
   window.addEventListener("hashchange", () => {
     trail = [];
     show(readHash());
   });
-  createRoot(document.getElementById("root")!).render(
+  root.render(
     <Boundary>
-      {providers.reduceRight<ReactNode>((page, Provider) => <Provider>{page}</Provider>, <Preview flow={flow} />)}
+      {providers.reduceRight<ReactNode>((page, Provider) => <Provider>{page}</Provider>, <Preview flow={all} />)}
     </Boundary>,
   );
 }

@@ -4,11 +4,12 @@
 // answers are in the same list, see questions.mjs, and never change the status.
 import fs from "node:fs";
 import path from "node:path";
-import { UserError, WORKSPACE_DIR, assertId, prototypeDir, readPrototype, revisionOf, writeJson } from "./workspace.mjs";
+import { UserError, WORKSPACE_DIR, assertId, prototypeDir, readPrototype, revisionOf, viewsOf, writeJson } from "./workspace.mjs";
 
 /**
  * @typedef {import("./workspace.mjs").Workspace} Workspace
  * @typedef {{ page: string | null, state?: string, set?: string, text: string }} Comment
+ *   `page`: a page, "+" and the name of a new component, or null for the whole flow.
  * @typedef {{ type: "review", at: string, revision: string, verdict: "approved" | "changes", comments: Comment[] }} Review
  * @typedef {{ type: "revision", at: string, revision: string, note: string }} Revision
  * @typedef {import("./questions.mjs").Question | import("./questions.mjs").Answer} Talk
@@ -71,7 +72,7 @@ export function append(/** @type {Workspace} */ ws, /** @type {string} */ id, /*
 /** What a comment or question is about, as sent by the page. Refuses what this prototype does not have. */
 export function readTarget(/** @type {Workspace} */ ws, /** @type {import("./workspace.mjs").Prototype} */ info, /** @type {any} */ input) {
   const page = input?.page ?? null;
-  const found = info.pages.find((p) => p.id === page);
+  const found = viewsOf(info).find((p) => p.id === page);
   if (page !== null && !found) throw new UserError("Refers to an unknown page.");
   const state = input?.state;
   if (state !== undefined && !found?.states?.some((s) => s.id === state)) throw new UserError("Refers to an unknown state.");

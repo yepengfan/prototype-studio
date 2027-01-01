@@ -174,6 +174,21 @@ export function propsOf(/** @type {TS} */ ts, /** @type {import("typescript").Ty
   return { own, inherited };
 }
 
+/** Parameters of one component, in a prototype or in the project. */
+export async function parametersOf(/** @type {Workspace} */ ws, /** @type {string} */ systemId, /** @type {string} */ file, /** @type {string} */ name) {
+  prepare(ws);
+  const { typescript: ts } = await loadTools(ws);
+  const { program } = createProgram(ts, ws, readSystem(ws, systemId), [file]);
+  const checker = program.getTypeChecker();
+  const source = program.getSourceFile(file);
+  const module = source && checker.getSymbolAtLocation(source);
+  const exports = module ? checker.getExportsOfModule(module) : [];
+  const found = exports.find((s) => s.name === name) ?? exports.find((s) => s.name === "default");
+  if (!found) return null;
+  const { own, inherited } = propsOf(ts, checker, checker.getTypeOfSymbol(found.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(found) : found));
+  return [...own, ...(inherited ? ["standard platform props"] : [])];
+}
+
 /** CSS variables from the system's stylesheets, grouped by name with their first value. */
 function cssTokens(/** @type {Workspace} */ ws, /** @type {System} */ system) {
   /** @type {Map<string, string>} */
