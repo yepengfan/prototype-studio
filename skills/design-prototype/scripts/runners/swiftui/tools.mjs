@@ -107,12 +107,17 @@ export function requireXcode(/** @type {string} */ platform) {
  * Hold a lock that every process on this Mac respects. The system releases it
  * when this process ends in any way, so a crash cannot block later checks.
  * @template T
- * @param {string} name @param {string} waiting  Shown when someone else holds it.
+ * @param {string} name @param {string | (() => Error)} waiting  Shown when someone else holds it, or the error to throw instead of waiting.
  * @param {() => Promise<T>} action
  * @returns {Promise<T>}
  */
 export async function withLock(name, waiting, action) {
-  const held = (await tryLock(name)) ?? (console.error(waiting), await tryLock(name, true));
+  let held = await tryLock(name);
+  if (!held) {
+    if (typeof waiting === "function") throw waiting();
+    console.error(waiting);
+    held = await tryLock(name, true);
+  }
   if (!held) throw new UserError(`Could not take the lock ${name} in ${HOME}/locks.`);
   try {
     return await action();
@@ -121,13 +126,16 @@ export async function withLock(name, waiting, action) {
   }
 }
 
-/** @returns {Promise<(() => void) | null>} the function that releases it, or null when it is taken */
-export function tryLock(/** @type {string} */ name, wait = false) {
+/**
+ * @param {string} name @param {boolean | number} wait  Seconds, or as long as it takes.
+ * @returns {Promise<(() => void) | null>} the function that releases it, or null when it is taken
+ */
+export function tryLock(name, wait = false) {
   const file = path.join(HOME, "locks", name);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   return new Promise((resolve) => {
     // cat ends when its input closes, which also happens when this process dies.
-    const child = spawn("/usr/bin/lockf", ["-k", "-s", ...(wait ? [] : ["-t", "0"]), file, "sh", "-c", "echo held; exec cat"], { stdio: ["pipe", "pipe", "ignore"], detached: true });
+    const child = spawn("/usr/bin/lockf", ["-k", "-s", ...(wait === true ? [] : ["-t", String(Number(wait))]), file, "sh", "-c", "echo held; exec cat"], { stdio: ["pipe", "pipe", "ignore"], detached: true });
     child.stdout.once("data", () => resolve(() => void child.stdin.end()));
     child.on("close", () => resolve(null));
     child.on("error", () => resolve(null));

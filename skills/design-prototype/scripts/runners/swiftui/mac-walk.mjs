@@ -70,7 +70,8 @@ export function cloneApp(/** @type {string} */ from, /** @type {string} */ to) {
 
 /** Change values in an app's Info.plist; null removes one. */
 export function setInfo(/** @type {string} */ app, /** @type {Record<string, string | null>} */ values) {
-  const file = path.join(app, "Contents/Info.plist");
+  // An app for the iPhone has no Contents folder.
+  const file = [path.join(app, "Contents/Info.plist"), path.join(app, "Info.plist")].find((at) => fs.existsSync(at)) ?? "";
   for (const [key, value] of Object.entries(values)) spawnSync("plutil", value === null ? ["-remove", key, file] : ["-replace", key, "-string", value, file]);
 }
 

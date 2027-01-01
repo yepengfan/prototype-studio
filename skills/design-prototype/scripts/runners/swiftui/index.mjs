@@ -3,7 +3,7 @@
 // simulator of its own; a Mac app walks itself. Implements the interface in ../index.mjs.
 import { buildUse, removeBuilds } from "./build.mjs";
 import { check } from "./checker.mjs";
-import { open, openUse, removeOpen } from "./open.mjs";
+import { openIphone, openMac, openUse, removeOpen } from "./open.mjs";
 import { IPHONE, MAC } from "./platforms.mjs";
 import { NAME, adoptSimulator, removeSimulator, simulatorUse } from "./simulator.mjs";
 import { addSystem, create, describeComponents, discoverSystems, findComponents, prepare, setLibrary } from "./systems.mjs";
@@ -32,12 +32,16 @@ export const iphone = {
   ...both(IPHONE),
   files: ["Flow.swift", "Data.swift", "the pages", "Walk.swift"],
   quickNote: "light mode only",
+  open: openIphone,
+  cannotOpen: () => (process.platform === "darwin" ? null : "not-mac"),
   storage: {
     async use() {
       if (unavailable()) return [];
-      const [simulator, builds] = [await simulatorUse(), buildUse()];
+      const [simulator, builds, apps] = [await simulatorUse(), buildUse(), openUse(IPHONE)];
       return [
         `${simulator.count > 1 ? `${simulator.count} simulators` : "Simulator"} "${NAME}": ${simulator.count ? size(simulator.size) : "not created"}`,
+        ...(simulator.opening.count ? [`Simulator "${simulator.opening.name}" for "Open the app": ${size(simulator.opening.size)}`] : []),
+        ...(apps.count ? [`iPhone prototypes kept for "Open the app": ${apps.count}, ${size(apps.size)}`] : []),
         ...simulator.others.map((other) => `Left alone, because nothing shows that this skill made it: the simulator ${other}`),
         `Build files of ${builds.count} recent checks: ${size(builds.size)} in ${HOME}`,
       ];
@@ -45,8 +49,10 @@ export const iphone = {
     async clean() {
       if (unavailable()) return;
       const kept = await removeBuilds();
-      await removeSimulator();
+      removeOpen(IPHONE);
+      const busy = await removeSimulator();
       if (kept.length) console.log(`Kept, because a check is using them: ${kept.join(", ")}`);
+      if (busy.length) console.log(`Kept, because a prototype is open in it: the simulator ${busy.join(", ")}. Close its window and try again.`);
     },
     adopt: adoptSimulator,
   },
@@ -57,15 +63,15 @@ export const mac = {
   ...both(MAC),
   files: ["Flow.swift", "Data.swift", "the pages", "Walk.swift", "Windows.swift if it has more than one window", "Menus.swift if it has commands in the menu bar"],
   quickNote: "small window, light mode only",
-  open,
+  open: openMac,
   cannotOpen: () => (process.platform === "darwin" ? null : "not-mac"),
   storage: {
     async use() {
-      const { count, size: used } = openUse();
+      const { count, size: used } = openUse(MAC);
       return count ? [`Mac prototypes kept for "Open the app": ${count}, ${size(used)}`] : [];
     },
     async clean() {
-      const busy = removeOpen();
+      const busy = removeOpen(MAC);
       if (busy.length) console.log(`Kept, because they are open: ${busy.join(", ")}`);
     },
   },

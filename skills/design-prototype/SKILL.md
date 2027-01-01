@@ -2,7 +2,7 @@
 name: design-prototype
 description: Build a clickable multi-page UI prototype from a short description, using a real design system (shadcn/ui, React Native Paper, another npm library, Apple's SwiftUI, or the current project's own components), and collect it in a local review page where the user approves it, asks for changes or asks questions. Use when the user wants a prototype, mockup, clickable flow or design exploration of a web, mobile, iPhone or Mac (SwiftUI) screen, or asks you to handle prototype review comments or questions.
 metadata:
-  version: "0.3.4"
+  version: "0.3.5"
 ---
 
 # design-prototype
@@ -48,7 +48,7 @@ Skip the wait only if the user already told you to go ahead without asking.
 
 **5. Check it.** Run `check <id>` and fix every error; consider every warning. Do not work around the checker. When it passes, **open the screenshots it lists and look at them**: spacing, alignment, cut-off text, phone width, for iPhone dark mode and larger text, for the Mac dark mode and every window size. Fix what looks off and check again. A SwiftUI check takes minutes: allow 10 for the command, and use `--light` while you iterate.
 
-**6. Hand it over.** Run `serve` and give the user the address. Say which components are missing, and that the prototype is now "Waiting for review". The page is in English or Chinese, following their browser, so name statuses in the user's language. A SwiftUI prototype is reviewed there as clickable screenshots: they click where the walkthrough did. For a Mac prototype, also say that "Open the app" on its page starts the real app, to hover, resize and drag freely. Run `open <id>` only when the user asks for it. Do not review it for them. Say that they can also ask questions there, and then listen for them:
+**6. Hand it over.** Run `serve` and give the user the address. Say which components are missing, and that the prototype is now "Waiting for review". The page is in English or Chinese, following their browser, so name statuses in the user's language. A SwiftUI prototype is reviewed there as clickable screenshots: they click where the walkthrough did. Also say that "Open the app" on its page starts the real app: an iPhone prototype in the simulator, to scroll, drag and type freely, where the first time takes a minute or two; a Mac prototype as a normal app, also to hover and resize. Run `open <id>` only when the user asks for it, never to look at your own work. Do not review it for them. Say that they can also ask questions there, and then listen for them:
 
 ## Listen while the user reviews
 

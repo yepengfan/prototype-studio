@@ -29,16 +29,17 @@ export const arch = process.arch === "x64" ? "x86_64" : "arm64";
  * @param {string} id
  * @param {Omit<Parameters<typeof writeProject>[1], "target">} content
  * @param {(build: Build) => Promise<T>} use
+ * @param {() => Error} [busy]  What to throw instead of waiting for another check of it.
  * @returns {Promise<T>}
  */
-export async function withBuild(ws, what, id, content, use) {
+export async function withBuild(ws, what, id, content, use, busy) {
   const platform = content.platform ?? IPHONE;
   const target = targetOf(platform);
   const version = await target.version();
   /** @type {keyof typeof KEEP} */
   const kind = !isMac(platform) ? what : what === "prototype" ? "mac" : "macparts";
   const name = `${kind}-${id}-${createHash("sha256").update(ws.dir).digest("hex").slice(0, 10)}`;
-  return withLock(`build-${name}`, `Another check of "${id}" is running. Waiting for it to finish ...`, async () => {
+  return withLock(`build-${name}`, busy ?? `Another check of "${id}" is running. Waiting for it to finish ...`, async () => {
     const dir = path.join(BUILDS, name);
     fs.mkdirSync(dir, { recursive: true });
     const now = new Date();

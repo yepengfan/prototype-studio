@@ -168,7 +168,7 @@ function createDetail(initial) {
     drawPanels();
   };
   const viewer = p.live ? createLive(() => shown, () => ({ page, state }), moved) : createRecorded(() => shown, moved);
-  const opener = createOpener(() => shown);
+  const opener = createOpener(() => shown, () => data.opening?.[p.id]);
   const look = () => viewer.look?.();
   const review = createReview(api, () => p, () => ({ page, state }), look);
   const questions = createQuestions(api, () => p, () => ({ page, state, version: shown.shown }), look, review.write);
@@ -209,7 +209,7 @@ function createDetail(initial) {
   const root = h("div", { className: "detail" },
     h("header", { className: "detail-head" }, h("a", { className: "back", href: "#/" }, `← ${t.back}`), heading),
     h("div", { className: "columns" },
-      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, viewer.controls, p.open && opener.button), opener.message, stateBar, howTo.root, viewer.stage, viewer.next, p.open && h("p", { className: "muted recorded" }, t.recordedWindow)),
+      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, viewer.controls, p.open && opener.button), opener.message, stateBar, howTo.root, viewer.stage, viewer.next, p.open && h("p", { className: "muted recorded" }, p.platform === "swiftui" ? t.recordedPhone : t.recordedWindow)),
       h("aside", { className: "side" }, review.root, questions.root, review.history, h("section", { className: "box" }, h("h2", {}, t.about), about))));
   info();
   if (p.walk) viewer.open(page, state);
@@ -220,7 +220,10 @@ function createDetail(initial) {
     root,
     layout,
     /** Nothing new, but time has passed. */
-    tick: questions.draw,
+    tick() {
+      questions.draw();
+      opener.draw();
+    },
     /** @param next  Null while its files cannot be read. */
     update(next) {
       p = next ?? { ...p, checked: false };
@@ -238,6 +241,7 @@ function createDetail(initial) {
         }
       }
       drawPanels();
+      opener.draw();
     },
   };
 }
@@ -262,36 +266,68 @@ function createHowTo() {
   };
 }
 
-/** Starts the prototype as a real app on this computer, where every control works. */
-function createOpener(current) {
+/** Longer than any step should take. */
+const SLOW = 150_000;
+
+/**
+ * Starts the prototype as a real app on this computer, where every control works.
+ * @param progress  What the server says while it is being opened, by this page or another one.
+ */
+function createOpener(current, progress) {
   const button = h("button", { className: "button open", onclick: open }, t.openApp);
   const message = h("p", { className: "message opened", role: "status" });
+  const phone = current().platform === "swiftui";
+  /** This page has asked and has no answer yet. */
+  let asked = false;
+  /** The text on show is about something that has not ended. */
+  let busy = false;
   const say = (text, bad = false) => {
-    fill(message, text);
+    busy = false;
+    sync(message, text, () => text);
     message.classList.toggle("bad", bad);
+    message.classList.remove("working");
   };
   if (current().open !== "yes") {
     button.disabled = true;
     say(t.openFailed[current().open] ?? "", true);
   }
 
+  function draw() {
+    if (current().open !== "yes") return;
+    const now = progress();
+    button.disabled = asked || Boolean(now);
+    if (!button.disabled) return void (busy && say(""));
+    const slow = now && Date.now() - Date.parse(now.since) > SLOW;
+    say(phone ? `${t.openingPhone[now?.step] ?? t.openingPhone.launch}${slow ? ` ${t.openingSlow}` : ""}` : t.opening);
+    message.classList.add("working");
+    busy = true;
+  }
+
   async function open() {
     const { id, revision } = current();
-    button.disabled = true;
-    say(t.opening);
+    asked = true;
+    draw();
+    const [text, bad] = await ask(id, revision);
+    asked = false;
+    // What was known of the progress is over, too.
+    await refresh();
+    button.disabled = false;
+    say(text, bad);
+  }
+
+  async function ask(id, revision) {
     try {
       const response = await post(`/api/prototypes/${id}/open`, { revision });
-      if (response.ok) return say(t.opened);
+      if (response.ok) return [phone ? t.openedPhone : t.opened];
       const { code } = await response.json();
-      say(response.status === 409 && !code ? t.stale : (t.openFailed[code] ?? t.openFailed.failed), true);
-      if (response.status === 409 && !code) refresh();
+      if (response.status === 409 && !code) return [t.stale, true];
+      return [t.openFailed[code] ?? (phone ? t.openFailed.failedPhone : t.openFailed.failed), true];
     } catch {
-      say(t.openFailed.failed, true);
-    } finally {
-      button.disabled = false;
+      return [phone ? t.openFailed.failedPhone : t.openFailed.failed, true];
     }
   }
-  return { button, message };
+  draw();
+  return { button, message, draw };
 }
 
 /** A running prototype in a frame, next to its screenshots. */
