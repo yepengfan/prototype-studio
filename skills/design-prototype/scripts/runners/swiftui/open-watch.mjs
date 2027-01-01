@@ -14,8 +14,10 @@ import { attention, hide, viewers } from "./viewer.mjs";
 const EVERY = 15_000;
 /** Long enough to write a review in between, or to have lunch. */
 const UNUSED = 60 * 60_000;
-/** So many looks without a window can happen while one opens. */
+/** Looks without a window before it counts as closed: one of them can go wrong. */
 const GONE = 2;
+/** So many more before there was any window. A busy Mac needs its time to draw the first one. */
+const OPENING = 8;
 /** Who watches now. */
 const NOTE = path.join(HOME, "open-watch.json");
 
@@ -31,7 +33,14 @@ export function judge(/** @type {Memory} */ memory, /** @type {Look} */ { at, pi
   return { used, gone, close: gone > GONE || at - used > UNUSED };
 }
 
-/** Called while the simulator is held for an opening, so the watcher before this one cannot shut it down in between. */
+/** What a watcher begins with. Exported for the tests. @returns {Memory} */
+export const fresh = (/** @type {number} */ now) => ({ used: now, gone: -OPENING });
+
+/**
+ * Called while the simulator is held for an opening, so the watcher before this one cannot shut it
+ * down in between: when it starts, in case the opening fails, and again when its window has been
+ * asked for, because the first one has seen no window for as long as the start took.
+ */
 export function watch(/** @type {string} */ udid, /** @type {string} */ set) {
   const watcher = randomUUID();
   writeJson(NOTE, { watcher });
@@ -48,7 +57,7 @@ function isWatching(/** @type {string} */ watcher) {
 
 async function main(/** @type {string} */ watcher, /** @type {string} */ udid, set = "") {
   /** @type {Memory & { close?: boolean }} */
-  let memory = { used: Date.now(), gone: 0 };
+  let memory = fresh(Date.now());
   while (isWatching(watcher)) {
     const pids = viewers(udid);
     const now = attention(pids);

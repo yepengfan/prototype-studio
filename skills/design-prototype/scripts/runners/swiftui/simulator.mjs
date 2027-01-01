@@ -262,7 +262,7 @@ export async function withOpenSimulator({ say, starting }, action) {
         throw new UserError(`The simulator did not start${code === null ? " within five minutes" : ""}:\n${out.trim().slice(-500)}`);
       }
     }
-    return await action({ udid, simctl: (...args) => run("xcrun", ["simctl", ...set.args, ...args], { timeout: 120_000 }), set: dir });
+    return await action({ udid, simctl: (...args) => run("xcrun", ["simctl", ...set.args, ...args], { timeout: 300_000 }), set: dir });
   } finally {
     release();
   }

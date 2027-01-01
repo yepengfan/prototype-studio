@@ -21,7 +21,7 @@ const STAMP = "PrototypeStamp";
 export async function launch({ kept, copy, stamp, name, arguments: args }, say) {
   const result = await withOpenSimulator({ say, starting: watch }, async ({ udid, simctl, set }) => {
     say("launch");
-    const failed = (/** @type {string} */ what, /** @type {string} */ out) => ({ problem: { code: "failed", message: `${what}: ${out.trim().slice(-500)}` } });
+    const failed = (/** @type {string} */ what, /** @type {{ code: number | null, out: string }} */ { code, out }) => ({ problem: { code: "failed", message: `${what}: ${out.trim().slice(-500) || (code === null ? "it took too long. This Mac may be busy; try again" : `code ${code}`)}` } });
     const installed = await simctl("get_app_container", udid, BUNDLE, "app");
     const same = installed.code === 0 && spawnText("plutil", ["-extract", STAMP, "raw", "-o", "-", path.join(installed.out.trim(), "Info.plist")]) === stamp;
     if (!same) {
@@ -31,8 +31,8 @@ export async function launch({ kept, copy, stamp, name, arguments: args }, say) 
         fs.mkdirSync(path.dirname(copy), { recursive: true });
         cloneApp(kept, copy);
         setInfo(copy, { CFBundleIdentifier: BUNDLE, CFBundleName: name, CFBundleDisplayName: name, [STAMP]: stamp });
-        const { code, out } = await simctl("install", udid, copy);
-        if (code !== 0) return failed("The simulator did not accept the app", out);
+        const install = await simctl("install", udid, copy);
+        if (install.code !== 0) return failed("The simulator did not accept the app", install);
       } finally {
         fs.rmSync(path.dirname(copy), { recursive: true, force: true });
       }
@@ -40,12 +40,14 @@ export async function launch({ kept, copy, stamp, name, arguments: args }, say) 
     // One that still runs comes to the front as it was left.
     const started = await simctl("launch", udid, BUNDLE, ...args);
     const pid = Number(/: (\d+)\s*$/.exec(started.out)?.[1]);
-    if (started.code !== 0 || !pid) return failed("The app did not start", started.out);
+    if (started.code !== 0 || !pid) return failed("The app did not start", started);
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    if (!alive(pid)) return failed("The app did not start", "it ended at once");
+    if (!alive(pid)) return failed("The app did not start", { code: 0, out: "it ended at once" });
 
     const shown = await show(udid, set);
-    return shown.code === 0 ? { problem: null } : failed("The simulator's window did not open", shown.out);
+    if (shown.code !== 0) return failed("The simulator's window did not open", shown);
+    watch(udid, set);
+    return { problem: null };
   });
   return result ? result.problem : { code: "opening", message: "Another iPhone prototype is being opened right now. Try again in a minute." };
 }

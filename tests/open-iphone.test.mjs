@@ -56,7 +56,7 @@ Object.assign(process.env, { PATH: `${bin}${path.delimiter}${process.env.PATH}`,
 const { launch } = await import("../skills/design-prototype/scripts/runners/swiftui/open-iphone.mjs");
 const { shutDown, simulatorUse, deleteOurs } = await import("../skills/design-prototype/scripts/runners/swiftui/simulator.mjs");
 const { tryLock } = await import("../skills/design-prototype/scripts/runners/swiftui/tools.mjs");
-const { judge } = await import("../skills/design-prototype/scripts/runners/swiftui/open-watch.mjs");
+const { fresh, judge } = await import("../skills/design-prototype/scripts/runners/swiftui/open-watch.mjs");
 const { viewersIn } = await import("../skills/design-prototype/scripts/runners/swiftui/viewer.mjs");
 /** The app of the pictures. */
 const kept = path.join(root, "kept/Prototype.app");
@@ -151,6 +151,15 @@ test("the simulator is shut down when its window is gone, or an hour after the l
   assert.equal(memory.close, false);
   assert.equal(see(memory, 3, []).close, true);
   assert.deepEqual(see(memory, 3, [7]), { used: 0, gone: 0, close: false });
+  // A start can take minutes, and its window appears last.
+  memory = fresh(0);
+  for (let look = 1; look <= 10; look++) memory = see(memory, look / 4, look < 5 ? [] : [7], 0, 0, 0);
+  assert.equal(memory.close, false);
+  assert.equal(see(memory, 3, [7], 0, 0, 0).close, true);
+  // It was there: from then on it counts again.
+  memory = see(memory, 3, [7]);
+  for (let look = 1; look <= 2; look++) memory = see(memory, 3, [7], 0, 0, 0);
+  assert.equal(memory.close, false);
   // The window is closed, its app still runs.
   assert.equal(see(memory, 3, [7], 7, 0, 0).close, true);
   // In use all day.
