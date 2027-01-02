@@ -1,11 +1,13 @@
 // Runners for SwiftUI on iPhone and on the Mac. Both build with Xcode's command line
 // tools and hand the collection clickable screenshots. The iPhone flow is walked in a
 // simulator of its own; a Mac app walks itself. Implements the interface in ../index.mjs.
+import fs from "node:fs";
 import { buildUse, removeBuilds } from "./build.mjs";
 import { check } from "./checker.mjs";
 import { openIphone, openMac, openUse, removeOpen } from "./open.mjs";
 import { IPHONE, MAC } from "./platforms.mjs";
 import { NAME, adoptSimulator, removeSimulator, simulatorUse } from "./simulator.mjs";
+import { parametersIn } from "./source.mjs";
 import { addSystem, create, describeComponents, discoverSystems, findComponents, prepare, setLibrary } from "./systems.mjs";
 import { HOME, unavailable } from "./tools.mjs";
 import { walk } from "./walk.mjs";
@@ -22,6 +24,7 @@ const both = (/** @type {string} */ platform) => ({
   setLibrary,
   findComponents,
   describeComponents,
+  parametersOf: async (/** @type {import("../index.mjs").Workspace} */ _ws, /** @type {string} */ _system, /** @type {string} */ file, /** @type {string} */ name) => parametersIn(fs.readFileSync(file, "utf8"), name),
   create,
   check,
   walk,

@@ -82,6 +82,12 @@ nonisolated func walk(_ walk: Walk) throws {
     try walk.see("Opened Bill")
     try walk.doubleClick("Stamp")
     try walk.see("Stamped")
+    try walk.restart()
+    try walk.click("Notes")
+    try walk.click("Go to the list")
+    try walk.shortcut(.downArrow, [])
+    try walk.gone("No paper")
+    try walk.page("notes")
 
     // Menu items, with every way to combine Shift, Option and Control, and keys only a full keyboard has.
     try walk.restart()

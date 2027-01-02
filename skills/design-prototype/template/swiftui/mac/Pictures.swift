@@ -53,7 +53,8 @@ final class Pictures {
             (left, up) = (min(left, window.frame.minX - inset.x), max(up, window.frame.maxY + inset.y))
             // macOS also keeps windows that show nothing, anywhere on the desk.
             let all = CGRect(x: window.frame.minX - inset.x, y: window.frame.maxY + inset.y - size.height, width: size.width, height: size.height)
-            if window !== Desk.home, !base.contains(all), let image = Self.oneWindow?(.null, 1 << 3, id, 1 << 3)?.takeRetainedValue(), Self.shows(image) { shown = shown.union(all).integral }
+            // The first window's own shadow never needs more room, but what it shows can make it larger than it was.
+            if !base.contains(window === Desk.home ? window.frame : all), let image = Self.oneWindow?(.null, 1 << 3, id, 1 << 3)?.takeRetainedValue(), Self.shows(image) { shown = shown.union(all).integral }
         }
         canvas = shown
         let whole = CGRect(x: 0, y: 0, width: canvas.width * 2, height: canvas.height * 2)
@@ -196,7 +197,8 @@ final class Pictures {
         let none = [0.0, 0, 0, 0]
         let most = reaches.values.reduce(none) { zip($0, $1).map(max) }
         let all = reaches
-        _ = each(files.filter { (all[$0.lastPathComponent] ?? none) != most }) { file in
+        // The samples of a new component are no part of the flow, and keep their own size.
+        _ = each(files.filter { !$0.lastPathComponent.hasPrefix("+") && (all[$0.lastPathComponent] ?? none) != most }) { file in
             let own = all[file.lastPathComponent] ?? none
             let more = zip(most, own).map { Int(($0 - $1) * 2) }
             guard let image = read(file), let context = context(image.width + more[0] + more[2], image.height + more[1] + more[3]) else { return }

@@ -206,7 +206,7 @@ final class Walk {
         let search = {
             for format in ["label ==[c] %@ OR identifier == %@", "label BEGINSWITH[c] %@", "label CONTAINS[c] %@"] {
                 let count = format.components(separatedBy: "%@").count - 1
-                let named = NSPredicate(format: "elementType != %d AND NOT identifier BEGINSWITH 'prototype-page-' AND (\(format))", argumentArray: [XCUIElement.ElementType.application.rawValue] + Array(repeating: name, count: count))
+                let named = NSPredicate(format: "elementType != %d AND NOT identifier BEGINSWITH 'prototype-page-' AND NOT identifier BEGINSWITH 'prototype-new-' AND (\(format))", argumentArray: [XCUIElement.ElementType.application.rawValue] + Array(repeating: name, count: count))
                 let matches = self.app.descendants(matching: .any).matching(named).allElementsBoundByIndex.filter { !$0.frame.isEmpty }
                 // A text inside a group of the same name is one thing: the group.
                 guard let largest = matches.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { continue }
@@ -372,7 +372,7 @@ final class Walk {
 
     // MARK: - Recording
 
-    private struct Screen { var shot: String; var page: String; var state: String?; var named = false; var starts = false; var key: String; var action: [String: Any]?; var pixels: [UInt8] = [] }
+    private struct Screen { var shot: String; var page: String; var state: String?; var named = false; var starts = false; var key: String; var action: [String: Any]?; var pixels: [UInt8] = []; var size: CGSize?; var shows: [String] = [] }
     private var screens: [Screen] = []
     private var current = ""
     /// The line of Walk.swift that is running.
@@ -393,7 +393,11 @@ final class Walk {
     /// How often the appearance had to be set again before it took effect.
     var retries = 0
 
-    init(set: String, folder: URL, arguments: [String]) {
+    /// The new components the prototype brings.
+    private let components: [String]
+
+    init(set: String, folder: URL, components: [String], arguments: [String]) {
+        self.components = components
         self.set = set
         self.folder = folder
         self.arguments = arguments
@@ -412,6 +416,69 @@ final class Walk {
         screens[screens.count - 1].page = page
         screens[screens.count - 1].state = state
         screens[screens.count - 1].named = true
+        // Once per moment is enough, and every look at the app costs time.
+        if look == "light", !components.isEmpty { screens[screens.count - 1].shows = components.filter(shows) }
+    }
+
+    /// Whether any part of a new component is on the screen.
+    private func shows(_ component: String) -> Bool {
+        app.descendants(matching: .any).matching(identifier: "prototype-new-\(component)").allElementsBoundByIndex.contains { !$0.frame.intersection(app.frame).isEmpty }
+    }
+
+    // MARK: - New components
+
+    /// The samples of every new component, each as one picture from top to bottom.
+    func samples() throws {
+        for name in components {
+            app.launchArguments = arguments + ["-prototype-samples", name]
+            app.launch()
+            var parts: [CGImage] = []
+            var (number, count) = (1, 1)
+            var size = CGSize.zero
+            while number <= count {
+                let marks = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "prototype-samples-\(number)-of-"))
+                guard wait(until: { marks.firstMatch.exists }) else {
+                    throw app.state == .runningForeground ? fail("the samples of the new component \"\(name)\" did not show", "", 0) : WalkError(message: "the samples of the new component \"\(name)\" stopped the app; they probably crashed", file: "", line: 0, crashed: true)
+                }
+                let mark = marks.firstMatch
+                count = Int(mark.identifier.split(separator: "-").last ?? "") ?? 1
+                guard count <= 12 else { throw fail("the samples of the new component \"\(name)\" are \(count) screens high. Show fewer, or give what scrolls a height: .frame(height: 400)", "", 0) }
+                if look == "light" {
+                    let count = nameless(in: mark.frame)
+                    if count > 0 { throw fail("the samples of the new component \"\(name)\" have \(count == 1 ? "a control" : "\(count) controls") without a name, which VoiceOver cannot read. Add .accessibilityLabel(...)", "", 0) }
+                }
+                let (frame, screen) = (mark.frame, app.frame)
+                if let picture = settle(), let part = picture.cropping(to: frame.applying(CGAffineTransform(scaleX: CGFloat(picture.width) / screen.width, y: CGFloat(picture.height) / screen.height)).integral) { parts.append(part) }
+                size = CGSize(width: frame.width, height: size.height + frame.height)
+                number += 1
+                if number <= count { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("local.design-prototype.next" as CFString), nil, nil, true) }
+            }
+            let shot = "+\(name).png"
+            try? Self.joined(parts)?.write(to: folder.appending(path: shot))
+            screens.append(Screen(shot: shot, page: "+\(name)", named: true, key: "+\(name)", size: size))
+        }
+    }
+
+    /// Controls that VoiceOver has no words for. A part of one that has a name, such as the switch in a row, is fine.
+    private func nameless(in part: CGRect) -> Int {
+        let types: [XCUIElement.ElementType] = [.button, .switch, .toggle, .link, .slider, .checkBox, .radioButton, .menuButton, .popUpButton, .textField, .secureTextField, .searchField, .textView]
+        let all = app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@", types.map(\.rawValue))).allElementsBoundByIndex.filter { !$0.frame.intersection(part).isEmpty }
+        let named = { (element: XCUIElement) in !element.label.isEmpty || !(element.placeholderValue ?? "").isEmpty }
+        let fine = all.filter(named).map { $0.frame.insetBy(dx: -1, dy: -1) }
+        return all.filter { element in !named(element) && !fine.contains { $0.contains(element.frame) } }.count
+    }
+
+    /// Below each other, at half size like every other picture.
+    private static func joined(_ parts: [CGImage]) -> Data? {
+        let (width, height) = ((parts.first?.width ?? 0) / 2, parts.reduce(0) { $0 + $1.height } / 2)
+        guard width > 0, let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        var top = Double(height)
+        for part in parts {
+            top -= Double(part.height) / 2
+            context.draw(part, in: CGRect(x: 0, y: top, width: Double(width), height: Double(part.height) / 2))
+        }
+        return context.makeImage().flatMap { UIImage(cgImage: $0).pngData() }
     }
 
     private func step(_ action: [String: Any], _ file: String, _ line: Int) throws {
@@ -504,6 +571,8 @@ final class Walk {
             if screen.named { entry["named"] = true }
             if screen.starts { entry["starts"] = true }
             if let action = screen.action { entry["action"] = action }
+            if let size = screen.size { entry["size"] = [size.width, size.height] }
+            if !screen.shows.isEmpty { entry["shows"] = screen.shows }
             return entry
         }
         let size = app.state != .runningForeground || app.frame.isEmpty ? CGRect(x: 0, y: 0, width: 402, height: 874) : app.frame
@@ -663,7 +732,7 @@ final class PrototypeWalk: XCTestCase {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         XCUIDevice.shared.appearance = dark ? .dark : .light
         let language = locale.replacingOccurrences(of: "_[A-Z0-9]+$", with: "", options: .regularExpression)
-        let make = { Walk(set: set, folder: folder, arguments: ["-prototype-walk", "YES", "-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-UIPreferredContentSizeCategoryName", textSize]) }
+        let make = { Walk(set: set, folder: folder, components: (environment["WALK_COMPONENTS"] ?? "").split(separator: ",").map(String.init), arguments: ["-prototype-walk", "YES", "-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-UIPreferredContentSizeCategoryName", textSize]) }
         var recorder = make()
         self.recorder = recorder
         var retries = 0
@@ -684,6 +753,7 @@ final class PrototypeWalk: XCTestCase {
             recorder.retries = retries
             try walk(recorder)
             try recorder.end()
+            if recorder.failures.isEmpty { try recorder.samples() }
             recorder.save(nil)
             Self.failed = !recorder.failures.isEmpty
         } catch let error as WalkError {

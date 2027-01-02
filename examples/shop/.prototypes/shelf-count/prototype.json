@@ -1,0 +1,20 @@
+{
+  "id": "shelf-count",
+  "name": "Shelf count",
+  "description": "Shop staff count what is on a shelf and save it. The quantity stepper began in the prototype Gift box and comes from the project here.",
+  "platform": "web",
+  "system": "project",
+  "pages": [
+    {
+      "id": "count",
+      "title": "Count a shelf",
+      "howTo": ["Click + and − until the number is what you see on the shelf", "What differs from the books is marked"]
+    },
+    { "id": "saved", "title": "Count saved", "howTo": ["Click Count again to go back to the shelf"] }
+  ],
+  "flow": [
+    { "from": "count", "to": "saved", "action": "Click Save count" },
+    { "from": "saved", "to": "count", "action": "Click Count again" }
+  ],
+  "missing": []
+}

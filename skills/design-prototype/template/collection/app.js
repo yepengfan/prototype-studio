@@ -3,7 +3,8 @@ import { fill, h, option, screenUrl, sync } from "./dom.js";
 import { createQuestions, questionMarks } from "./questions.js";
 import { createReview } from "./review.js";
 import { locale, t } from "./strings.js";
-import { pageTitle } from "./target.js";
+import { createComponentPanel, howLine, newMark } from "./components.js";
+import { pageTitle, viewsOf } from "./target.js";
 
 document.documentElement.lang = locale;
 const app = document.getElementById("app");
@@ -138,9 +139,10 @@ const facts = (p) =>
   h("dl", { className: "facts" }, [
     [t.platformLabel, t.platform[p.platform] ?? p.platform],
     [t.system, p.system],
+    p.components.length > 0 && [t.newComponents, p.components.map((c) => c.title).join(", ")],
     [t.missing, p.missing.map((m) => m.name).join(", ") || t.none],
     [t.updated, time(p.updatedAt)],
-  ].map(([label, value]) => h("div", {}, h("dt", {}, label), h("dd", {}, value))));
+  ].filter(Boolean).map(([label, value]) => h("div", {}, h("dt", {}, label), h("dd", {}, value))));
 
 // ---- Detail ----
 
@@ -158,6 +160,7 @@ function createDetail(initial) {
   const heading = h("div", { className: "detail-title" });
   const about = h("div", {});
   const howTo = createHowTo();
+  const component = createComponentPanel((id) => open(id));
   const drawPanels = () => {
     review.draw();
     questions.draw();
@@ -180,8 +183,14 @@ function createDetail(initial) {
     drawPanels();
   }
 
+  /** Also when only the news is new: where a component is changes without another version of the prototype. */
+  function drawNews() {
+    fill(pageBar, ...viewsOf(shown).map((x) => option([x.component && newMark(x.component), x.title], x.id === page, () => open(x.id))));
+    component.draw(shown, page, state);
+  }
+
   function draw() {
-    fill(pageBar, ...shown.pages.map((x) => option(x.title, x.id === page, () => open(x.id))));
+    drawNews();
     const states = shown.pages.find((x) => x.id === page)?.states ?? [];
     stateBar.hidden = states.length === 0;
     fill(stateBar, h("span", { className: "muted" }, t.states), ...[{ id: "", title: t.defaultState }, ...states].map((s) => option([s.title, viewer.lightOnly?.(page, s.id) && h("span", { className: "only" }, t.lightOnly)], s.id === state, () => open(page, s.id))));
@@ -193,12 +202,12 @@ function createDetail(initial) {
   /** Show the chosen size in full, scaled down when the window is smaller. */
   function layout() {
     const room = viewer.stage.clientWidth;
-    if (room) viewer.layout(room, window.innerHeight - 220 - howTo.root.offsetHeight);
+    if (room) viewer.layout(room, window.innerHeight - 220 - howTo.root.offsetHeight - component.root.offsetHeight);
   }
 
   function info() {
     sync(heading, [p.name, p.status], () => [h("h1", {}, p.name), badge(p.status)]);
-    sync(about, [p.name, p.description, p.missing, p.flow, p.pages, p.updatedAt, p.system], () => [
+    sync(about, [p.name, p.description, p.components, p.missing, p.flow, p.pages, p.updatedAt, p.system], () => [
       facts(p),
       p.description && h("p", { className: "description" }, p.description),
       p.missing.length > 0 && h("section", {}, h("h3", {}, t.missing), h("ul", { className: "plain" }, p.missing.map((m) => h("li", {}, h("strong", {}, m.name), h("span", {}, m.note))))),
@@ -209,7 +218,7 @@ function createDetail(initial) {
   const root = h("div", { className: "detail" },
     h("header", { className: "detail-head" }, h("a", { className: "back", href: "#/" }, `← ${t.back}`), heading),
     h("div", { className: "columns" },
-      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, viewer.controls, p.open && opener.button), opener.message, stateBar, howTo.root, viewer.stage, viewer.next, p.open && h("p", { className: "muted recorded" }, p.platform === "swiftui" ? t.recordedPhone : t.recordedWindow)),
+      h("section", { className: "viewer" }, pageBar, h("div", { className: "controls" }, viewer.controls, p.open && opener.button), opener.message, stateBar, howTo.root, component.root, viewer.stage, viewer.next, p.open && h("p", { className: "muted recorded" }, p.platform === "swiftui" ? t.recordedPhone : t.recordedWindow)),
       h("aside", { className: "side" }, review.root, questions.root, review.history, h("section", { className: "box" }, h("h2", {}, t.about), about))));
   info();
   if (p.walk) viewer.open(page, state);
@@ -232,13 +241,13 @@ function createDetail(initial) {
         const changed = p.revision !== shown.revision || !shown.checked;
         shown = p;
         if (changed) {
-          const now = p.pages.find((x) => x.id === page);
+          const now = viewsOf(p).find((x) => x.id === page);
           if (!now) [page, state] = [p.pages[0].id, ""];
           else if (state && !now.states?.some((x) => x.id === state)) state = "";
           viewer.update(page, state);
           draw();
           review.updated();
-        }
+        } else drawNews();
       }
       drawPanels();
       opener.draw();
@@ -249,17 +258,14 @@ function createDetail(initial) {
 /** What can be done on the page or state on show, next to the picture. */
 function createHowTo() {
   const root = h("section", { className: "howto", "aria-label": t.howTo });
-  const line = (p, how) => {
-    const { text, appOnly } = typeof how === "string" ? { text: how } : how;
-    return h("li", {}, text, appOnly && !p.live && [" ", h("span", { className: "mark" }, p.open ? t.onlyInApp : t.notInPictures)]);
-  };
   return {
     root,
     draw(p, page, state) {
       const parts = p.pages.flatMap((x) => [{ at: x.id, howTo: x.howTo }, ...(x.states ?? []).map((s) => ({ at: `${x.id}/${s.id}`, howTo: s.howTo }))]).filter((part) => part.howTo);
       root.hidden = !parts.length;
       // All of them lie in one place, so its height, and with it the picture, never moves.
-      sync(root, parts, () => parts.map((part) => h("div", { "data-at": part.at }, h("h3", {}, t.howTo), h("ul", {}, part.howTo.map((how) => line(p, how))))));
+      sync(root, parts, () => parts.map((part) => h("div", { "data-at": part.at }, h("h3", {}, t.howTo), h("ul", {}, part.howTo.map((how) => howLine(p, how))))));
+      root.hidden ||= page.startsWith("+");
       const at = parts.some((part) => part.at === `${page}/${state}`) ? `${page}/${state}` : page;
       for (const box of root.children) box.classList.toggle("on", box.dataset.at === at);
     },
@@ -333,6 +339,11 @@ function createOpener(current, progress) {
 /** A running prototype in a frame, next to its screenshots. */
 function createLive(current, where, moved) {
   let mode = "live";
+  /** The samples of a component are as tall as they need to be, and say so themselves. By size, as that decides how lines break. */
+  const tallness = new Map();
+  /** A sample that fills the window would grow with it, without an end. */
+  let changes = 0;
+  const sampleHeight = () => tallness.get(`${where().page} ${size[0]}`);
   // A desktop page shrunk onto a phone is unreadable, so start with the phone size there.
   let size = SIZES[current().platform].find(([name]) => window.innerWidth > 600 || name === "phone");
   const origin = new URL(data.previewUrl).origin;
@@ -340,7 +351,7 @@ function createLive(current, where, moved) {
   const address = () => {
     const p = current();
     const { page, state } = where();
-    const item = p.pages.find((x) => x.id === page);
+    const item = viewsOf(p).find((x) => x.id === page);
     const query = new URLSearchParams({ ...item?.params, ...(state ? { state } : {}) }).toString();
     return `${data.previewUrl}${p.id}/index.html?v=${p.revision}#/${page}${query ? `?${query}` : ""}`;
   };
@@ -369,7 +380,7 @@ function createLive(current, where, moved) {
     const has = p.screens[size[0]]?.includes(name);
     if (mode === "screenshots" && has) {
       shot.src = screenUrl(p, size[0], name);
-      shot.alt = t.screenshotAlt(p.pages.find((x) => x.id === page).title, t.sizes[size[0]]);
+      shot.alt = t.screenshotAlt(pageTitle(p, page), t.sizes[size[0]]);
     }
     // Hide the frame instead of removing it: removing would reload the prototype.
     frame.hidden = mode !== "live";
@@ -379,8 +390,16 @@ function createLive(current, where, moved) {
 
   window.addEventListener("message", (event) => {
     const p = current();
-    if (detail?.id !== p.id || event.origin !== origin || event.source !== frame.contentWindow || event.data?.type !== "prototype:page") return;
-    if (event.data.page === where().page || !p.pages.some((x) => x.id === event.data.page)) return;
+    if (detail?.id !== p.id || event.origin !== origin || event.source !== frame.contentWindow) return;
+    if (event.data?.type === "prototype:height" && event.data.page === where().page && event.data.height > 0) {
+      const key = `${where().page} ${size[0]}`;
+      const height = Math.min(Number(event.data.height), 20_000);
+      if (tallness.get(key) === height || event.data.width !== size[1] || ++changes > 50) return;
+      tallness.set(key, height);
+      return detail.layout();
+    }
+    if (event.data?.type !== "prototype:page") return;
+    if (event.data.page === where().page || !viewsOf(p).some((x) => x.id === event.data.page)) return;
     moved(event.data.page, "");
   });
 
@@ -391,11 +410,15 @@ function createLive(current, where, moved) {
     open: () => void (frame.src = address()), // Only the hash changes, so the mock data survives.
     update: () => void (frame.src = address()),
     layout(room, tall) {
-      const [, width, height] = size;
-      const scale = Math.min(1, room / width, Math.max(480, tall) / height);
+      const samples = where().page.startsWith("+");
+      const [, width, screen] = size;
+      const height = (samples && sampleHeight()) || screen;
+      // Of samples, the page scrolls to the rest, so they keep a size that can be read.
+      const scale = Math.min(1, room / width, samples ? 1 : Math.max(480, tall) / height);
+      device.classList.toggle("samples", samples);
       device.style.width = `${width * scale}px`;
       device.classList.toggle("scrolls", mode === "screenshots");
-      device.style.height = `${height * scale}px`;
+      device.style.height = samples && mode === "screenshots" ? "auto" : `${height * scale}px`;
       frame.style.cssText = `width:${width}px;height:${height}px;transform:scale(${scale})`;
     },
   };

@@ -3,7 +3,7 @@
 // is typing, and nothing they have open is moved or replaced.
 import { h, sync } from "./dom.js";
 import { t } from "./strings.js";
-import { describeTarget, dropMissing, pageTitle, stateTitle, toSend } from "./target.js";
+import { describeTarget, dropMissing, pageTitle, stateTitle, toSend, viewsOf } from "./target.js";
 import { createTell } from "./tell.js";
 
 /** An agent that was told and is still silent after this may be gone. */
@@ -164,7 +164,7 @@ export function createQuestions(api, current, viewed, look, onChange) {
   function draw() {
     const p = current();
     // It is about what is on show, until the user starts to write.
-    if (!draft.text.trim() || !p.pages.some((x) => x.id === draft.page)) {
+    if (!draft.text.trim() || !viewsOf(p).some((x) => x.id === draft.page)) {
       const { page, state } = viewed();
       Object.assign(draft, { page, state: state ?? "" });
     }

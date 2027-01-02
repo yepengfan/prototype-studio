@@ -1,10 +1,11 @@
 {
   "id": "shelf",
   "name": "Shelf",
-  "description": "Every kind of drag an iPhone walk can do, for the tests.",
+  "description": "Every kind of drag an iPhone walk can do, and a new component, for the tests.",
   "platform": "swiftui",
   "system": "project",
-  "pages": [{ "id": "shelf", "title": "Shelf", "howTo": ["Drag Varnish up or down to change its time, in steps of 15 minutes.", "Hold Label, then drop it on the box. Hold a tool to move it in the list."], "states": [{ "id": "later", "title": "Moved" }] }],
+  "pages": [{ "id": "shelf", "title": "Shelf", "howTo": ["Drag Varnish up or down to change its time, in steps of 15 minutes.", "Hold Label, then drop it on the box. Hold a tool to move it in the list."], "states": [{ "id": "later", "title": "Moved", "lightOnly": true }] }],
   "flow": [],
+  "components": [{ "name": "TimeBar", "title": "Time bar", "why": "Work has to be moved on a scale of hours. Apple's slider shows no hours and lies on its side.", "closest": "Slider", "howTo": [{ "text": "Drag the bar up or down, in steps of 15 minutes", "appOnly": true }] }],
   "missing": []
 }

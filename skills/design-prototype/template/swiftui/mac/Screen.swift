@@ -4,6 +4,8 @@ import SwiftUI
 
 nonisolated struct Node: @unchecked Sendable {
     static let mark = "prototype-page-"
+    /// The same for a new component, where a page uses it.
+    static let part = "prototype-new-"
     let object: AnyObject, window: NSWindow
     var role = "", label = "", title = "", id = "", value = "", placeholder = ""
     /// The text beside a control in a form.
@@ -28,6 +30,8 @@ nonisolated struct Node: @unchecked Sendable {
         return !shown.isNull && shown.width >= min(frame.width, part.width) - 1 && shown.height >= min(frame.height, part.height) - 1
     }
     var visible: Bool { areas.isEmpty || fits(clip) }
+    /// Some of it shows.
+    var seen: Bool { !frame.intersection(clip).intersection(window.frame).isEmpty }
 
     /// Everything in the app's windows. SwiftUI's own nodes do not declare the accessibility protocol, so they are asked by name.
     @MainActor static func all(controls: Set<String>) -> [Node] {
@@ -130,7 +134,7 @@ nonisolated struct Node: @unchecked Sendable {
     @MainActor private static func words(in object: AnyObject, _ depth: Int) -> (texts: [String], ids: [String]) {
         guard depth < 12 else { return ([], []) }
         let id = text(object, "accessibilityIdentifier")
-        let ids = id.isEmpty || id.hasPrefix(mark) ? [] : [id]
+        let ids = id.isEmpty || id.hasPrefix(mark) || id.hasPrefix(part) ? [] : [id]
         // A text with a badge has its words in the label and the badge in the value.
         let label = text(object, "accessibilityLabel"), value = text(object, "accessibilityRole") == "AXStaticText" ? text(object, "accessibilityValue") : ""
         let own = [label, value == label ? "" : value].filter { !$0.isEmpty }

@@ -2,6 +2,7 @@
 // walkthrough tapped and see the screen it led to. Needs no simulator.
 import { fill, h, option, screenUrl, svg } from "./dom.js";
 import { t } from "./strings.js";
+import { pageTitle } from "./target.js";
 
 /** Fingers are bigger than some controls; a pointer is not. */
 const TOUCH = { phone: 44, window: 0 };
@@ -53,6 +54,8 @@ export function createClicks(getPrototype, onMove) {
 
   const recording = () => getPrototype().walk[set];
   const screen = () => recording().screens[at];
+  /** Of the picture on show. The samples of a component are as tall as they need to be. */
+  const sizeNow = () => screen().size ?? recording().size;
   const sets = () => Object.keys(getPrototype().walk);
   const find = (target, page, state) => getPrototype().walk[target]?.screens.findIndex((s) => s.image === imageOf(page, state)) ?? -1;
 
@@ -116,11 +119,13 @@ export function createClicks(getPrototype, onMove) {
 
   function draw() {
     const p = getPrototype();
-    const { size } = recording();
+    const size = sizeNow();
     const { image, page, actions } = screen();
+    const samples = page.startsWith("+");
+    device.classList.toggle("samples", samples);
     const url = screenUrl(p, set, image);
     if (picture.getAttribute("src") !== url) picture.src = url;
-    picture.alt = t.screenshotAlt(p.pages.find((x) => x.id === page)?.title ?? page, setName(p, set));
+    picture.alt = t.screenshotAlt(pageTitle(p, page), setName(p, set));
     const taps = actions.filter((a) => a.frame);
     // A drag needs words as well: its arrow only shows on request, and the same thing can often be clicked too.
     const drags = actions.filter((a) => a.kind === "drag");
@@ -156,6 +161,7 @@ export function createClicks(getPrototype, onMove) {
     hintButton.setAttribute("aria-pressed", String(hints));
     hintButton.hidden = !taps.length;
 
+    next.hidden = samples;
     fill(next,
       h("button", { className: "button step", disabled: !trail.length, onclick: () => move(trail.pop()) }, t.previous),
       actions.filter((a) => !a.frame || a.kind === "drag").map((a) => {
@@ -191,12 +197,13 @@ export function createClicks(getPrototype, onMove) {
     },
     draw,
     layout(room, height) {
-      const [w, tall] = recording().size;
+      const [w, tall] = sizeNow();
+      const samples = screen().page.startsWith("+");
       // Phones of different sizes are drawn to one scale, so a small one looks small.
       const tallest = Math.max(...Object.values(getPrototype().walk).map((r) => r.size[1]));
       // Nothing to gain when the picture has its full size already.
       wideButton.hidden = kind === "phone" || (!wide && room >= w);
-      const scale = Math.min(1, room / w, kind === "window" ? 1 : Math.max(480, height - 64) / tallest);
+      const scale = Math.min(1, room / w, kind === "window" || samples ? 1 : Math.max(480, height - 64) / tallest);
       device.style.width = `${w * scale}px`;
       device.style.height = `${tall * scale}px`;
       // An iPhone with a home button has a screen with square corners.

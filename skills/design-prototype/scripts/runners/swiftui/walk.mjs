@@ -3,11 +3,13 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { UserError, prototypeDir, toPosix, writeJson } from "../../lib/workspace.mjs";
+import { savedSeen } from "../../lib/components.mjs";
+import { UserError, prototypeDir, toPosix, viewsOf, writeJson } from "../../lib/workspace.mjs";
 import { withBuild } from "./build.mjs";
 import { contentOf } from "./checker.mjs";
 import * as iphone from "./iphone-walk.mjs";
 import * as mac from "./mac-walk.mjs";
+import { ownComponents } from "./new-components.mjs";
 import { keepForOpening } from "./open.mjs";
 import { isMac } from "./platforms.mjs";
 import { codeOnly, lineAt, swiftFiles } from "./source.mjs";
@@ -18,9 +20,9 @@ import { requireXcode } from "./tools.mjs";
  * @typedef {import("../../lib/workspace.mjs").Prototype} Prototype
  * @typedef {import("../index.mjs").Finding} Finding
  * @typedef {{ kind: "tap" | "type" | "clear" | "swipe" | "scroll" | "rightClick" | "doubleClick" | "closeMenu" | "shortcut" | "command" | "drag" | "drop" | "same" | "other", label: string, frame?: [number, number, number, number], end?: [number, number], goal?: string }} Action  `end` and `goal`: where a drag was let go, as a point and in words.
- * @typedef {{ shot: string, page: string, state?: string, named?: boolean, starts?: boolean, key: string, action?: Action }} Step
+ * @typedef {{ shot: string, page: string, state?: string, named?: boolean, starts?: boolean, key: string, action?: Action, size?: [number, number], shows?: string[] }} Step  `size`: of the samples of a new component, which are as high as they need. `shows`: the new components on that screen.
  * @typedef {{ size: [number, number], brightness: number, screens: Step[] }} Recording
- * @typedef {{ image: string, page: string, state?: string, keys: string[], actions: (Action & { to: number })[] }} Screen
+ * @typedef {{ image: string, page: string, state?: string, keys: string[], actions: (Action & { to: number })[], size?: [number, number] }} Screen
  * @typedef {{ build: import("./build.mjs").Build, info: Prototype, folder: string, dir: string, fixed: boolean }} Task  `fixed`: the pages force one colour scheme.
  * @typedef {{ recordings: Map<string, Recording>, errors: Finding[], warnings: Finding[], absent: { kind: string, name: string }[] }} Recorded  `absent`: icons, colours and images that do not exist.
  * @typedef {(task: Task, sets: string[]) => Promise<Recorded>} Recorder
@@ -38,10 +40,14 @@ export async function walk(/** @type {Workspace} */ ws, /** @type {Prototype} */
   const content = await contentOf(ws, info);
   const fixed = content.app.some((file) => file.endsWith(".swift") && fs.statSync(file).isFile() && /\.preferredColorScheme\(\s*\.(dark|light)/.test(codeOnly(fs.readFileSync(file, "utf8"))) && !file.includes("PrototypeApp"));
 
+  const own = ownComponents(ws, info);
+
   return withBuild(ws, "prototype", info.id, content, async (build) => {
     if (build.code !== 0) throw new UserError("The prototype changed while it was checked, and does not build now. Run check again.");
     const { recordings, errors, warnings, absent } = await recorder.record({ build, info, folder, dir, fixed }, sets);
+    const seen = seenIn(recordings, own);
     if (!errors.length) {
+      for (const { name } of own) if (!seen[name]) errors.push({ rule: "new-component", message: `"${name}" is declared as a new component, but no page or state in the pictures shows it.` });
       if (stuck(recordings)) (fixed ? warnings : errors).push({ rule: "appearance", message: fixed ? "The pages force one colour scheme, so light and dark look the same." : `Dark mode looks as bright as light mode${isMac(info.platform) ? "" : ", also after restarting the simulator"}. The first page probably uses fixed colours such as Color.white; use system colours.` });
       const reached = unreached(info, recordings);
       errors.push(...reached.errors);
@@ -58,6 +64,7 @@ export async function walk(/** @type {Workspace} */ ws, /** @type {Prototype} */
     for (const set of sets) saved[set] = publish(/** @type {Recording} */ (recordings.get(set)), path.join(folder, set), path.join(fresh, set));
     const source = fingerprint(content);
     writeJson(path.join(fresh, "walk.json"), { sets: saved, source });
+    if (info.components?.length) writeJson(path.join(fresh, savedSeen), seen);
     fs.rmSync(final, { recursive: true, force: true });
     fs.cpSync(fresh, final, { recursive: true });
     if (!quick) keepForOpening(ws, info, build, source);
@@ -95,6 +102,26 @@ export function failurePictures(/** @type {string | undefined} */ end, /** @type
 /** The first part of a set's name: "light", "dark" or, for an iPhone, "large" for larger text. */
 const lookOf = (/** @type {string} */ set) => set.split("-")[0];
 
+/**
+ * On which pages and states each new component shows. Pages mark it where they use it; one that is
+ * only a part of another new component shows where that does. Exported for the tests.
+ * @param {Map<string, Recording>} recordings
+ * @param {{ name: string, files: string[] }[]} own
+ */
+export function seenIn(recordings, own) {
+  /** @type {Record<string, string[]>} */
+  const seen = Object.fromEntries(own.map(({ name }) => [name, []]));
+  for (const [, recording] of recordings)
+    for (const { page, state, shows = [] } of named(recording))
+      for (const name of shows) if (seen[name]) seen[name] = [...new Set([...seen[name], state ? `${page}--${state}` : page])];
+  const code = new Map(own.map(({ name, files }) => [name, files.map((file) => codeOnly(fs.readFileSync(file, "utf8"))).join("\n")]));
+  // Each round reaches one level deeper.
+  for (const _ of own)
+    for (const { name } of own)
+      for (const outer of own) if (outer.name !== name && new RegExp(`\\b${name}\\b`).test(code.get(outer.name) ?? "")) seen[name] = [...new Set([...seen[name], ...seen[outer.name]])];
+  return Object.fromEntries(Object.entries(seen).filter(([, views]) => views.length));
+}
+
 /** What the walk left out, or recorded without need. Exported for the tests. */
 export function unreached(/** @type {Prototype} */ info, /** @type {Map<string, Recording>} */ recordings) {
   /** @type {Finding[]} */
@@ -106,7 +133,7 @@ export function unreached(/** @type {Prototype} */ info, /** @type {Map<string, 
   if (again.size) warnings.push({ rule: "walk", message: `Marked "lightOnly", but Walk.swift takes it in the other looks too, which costs the time it should save: ${[...again].join(", ")}. Put that path into: if walk.look == "light" { ... }` });
   for (const [set, recording] of recordings) {
     const seen = new Set(named(recording).map((s) => `${s.page}/${s.state ?? ""}`));
-    const listed = new Set(info.pages.flatMap((page) => [`${page.id}/`, ...(page.states ?? []).map((state) => `${page.id}/${state.id}`)]));
+    const listed = new Set(viewsOf(info).flatMap((page) => [`${page.id}/`, ...(page.states ?? []).map((state) => `${page.id}/${state.id}`)]));
     for (const key of listed) {
       if (seen.has(key) || (lightOnly.has(key) && lookOf(set) !== "light")) continue;
       const [page, state] = key.split("/");
@@ -146,7 +173,7 @@ export function publish(/** @type {Recording} */ recording, /** @type {string} *
       const file = path.join(to, `${image}${path.extname(step.shot)}`);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, picture);
-      at = screens.push({ image, page: step.page, ...(step.state ? { state: step.state } : {}), keys: [], actions: [] }) - 1;
+      at = screens.push({ image, page: step.page, ...(step.state ? { state: step.state } : {}), ...(step.size ? { size: step.size } : {}), keys: [], actions: [] }) - 1;
     }
     screens[at].keys.push(step.key);
     return at;

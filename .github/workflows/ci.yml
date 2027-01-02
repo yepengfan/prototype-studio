@@ -115,6 +115,8 @@ jobs:
       - run: sw_vers && xcodebuild -version
       - run: mkdir -p screenshots
       - run: node --test --test-timeout=1200000 tests/e2e/swiftui-mac.test.mjs
+      # An iPhone test, in a simulator. The iPhone job above has no time left for it.
+      - run: node --test --test-timeout=1200000 tests/e2e/swiftui-drag.test.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:

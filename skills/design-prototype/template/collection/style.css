@@ -13,6 +13,8 @@
   --changes-soft: #fdeede;
   --approved: #17693f;
   --approved-soft: #e0f3e8;
+  --new: #6b3fc4;
+  --new-soft: #f0ebfc;
   --radius: 12px;
   color: var(--ink);
   background: var(--canvas);
@@ -66,6 +68,20 @@ a { color: var(--accent); }
 .mark.fresh { background: var(--accent); color: #fff; }
 .mark.done { padding: 1px 0; background: none; color: var(--muted); font-weight: 400; }
 
+.mark.new { background: var(--new-soft); color: var(--new); }
+.mark.new.added { background: var(--approved-soft); color: var(--approved); }
+.tabs .mark { margin-right: 6px; }
+.component { display: grid; gap: 12px; padding: 16px; border: 1px solid #d9cdf5; border-radius: 10px; background: var(--surface); }
+.component-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.component-head h3 { color: var(--ink); font-size: 17px; }
+.component-head code { color: var(--muted); font-size: 13px; }
+.component .link, .new-here .link { min-height: 0; text-align: left; }
+.component .how { display: grid; gap: 4px; }
+.component .how .mark { margin-left: 4px; }
+.new-here { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 8px 16px; border-radius: 10px; background: var(--new-soft); font-size: 14px; }
+.new-here .link { color: var(--new); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.starts { display: grid; gap: 6px; margin-top: 14px; padding: 12px; border-radius: 8px; background: var(--new-soft); font-size: 14px; }
+
 .notice { display: grid; justify-items: center; gap: 12px; padding: 96px 16px; text-align: center; }
 .alert { margin-bottom: 20px; padding: 12px 16px; border-radius: 10px; background: var(--changes-soft); color: var(--changes); white-space: pre-wrap; }
 .offline { max-width: 1456px; margin: 16px auto 0; }
@@ -109,6 +125,8 @@ a { color: var(--accent); }
 .device.window img { user-select: none; }
 /* The picture's own shadow is distance enough. */
 .howto:not([hidden]) + .stage:has(.window) { margin-top: -20px; }
+/* Samples are no screen: a plain sheet, as tall as it has to be. */
+.device.samples { border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 6px 24px rgb(22 24 29 / 8%); }
 .columns.wide { grid-template-columns: minmax(0, 1fr); }
 #app:has(.columns.wide) { max-width: 1640px; }
 .recorded { max-width: 72ch; margin: 0 auto; font-size: 13px; text-align: center; text-wrap: balance; }

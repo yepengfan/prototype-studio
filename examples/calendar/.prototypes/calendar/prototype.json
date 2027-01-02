@@ -1,7 +1,7 @@
 {
   "id": "calendar",
   "name": "Calendar",
-  "description": "A calendar for the Mac: look at the month or the week, open an event, add one, and see the totals in a second window.",
+  "description": "A calendar for the Mac: look at the month or the week, open an event, move it, add one, and see the totals in a second window.",
   "platform": "swiftui-mac",
   "system": "apple-mac",
   "pages": [
@@ -63,6 +63,10 @@
       "id": "week",
       "title": "Week",
       "howTo": [
+        {
+          "text": "Drag an event to another time or day",
+          "appOnly": true
+        },
         "Scroll down to see the evening",
         {
           "text": "Click an event to see its details",
@@ -73,6 +77,10 @@
         {
           "id": "evening",
           "title": "Evening"
+        },
+        {
+          "id": "moved",
+          "title": "Event moved"
         }
       ]
     },
@@ -148,14 +156,43 @@
       "action": "Press Command-comma"
     }
   ],
-  "missing": [
+  "components": [
     {
-      "name": "Month grid",
-      "note": "SwiftUI has no month view with events. The page builds it from Grid and Button."
+      "name": "MonthGrid",
+      "title": "Month grid with events",
+      "why": "The month page has to show every event in its day. Apple's graphical date picker shows a month, but only to choose a date: no events fit into it.",
+      "closest": "DatePicker",
+      "howTo": [
+        {
+          "text": "Click an event to open it",
+          "appOnly": true
+        },
+        {
+          "text": "Click a line such as \"6 more\" to see what does not fit into a day",
+          "appOnly": true
+        },
+        {
+          "text": "Right-click an event for its menu",
+          "appOnly": true
+        }
+      ]
+    },
+    {
+      "name": "WeekGrid",
+      "title": "Week time grid",
+      "why": "The week page shows when events begin, how long they take and which overlap. Apple has no view with a time scale.",
+      "closest": null,
+      "howTo": [
+        {
+          "text": "Click an event to open it",
+          "appOnly": true
+        },
+        {
+          "text": "Drag an event to another time or day. It moves in quarters of an hour",
+          "appOnly": true
+        }
+      ]
     }
   ],
-  "checked": {
-    "at": "2026-12-31T04:11:04.188Z",
-    "revision": "6a3b8c7d0cc4ae92"
-  }
+  "missing": []
 }

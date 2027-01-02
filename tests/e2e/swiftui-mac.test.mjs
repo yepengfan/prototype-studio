@@ -99,11 +99,18 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     assert.deepEqual(Object.keys(sets), SETS);
     for (const [set, { size, screens }] of Object.entries(sets)) {
       assert.deepEqual(size, set.endsWith("small") ? [1012, 712] : [1552, 1012], set);
-      for (const image of ["month", "month--event", "month--menu", "month--jump", "month--added", "month--search", "month--empty", "week", "editor", "editor--error", "totals", "settings", "settings--alerts"]) assert.ok(screens.some((/** @type {any} */ s) => s.image === image), `${set} lacks ${image}`);
+      for (const image of ["month", "month--event", "month--menu", "month--jump", "month--added", "month--search", "month--empty", "week", "week--moved", "+MonthGrid", "+WeekGrid", "editor", "editor--error", "totals", "settings", "settings--alerts"]) assert.ok(screens.some((/** @type {any} */ s) => s.image === image), `${set} lacks ${image}`);
       for (const { image } of screens) assert.ok(fs.statSync(path.join(work, `calendar/screens/${set}/${image}.avif`)).size > 5000, `${set}/${image}`);
       const actions = screens.flatMap((/** @type {any} */ s) => s.actions);
-      for (const kind of ["tap", "type", "shortcut", "rightClick", ...(set.endsWith("small") ? ["scroll"] : [])]) assert.ok(actions.some((/** @type {any} */ a) => a.kind === kind), `${set} has no ${kind}`);
+      for (const kind of ["tap", "type", "shortcut", "rightClick", "drag", ...(set.endsWith("small") ? ["scroll"] : [])]) assert.ok(actions.some((/** @type {any} */ a) => a.kind === kind), `${set} has no ${kind}`);
+      // As wide as the window, and as high as they need: no display is that high.
+      const [month, week] = ["+MonthGrid", "+WeekGrid"].map((image) => screens.find((/** @type {any} */ s) => s.image === image).size);
+      for (const sheet of [month, week]) assert.equal(sheet[0], set.endsWith("small") ? 900 : 1440, set);
+      assert.ok(month[1] > 1900 && month[1] < 2200, `${set}: ${month}`);
+      assert.ok(week[1] > 1200 && week[1] < 2200, `${set}: ${week}`);
     }
+    // Not on the sheet and the windows that open over it.
+    assert.deepEqual(JSON.parse(read("calendar/screens/components.json")), { MonthGrid: ["month", "month--event", "month--added", "month--jump", "month--menu", "month--search"], WeekGrid: ["week", "week--evening", "week--moved"] });
   });
 
   test("every kind of control works in both sizes: alerts, submenus, rows, long tables, steppers, text, scrolling, keys, dragging", async () => {
@@ -135,6 +142,8 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     quiet();
     const { sets } = JSON.parse(read("ledger/screens/walk.json"));
     assert.deepEqual(Object.keys(sets), [...SETS, "light-480x320", "dark-480x320", "light-1920x1080", "dark-1920x1080"]);
+    // It shows only in popovers, which are windows of their own.
+    assert.deepEqual(JSON.parse(read("ledger/screens/components.json")), { Panel: ["ledger--side", "ledger--bottom", "ledger--right"] });
     const windows = /** @type {Record<string, number[]>} */ ({ small: [900, 600], large: [1440, 900] });
     for (const [set, { size, screens }] of Object.entries(sets)) {
       const [look, name] = set.split("-");
@@ -196,6 +205,7 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
       "the mouse button is still down here",
       'nothing named "Sand the table"',
       "nothing reacts to the key Esc",
+      "the keyboard of this Mac has no key for ✓",
     ]) assert.ok(out.includes(reason), `${reason}\n\n${out}`);
     // The walk scrolled to look for it, so the screen at the end is not the one the step began on.
     const pictures = /are not visible at the same time in this window[^\n]*\n {4}Screenshot as the step began, before the walk scrolled: (.+)\n {4}Screenshot when it gave up, after scrolling: (.+)\n/.exec(out);

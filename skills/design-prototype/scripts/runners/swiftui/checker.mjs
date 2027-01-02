@@ -5,10 +5,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { UserError, isInside, listFiles, prototypeDir, readSystem, systemDir, toPosix } from "../../lib/workspace.mjs";
 import { askFirst, chosenNames, readChoice, changesSince, unconfirmed } from "../../lib/choices.mjs";
+import { NEW_COMPONENT, placeProblems } from "../../lib/components.mjs";
 import { buildProblem, withBuild } from "./build.mjs";
+import { SAMPLES, aloneProblems, nameProblems, ownComponents, readProblems, samplesList } from "./new-components.mjs";
 import { packagesFor, readInventory, tryPackages, usablePackages } from "./packages.mjs";
 import { isMac, targetOf } from "./platforms.mjs";
 import { appleSdk, symbolNames } from "./sdk.mjs";
+import { writeIfChanged } from "./project.mjs";
 import { codeOnly, lineAt } from "./source.mjs";
 import { requireXcode } from "./tools.mjs";
 import { TEMPLATE } from "./systems.mjs";
@@ -89,12 +92,16 @@ export async function contentOf(/** @type {Workspace} */ ws, /** @type {Prototyp
   if (!fs.existsSync(setup)) throw new UserError(`${toPosix(path.relative(ws.project, setup))} is missing. It must hold "struct Setup<Content: View>: View".`);
   const runtime = path.join(TEMPLATE, "runtime");
   const mac = isMac(info.platform);
+  // Only where there are new components: an older prototype may have types of the same names.
+  const list = path.join(ws.cache, info.id, "NewComponents.swift");
+  if (info.components?.length) writeIfChanged(list, samplesList(info.components));
+  const extra = info.components?.length ? [SAMPLES, list] : [];
   return {
     platform: info.platform,
     // A Mac app walks itself, so its walk is part of it.
-    app: mac ? [path.join(runtime, "Prototype.swift"), ...listFiles(path.join(TEMPLATE, "mac")), setup, ...code, walk, ...catalogs] : [path.join(runtime, "PrototypeApp.swift"), path.join(runtime, "Prototype.swift"), setup, ...code, ...catalogs],
+    app: mac ? [path.join(runtime, "Prototype.swift"), ...listFiles(path.join(TEMPLATE, "mac")), ...extra, setup, ...code, walk, ...catalogs] : [path.join(runtime, "PrototypeApp.swift"), path.join(runtime, "Prototype.swift"), ...extra, setup, ...code, ...catalogs],
     walk: mac ? [] : [path.join(runtime, "PrototypeWalk.swift"), walk],
-    conditions: mac ? conditionsOf(code.map((file) => codeOnly(fs.readFileSync(file, "utf8")))) : [],
+    conditions: [...(mac ? conditionsOf(code.map((file) => codeOnly(fs.readFileSync(file, "utf8")))) : []), ...(extra.length ? ["PROTOTYPE_COMPONENTS"] : [])],
     /** What was written for this prototype, without the skill's part. */
     own: [setup, ...all.filter((file) => file !== path.join(dir, "prototype.json"))],
     packages: system.kind === "project" ? usablePackages(await packagesFor(ws, system)) : [],
@@ -109,6 +116,9 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
   const system = readSystem(ws, info.system);
   if (unconfirmed(ws, system)) return { errors: [{ rule: "not-confirmed", message: askFirst(system.id) }], warnings: [] };
   const { dir, walk, code } = filesOf(ws, info);
+  const incomplete = placeProblems(ws, info);
+  if (incomplete.length) return { errors: incomplete.map((message) => ({ rule: "new-component", message })), warnings: [] };
+  const own = ownComponents(ws, info);
   const [content, sdk, symbols] = await Promise.all([contentOf(ws, info), appleSdk(info.platform), symbolNames(info.platform)]);
 
   const packages = system.kind === "project" ? await packagesFor(ws, system) : [];
@@ -138,9 +148,12 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
     if (mac)
       for (const [pattern, message] of [...VISIBLE, ...ASKING])
         for (const match of plain.matchAll(new RegExp(pattern, "g"))) findings.errors.push({ ...at(match.index), rule: "not-in-a-walk", message });
+    // Drawing is what a new component is for. What it must have instead is in new-components.mjs.
+    if (own.some((c) => isInside(c.dir, file))) continue;
     for (const [pattern, message] of drawn)
-      for (const match of plain.matchAll(new RegExp(pattern, "g"))) findings.warnings.push({ ...at(match.index), rule: "handmade", message });
+      for (const match of plain.matchAll(new RegExp(pattern, "g"))) findings.warnings.push({ ...at(match.index), rule: "handmade", message: `${message} ${NEW_COMPONENT}` });
   }
+  if (own.length) findings.errors.push(...readProblems({ info, dir, own, texts: new Map([...texts].filter(([file]) => file !== walk)) }));
 
   // Marks are cheap to compare here; the walk would only notice after a minute.
   const marks = [...texts].filter(([file]) => file !== walk).flatMap(([, text]) => [...text.matchAll(/\.prototypePage\(\s*("([^"\\]*)"|[^)]*)/g)].map((m) => m[2]));
@@ -160,13 +173,20 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
     const names = found?.components ?? [];
     for (const { file, line, message } of build.errors) {
       const where = isInside(ws.dir, file) ? relative(file) : null;
-      if (isInside(TEMPLATE, file)) throw new UserError(`The prototype does not fit the skill's own code (${path.basename(file)}:${line}): ${message}\nCheck that it has "struct Flow: View", that Windows.swift, if it exists, has "struct Windows: Scene", that Menus.swift, if it exists, has "struct Menus: Commands", and that no type of it is called ${mac ? "Walk, Desk, Fence, Pictures, Node, Area, Keys or Prototype" : "Prototype"}.`);
+      if (isInside(TEMPLATE, file)) throw new UserError(`The prototype does not fit the skill's own code (${path.basename(file)}:${line}): ${message}\nCheck that it has "struct Flow: View", that Windows.swift, if it exists, has "struct Windows: Scene", that Menus.swift, if it exists, has "struct Menus: Commands", and that no type of it is called ${mac ? "Walk, Desk, Fence, Pictures, Node, Area, Keys or Prototype" : "Prototype"}${own.length ? ", and with new components also not Sample, SampleSheet or NewComponents" : ""}.`);
       if (!where) throw new UserError(`The project's own package does not build, at ${toPosix(path.relative(ws.project, file))}:${line}: ${message}\nThis is the project's code, or it needs a newer ${mac ? "macOS than this Mac" : "iOS than the simulator"} has. Tell the user; do not change it for a prototype.`);
       const wanted = /cannot find (?:type )?'(\w+)' in scope/.exec(message)?.[1];
-      const own = names.find((c) => c.name === wanted && c.impossible);
-      findings.errors.push({ file: where, line, rule: "compiler", message: message + (unusable(message) || (own ? `. The project has it, but it cannot be used: ${own.problem}.` : wanted ? alike(wanted, [...sdk.views.keys(), ...names.filter((c) => !c.impossible).map((c) => c.name)]) : "")) });
+      const theirs = names.find((c) => c.name === wanted && c.impossible);
+      findings.errors.push({ file: where, line, rule: "compiler", message: message + (unusable(message) || (theirs ? `. The project has it, but it cannot be used: ${theirs.problem}.` : wanted ? alike(wanted, [...sdk.views.keys(), ...names.filter((c) => !c.impossible).map((c) => c.name)]) : "")) });
     }
     if (build.code !== 0 && !build.errors.length) throw new UserError(`The prototype does not build:\n${buildProblem(build.out)}`);
+    if (own.length) {
+      const project = new Set(names.filter((c) => !c.impossible).map((c) => c.name));
+      const { errors, warnings } = nameProblems({ ws, info, own, apple: new Set(sdk.views.keys()), project, suggest: (name) => alike(name, [...sdk.views.keys(), ...project]) });
+      findings.errors.push(...errors);
+      findings.warnings.push(...warnings);
+      if (build.code === 0) findings.errors.push(...(await aloneProblems(ws, info, own, build.products)));
+    }
     if (!found) return;
 
     const chosen = chosenNames(ws, system);
@@ -177,6 +197,7 @@ export async function check(/** @type {Workspace} */ ws, /** @type {Prototype} *
         const used = new RegExp(`(?<![\\w.])(?:\\w+\\.)?${c.name.replaceAll(".", "\\.")}\\b(?!\\s*:)`).exec(plain);
         if (!used) continue;
         const at = { file: relative(file), line: lineAt(text, used.index) };
+        if (own.some((o) => o.name === c.name)) continue;
         if (new RegExp(`\\b(struct|class|enum)\\s+${c.name}\\b`).test(plain)) findings.errors.push({ ...at, rule: "shadowed-component", message: `"${c.name}" is a component of the project. Use the real one, or give this another name.` });
         else if (chosen && !chosen.has(c.name) && !c.impossible) findings.errors.push({ ...at, rule: "not-chosen", message: `The user did not choose the project's "${c.name}" for prototypes. Use another component, or ask the user and run: confirm ${system.id} ${c.name}` });
       }

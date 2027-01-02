@@ -192,7 +192,13 @@ enum Desk {
 
     private static func active(_ window: NSWindow) -> Bool {
         guard let key else { return true }
-        return window === key || window === key.sheetParent || window === key.parent || key === window.parent
+        return inFront(window) || window === key.sheetParent
+    }
+
+    /// The window in front with its popovers, and not what lies behind, in another window or under a sheet.
+    static func inFront(_ window: NSWindow) -> Bool {
+        guard let key else { return false }
+        return window === key || window.parent === key || (window === key.parent && window !== key.sheetParent)
     }
 
     /// Gives the focus to the window in front, as clicking it would.

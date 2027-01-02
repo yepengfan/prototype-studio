@@ -3,6 +3,8 @@ import XCTest
 @MainActor
 func walk(_ walk: Walk) throws {
     try walk.page("shelf")
+    // Dragging takes long and looks the same in every look.
+    if walk.look != "light" { return }
     let hour = try walk.distance(from: "9:00", to: "10:00").height
     try walk.drag("Varnish", by: CGSize(width: 0, height: hour * 0.75))
     try walk.see("Varnish, 10:45")

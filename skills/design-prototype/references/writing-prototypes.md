@@ -8,6 +8,7 @@ For SwiftUI, read [swiftui.md](swiftui.md) (iPhone) or [swiftui-mac.md](swiftui-
   flow.tsx         page ids -> page components
   data.ts          one set of mock data for all pages
   pages/*.tsx      the pages
+  components/      only for new components, one folder each
   walk.mjs         clicks through the flow like a user
   screens/         written by check, never by hand
 ```
@@ -40,7 +41,8 @@ Add more files if it helps. Import only the design system, `react`, `@prototype/
 - `howTo` tells the reviewer what can be done on the page, and how. It is shown above the picture. One to three short lines per page; `check` warns when a page has none. Start with what cannot be seen on the screen: shortcuts, dragging, double and right clicks, gestures. Do not explain what a label already says. Only write what really works in the prototype. A state may have its own `howTo`, shown instead of the page's.
 - `params` are the defaults used when a reviewer opens a page directly.
 - `states` are extra versions of a page. Each gets its own screenshot.
-- `missing` lists every component the flow needs but the system lacks, and what you did instead.
+- `components` declares what you built because neither the project nor the library has it: [new-components.md](new-components.md).
+- `missing` lists what the system lacks and you deliberately did not build, and what you did instead.
 - Leave `checked` alone; `check` writes it.
 
 ## Pages
@@ -84,7 +86,7 @@ export default async function walk({ page, reached, size }) {
 
 ## What check does
 
-1. **Components**, from the design system's real exports. Errors: unknown components, parts or props; imports from outside the system; raw elements or primitives that the system has a component for; clickable `div`s and ARIA roles that imitate one; local components named like a system component; type errors. A raw element the system has no component for is allowed once it is listed in `missing`.
+1. **Components**, from the design system's real exports. Errors: unknown components, parts or props; imports from outside the system; raw elements or primitives that the system has a component for; clickable `div`s and ARIA roles that imitate one; local components named like a system component; type errors. A raw element the system has no component for is allowed once it is listed in `missing`, or inside a [new component](new-components.md), which has rules of its own.
 2. **Browser**: builds the prototype, walks it, opens every page and state directly. Errors: script or console errors, unreached pages, sideways scrolling.
 
 `check <id> --static` runs only step 1 and takes a second or two.

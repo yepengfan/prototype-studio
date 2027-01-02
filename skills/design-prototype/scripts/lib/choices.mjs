@@ -87,6 +87,17 @@ export function saveChoice(ws, system, found, { names, all = false, none = false
   return { use: sorted, leave };
 }
 
+/**
+ * A new component that the user approved in a prototype and that is in the project now. Says nothing
+ * about the others: whatever else is new still has to be asked. False if the user never chose here.
+ */
+export function allowApproved(/** @type {Workspace} */ ws, /** @type {System} */ system, /** @type {string} */ name) {
+  const choice = readChoice(ws, system.id);
+  if (!choice) return !system.confirm;
+  writeJson(choiceFile(ws, system.id), { ...choice, use: [...new Set([...choice.use, name])].sort(), leave: choice.leave.filter((n) => n !== name) });
+  return true;
+}
+
 /** The list the agent shows to the user. */
 export function describeFound(/** @type {System} */ system, /** @type {Component[]} */ found, /** @type {Choice | null} */ choice, /** @type {string[]} */ notes = []) {
   const { usable, unusable, added, removed } = compare(found, choice);

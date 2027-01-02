@@ -25,6 +25,8 @@ import { iphone, mac } from "./swiftui/index.mjs";
  * @property {(ws: Workspace, systemId: string, libraryId: string) => Promise<void>} setLibrary  Let a public system fill the gaps of the project's own.
  * @property {(ws: Workspace, systemId: string) => Promise<{ components: Component[], notes: string[] }>} findComponents  The project's own components, usable or not.
  * @property {(ws: Workspace, systemId: string, names: string[], all?: boolean) => Promise<string>} describeComponents  Real components, their parameters and tokens.
+ * @property {(ws: Workspace, systemId: string, file: string, name: string) => Promise<string[] | null>} parametersOf
+ *   Parameters of one component in a file of a prototype or of the project, such as "max?: number". Null when they cannot be read.
  * @property {(ws: Workspace, info: Prototype) => void} create  Write the starter files.
  * @property {(ws: Workspace, info: Prototype) => Promise<Findings>} check  Check against the real components, without running anything.
  * @property {(ws: Workspace, info: Prototype, options: { quick: boolean }) => Promise<Findings & { screens: string[] }>} walk

@@ -70,5 +70,20 @@ final class Planner {
 
     func events(on day: Int) -> [Event] { shown.filter { $0.day == day }.sorted { $0.start < $1.start } }
     func source(_ id: String) -> CalendarSource { sources.first { $0.id == id } ?? sources[0] }
-    func open(_ event: Event) { selected = event.id; inspecting = true }
+    func open(_ id: Event.ID) { selected = id; inspecting = true }
+
+    func move(_ id: Event.ID, days: Int) {
+        if let at = events.firstIndex(where: { $0.id == id }) { events[at].day += days }
+    }
+
+    func move(_ id: Event.ID, to start: Date) {
+        guard let at = events.firstIndex(where: { $0.id == id }) else { return }
+        let time = Calendar.current.dateComponents([.day, .hour, .minute], from: start)
+        events[at].day = time.day ?? events[at].day
+        events[at].start = Double(time.hour ?? 0) + Double(time.minute ?? 0) / 60
+    }
+
+    static func date(_ day: Int, _ hour: Double = 0) -> Date {
+        Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: day, hour: Int(hour), minute: Int((hour - hour.rounded(.down)) * 60))) ?? .distantPast
+    }
 }

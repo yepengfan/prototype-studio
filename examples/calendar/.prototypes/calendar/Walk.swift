@@ -12,6 +12,9 @@ nonisolated func walk(_ walk: Walk) throws {
     try walk.page("week")
     try walk.scroll(.down)
     try walk.state("week", "evening")
+    try walk.scroll(.up)
+    try walk.drag("event-interview", to: "event-roadmap")
+    try walk.state("week", "moved")
     try walk.click("Month")
     try walk.page("month")
 

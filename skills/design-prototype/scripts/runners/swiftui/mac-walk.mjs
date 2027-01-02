@@ -43,7 +43,7 @@ export const record = ({ build, info, folder, dir }, wanted) =>
       const app = path.join(build.products, "Prototype.app");
       const copies = Array.from({ length: COPIES }, (_, i) => makeCopy(app, path.join(APPS, String(i)), `${PREFIX}.${i}`));
       try {
-        return await recordAll(app, copies, OUT, dir, wanted, info.locale ?? "en_US", folder);
+        return await recordAll(app, copies, OUT, dir, wanted, info, folder);
       } finally {
         fs.cpSync(OUT, folder, { recursive: true });
         removeCopies();
@@ -114,11 +114,12 @@ export const language = (/** @type {string} */ locale) => ["-AppleLocale", local
 
 /**
  * @param {string} app @param {{ app: string, id: string }[]} copies
- * @param {string} folder @param {string} dir @param {string[]} wanted @param {string} locale
+ * @param {string} folder @param {string} dir @param {string[]} wanted @param {import("../index.mjs").Prototype} info
  * @param {string} kept  Where the pictures are once this is over.
  * @returns {Promise<import("./walk.mjs").Recorded>}
  */
-async function recordAll(app, copies, folder, dir, wanted, locale, kept) {
+async function recordAll(app, copies, folder, dir, wanted, info, kept) {
+  const locale = info.locale ?? "en_US";
   const program = path.join(app, "Contents/MacOS/Prototype");
   // Without a window, so it needs none of the care below.
   const planFile = path.join(folder, "plan.json");
@@ -129,7 +130,10 @@ async function recordAll(app, copies, folder, dir, wanted, locale, kept) {
   if (planned.code !== 0 && !last) throw new UserError(`Walk.swift could not be read for its restarts:\n${planned.out.trim().slice(-2000)}`);
   if (planned.code !== 0 || plan.error) return { recordings: new Map(), errors: [{ ...at(last?.line), rule: "walk", message: `Walk.swift stopped with: ${last?.text ?? plan.error}. ${OWN_CHECK}` }], warnings: [], absent: [] };
 
-  const jobs = wanted.flatMap((set) => plan[set].map((state, part) => ({ set, part, state })));
+  // The samples of a new component are one more part each, so the parts still run side by side.
+  /** @type {{ state: string, samples?: string }[]} */
+  const sheets = (info.components ?? []).map((c) => ({ state: "", samples: c.name }));
+  const jobs = wanted.flatMap((set) => [...plan[set].map((state) => ({ state })), ...sheets].map((what, part) => ({ set, part, ...what })));
   /** @type {Map<string, Part[]>} */
   const parts = new Map(wanted.map((set) => [set, []]));
   let refused = 0;
@@ -168,7 +172,7 @@ async function recordAll(app, copies, folder, dir, wanted, locale, kept) {
     errors.push({ ...(problem.file ? { file: toPosix(path.relative(dir, problem.file)), line: problem.line } : {}), rule: "walk", message: `[${[...new Set(sets)].join(", ")}] ${problem.message}${failurePictures(shots[0], shots[1])}` });
 
   if (refused) warnings.push({ rule: "walk", message: `macOS refused to start the app ${refused === 1 ? "once" : `${refused} times`}, before it ran, and started it the second time. This says nothing about the prototype.` });
-  for (const page of new Set([...parts.values()].flat().flatMap((p) => p.restless))) warnings.push({ rule: "walk", message: `Page "${page}" never came to rest: something on it keeps moving, so its pictures differ from check to check.` });
+  for (const page of new Set([...parts.values()].flat().flatMap((p) => p.restless))) warnings.push({ rule: "walk", message: `${page.startsWith("+") ? `The new component "${page.slice(1)}"` : `Page "${page}"`} never came to rest: something in it keeps moving, so its pictures differ from check to check.` });
   for (const [set, [first]] of parts) if (first?.actual) warnings.push({ rule: "window", message: `[${set}] The window should be ${pointsOf(set).replace("x", " by ")} points and is ${first.actual.join(" by ")}: the page sets a smallest, largest or fixed size.` });
 
   const absent = missingAssets(folder, wanted);
@@ -208,7 +212,7 @@ function lastWords(/** @type {string} */ out) {
 const at = (/** @type {number | undefined} */ line) => (line ? { file: "Walk.swift", line } : {});
 
 /** One start of the app, for one part of the walk. */
-async function start(/** @type {{ app: string, id: string }} */ copy, /** @type {string} */ folder, /** @type {{ set: string, part: number, state: string }} */ { set, part, state }, /** @type {string} */ locale) {
+async function start(/** @type {{ app: string, id: string }} */ copy, /** @type {string} */ folder, /** @type {{ set: string, part: number, state: string, samples?: string }} */ { set, part, state, samples }, /** @type {string} */ locale) {
   const [look] = set.split("-");
   forget(copy.id);
   const log = path.join(folder, `log-${part}.txt`);
@@ -216,7 +220,7 @@ async function start(/** @type {{ app: string, id: string }} */ copy, /** @type 
   // "open" makes the app answer for its own permissions instead of borrowing the terminal's. -g keeps it in the background.
   const open = () =>
     run("open", [
-      "-g", "-n", "-W", "--stderr", log, "--env", "OS_ACTIVITY_DT_MODE=YES", copy.app, "--args", "-walk-folder", folder, "-walk-set", set, "-walk-part", String(part), "-walk-size", pointsOf(set), "-walk-dark", look === "dark" ? "1" : "0", "-prototype-state", state, ...language(locale),
+      "-g", "-n", "-W", "--stderr", log, "--env", "OS_ACTIVITY_DT_MODE=YES", copy.app, "--args", "-walk-folder", folder, "-walk-set", set, "-walk-part", String(part), "-walk-size", pointsOf(set), "-walk-dark", look === "dark" ? "1" : "0", "-prototype-state", state, ...(samples ? ["-prototype-samples", samples] : []), ...language(locale),
       "-AppleReduceDesktopTinting", "YES", "-AppleShowScrollBars", "WhenScrolling", "-NSAutomaticWindowAnimationsEnabled", "NO", "-NSAlertUseGlassWindowStyle", "NO", "-NSTextInsertionPointBlinkPeriodOff", "0", "-NSTextInsertionPointBlinkPeriodOn", "100000",
     ], { timeout: 240_000 });
   let { code, out } = await open();
@@ -236,7 +240,7 @@ async function start(/** @type {{ app: string, id: string }} */ copy, /** @type 
   const place = path.join(folder, `place-${part}.json`);
   const at = fs.existsSync(place) ? JSON.parse(fs.readFileSync(place, "utf8")) : {};
   const said = fs.existsSync(log) ? lastWords(fs.readFileSync(log, "utf8"))?.text : "";
-  const message = code ? `macOS could not start the app: ${out.trim().slice(-300)}` : `The app stopped during this step.${said ? `\n    ${said}` : " It crashed or quit."}`;
+  const message = code ? `macOS could not start the app: ${out.trim().slice(-300)}` : `The app stopped ${samples ? `while it showed the samples of the new component "${samples}"` : "during this step"}.${said ? `\n    ${said}` : " It crashed or quit."}`;
   return { part: /** @type {Part} */ ({ size: [0, 0], brightness: 0, screens: [], restless: [], error: { message, ...at } }), retried };
 }
 

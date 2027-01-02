@@ -17,7 +17,7 @@ Public npm systems are installed into `.prototypes/node_modules`, not into the p
 
 1. **Find.** `find --platform <platform>` looks for folders named `components`, `ui` or `design-system`, or for local Swift packages, and sets up the system `project`. Repeat `--dir <folder>` to name the folders yourself: those with reusable components, not the whole app. It prints what can be used with its parameters, and what cannot with the reason: not public, needs the app's data, network or login, needs a framework's server.
 2. **Confirm once.** Show the user this list and let them choose. `confirm project ActionButton Panel` or `confirm project --all` saves the choice in `.prototypes/systems/project/choice.json`; commit it. The check then refuses the others.
-3. **Use** the project's own first. On SwiftUI, Apple's components fill the gaps. On web and mobile, the user can choose a public library for that: set it up, then `confirm project --library shadcn`. Its components are imported from `@library/...`, as `components project` shows. Whatever neither has goes under `missing`.
+3. **Use** the project's own first. On SwiftUI, Apple's components fill the gaps. On web and mobile, the user can choose a public library for that: set it up, then `confirm project --library shadcn`. Its components are imported from `@library/...`, as `components project` shows. What neither has and the flow needs is a [new component](new-components.md).
 
 The parameters are read from the source every time. After a change in the project, `find project`, `components project` and `check` report components that are new, which need the user's yes, and chosen ones that are gone. `confirm project NewOne` adds one, `--remove OldOne` takes one away, `--none` leaves all new ones out.
 

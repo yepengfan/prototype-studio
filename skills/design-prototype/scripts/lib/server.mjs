@@ -6,6 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { runnerFor } from "../runners/index.mjs";
+import { addedOf, hashOf, placeOf, readAdded, readSeen } from "./components.mjs";
 import { addQuestion, threadsOf } from "./questions.mjs";
 import { addReview, readHistory, statusOf } from "./reviews.mjs";
 import { isListening, isTold, readTold, requestsOf } from "./waiting.mjs";
@@ -119,6 +120,7 @@ export function readCollection(/** @type {Workspace} */ ws) {
   /** @type {{ id: string, error: string }[]} */
   const broken = [];
   const told = readTold(ws);
+  const added = readAdded(ws);
   for (const id of listPrototypeIds(ws)) {
     try {
       const info = readPrototype(ws, id);
@@ -144,6 +146,7 @@ export function readCollection(/** @type {Workspace} */ ws) {
         system: systems.get(info.system) ?? info.system,
         pages: info.pages,
         flow: info.flow,
+        components: describeNew(ws, info, added),
         missing: info.missing,
         updatedAt: info.checked.at,
         checked: info.checked.revision === revision,
@@ -168,8 +171,22 @@ export function readCollection(/** @type {Workspace} */ ws) {
       broken.push({ id, error: /** @type {Error} */ (error).message });
     }
   }
+  // The same files under the same name are one component, wherever they are.
+  for (const p of prototypes)
+    for (const c of p.components) c.alsoIn = prototypes.filter((o) => o !== p && o.components.some((/** @type {any} */ x) => x.name === c.name && x.hash === c.hash)).map((o) => ({ id: o.id, name: o.name }));
   prototypes.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return { project: path.basename(ws.project), prototypes, broken, listening: isListening(ws) };
+}
+
+/** The new components of a prototype, where its pictures show them, and whether the project has them by now. */
+function describeNew(/** @type {Workspace} */ ws, /** @type {import("./workspace.mjs").Prototype} */ info, /** @type {import("./components.mjs").Added[]} */ added) {
+  if (!info.components?.length) return [];
+  const seen = readSeen(ws, info.id);
+  return info.components.map((c) => {
+    const hash = hashOf(ws, info, c.name);
+    const entry = addedOf(added, c.name, hash);
+    return { ...c, hash, seenOn: seen[c.name] ?? [], added: entry ? { as: entry.as, parameters: entry.parameters, ...placeOf(ws, entry) } : null };
+  });
 }
 
 /** Clickable screenshots, if this prototype has them. */

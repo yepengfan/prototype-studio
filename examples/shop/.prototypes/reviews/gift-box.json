@@ -1,0 +1,29 @@
+{
+  "history": [
+    {
+      "type": "review",
+      "at": "2027-01-01T22:01:59.380Z",
+      "revision": "25ecf2104d36251f",
+      "verdict": "changes",
+      "comments": [
+        {
+          "page": "+QuantityStepper",
+          "text": "When the box is full, + just stops working. Say why, right there."
+        }
+      ]
+    },
+    {
+      "type": "revision",
+      "at": "2027-01-01T22:02:03.626Z",
+      "revision": "54ffba3d35e9e957",
+      "note": "A line below the buttons now says why the amount cannot go higher, for example that the box is full."
+    },
+    {
+      "type": "review",
+      "at": "2027-01-01T22:02:03.674Z",
+      "revision": "54ffba3d35e9e957",
+      "verdict": "approved",
+      "comments": []
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { componentPlace } from "../../lib/components.mjs";
 import { UserError, listFiles, prototypeDir, readSystem, revisionOf, systemDir, toPosix } from "../../lib/workspace.mjs";
 import { sourcesOf } from "./inventory.mjs";
 import { aliasesFor, libraryOf, matchPattern, stylesOf } from "./resolve.mjs";
@@ -112,6 +113,8 @@ function writeEntry(/** @type {Workspace} */ ws, /** @type {Prototype} */ info, 
     // Name the folders: Tailwind does not look into dot folders or outside the root by itself.
     css.push(...[prototypeDir(ws, info.id), dir, ...(system.library ? [systemDir(ws, system.library)] : []), ...sourcesOf(ws, system).dirs].map((source) => `@source ${from(source)};`));
   const setups = [system, libraryOf(ws, system)].flatMap((s) => (s?.setup ? [path.resolve(systemDir(ws, s.id), s.setup)] : []));
+  const components = (info.components ?? []).map(({ name }) => ({ name, ...componentPlace(ws, info, name) }));
+  for (const { name, main, samples } of components) if (!main || !samples) throw new UserError(`The new component "${name}" is not complete. Run: check ${info.id}`);
   fs.writeFileSync(path.join(root, "styles.css"), `${css.join("\n")}\n`);
   fs.writeFileSync(
     path.join(root, "main.js"),
@@ -120,7 +123,8 @@ function writeEntry(/** @type {Workspace} */ ws, /** @type {Prototype} */ info, 
       ...setups.map((setup, i) => `import { Provider as P${i} } from ${from(setup)};`),
       `import { mount } from "@prototype/runtime";`,
       `import flow from ${from(flow)};`,
-      `mount(flow, [${setups.map((_, i) => `P${i}`).join(", ")}]);`,
+      ...components.flatMap(({ name, main, samples }, i) => [`import { ${name} as C${i} } from ${from(main ?? "")};`, `import S${i} from ${from(samples ?? "")};`]),
+      `mount(flow, [${setups.map((_, i) => `P${i}`).join(", ")}], [${components.map(({ name }, i) => `{ name: "${name}", component: C${i}, samples: S${i} }`).join(", ")}]);`,
     ].join("\n"),
   );
   // React Native lays out with flex, so its root must fill the viewport.

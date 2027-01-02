@@ -1,0 +1,29 @@
+/* As wide as its buttons. A long reason breaks into lines below them and moves nothing. */
+.field {
+  display: inline-grid;
+  justify-self: start;
+  gap: 4px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.step {
+  width: 44px;
+  padding: 0;
+  font-size: 1.2em;
+}
+.value {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: center;
+}
+.note {
+  width: 0;
+  min-width: 100%;
+  text-align: center;
+  color: var(--shop-warning);
+  font-size: var(--shop-text-small);
+}

@@ -7,8 +7,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { askFirst, describeFound, readChoice, saveChoice, unconfirmed } from "./lib/choices.mjs";
+import { describeKnown } from "./lib/components.mjs";
+import { describeHandover, recordAdded } from "./lib/handover.mjs";
 import { addAnswer } from "./lib/questions.mjs";
-import { advice, describe } from "./lib/report.mjs";
+import { advice, describe, toHandOver } from "./lib/report.mjs";
 import { readHistory, resubmit, statusOf } from "./lib/reviews.mjs";
 import { startCollection } from "./lib/server.mjs";
 import { markTold, requestsOf, stopWaiting, waitForNews } from "./lib/waiting.mjs";
@@ -33,7 +35,7 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
                                    Real components and style variables, or the parameters of some
   create <id> --name <text> --platform web|mobile|swiftui|swiftui-mac --system <system>
   check <id> [--static | --light]  Check components, build, walk the flow, take screenshots
-                                   --static: components only. --light: SwiftUI in light mode only,
+                                   --static: no walk, no screenshots. --light: SwiftUI in light mode only,
                                    for the Mac in a small window.
                                    Only a full check puts a prototype in the collection.
   open <id>                        Open a checked iPhone or Mac prototype for real on this Mac, when the user asks.
@@ -45,6 +47,9 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
   answer <id> <question> --text <text> [--suggest <text>]
                                    Answer a question on the page, and propose a change if the screen is unclear
   resubmit <id> --note <text>      Return a revised prototype to the user for review
+  handover <id>                    What to propose to the project after the user approved a prototype with new components
+  handover <id> --added <Name> [--as <NameInTheProject>] [--file <path>]
+                                   Record that one of them is in the project's code now. It is looked up there
   storage [--clean]                Space used by the SwiftUI simulators, build files and kept apps, or remove them.
                                    Only simulators this skill made are ever changed or removed
   storage --adopt <id>             Hand a simulator from version 0.3.3 or older to the skill, when the user says so`;
@@ -68,6 +73,9 @@ const OPTIONS = /** @type {const} */ ({
   none: { type: "boolean" },
   clean: { type: "boolean" },
   adopt: { type: "string" },
+  added: { type: "string" },
+  as: { type: "string" },
+  file: { type: "string" },
   static: { type: "boolean" },
   light: { type: "boolean" },
   foreground: { type: "boolean" },
@@ -167,7 +175,11 @@ const commands = {
 
   async components() {
     const id = requireArg(args[0], "design system");
-    console.log(await runnerFor(readSystem(ws, id).platform).describeComponents(ws, id, args.slice(1), values.all));
+    const { platform } = readSystem(ws, id);
+    console.log(await runnerFor(platform).describeComponents(ws, id, args.slice(1), values.all));
+    // So that nobody invents one that another prototype already has.
+    const known = args.length > 1 ? "" : describeKnown(ws, platform);
+    if (known) console.log(`\n${known}`);
   },
 
   create() {
@@ -279,7 +291,7 @@ const commands = {
       }[result.end]);
     console.log("The user sent something. If you are woken when a background command ends, start wait again first, so you also hear what comes next.\n");
     for (const { id, requests } of result.news) console.log(`${describe(ws, id, requests)}\n`);
-    console.log(advice(result.news.flatMap((n) => n.requests)));
+    console.log(advice(result.news.flatMap((n) => n.requests), toHandOver(ws, result.news.map((n) => n.id))));
     markTold(ws, result.news);
   },
 
@@ -288,10 +300,11 @@ const commands = {
     const found = ids
       .map((id) => ({ id, requests: requestsOf(readHistory(ws, id)).filter(({ entry }) => !("verdict" in entry) || entry.verdict === "changes") }))
       .filter(({ requests }) => args[0] || requests.length);
-    if (!found.length) return console.log("Nothing needs changes, and no question is open.");
+    const waiting = toHandOver(ws, ids);
+    if (!found.length) return console.log(["Nothing needs changes, and no question is open.", ...waiting].join("\n"));
     // The whole history of what needs changes, or of the one prototype asked for.
     for (const { id, requests } of found) console.log(`${describe(ws, id, args[0] ? undefined : requests)}\n`);
-    console.log(advice(found.flatMap((f) => f.requests)));
+    console.log(advice(found.flatMap((f) => f.requests), waiting));
     markTold(ws, found);
   },
 
@@ -300,6 +313,14 @@ const commands = {
     const question = requireArg(args[1], "question, such as q1");
     addAnswer(ws, id, question, values);
     console.log(`The answer to ${question} is on the page of "${id}".`);
+  },
+
+  async handover() {
+    const id = requireArg(args[0], "prototype id");
+    if (values.added === undefined) {
+      console.log(await describeHandover(ws, id));
+      markTold(ws, [{ id, requests: requestsOf(readHistory(ws, id)).filter(({ entry }) => "verdict" in entry) }]);
+    } else console.log(await recordAdded(ws, id, { added: values.added, as: values.as, file: values.file }));
   },
 
   resubmit() {

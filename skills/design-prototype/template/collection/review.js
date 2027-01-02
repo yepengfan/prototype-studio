@@ -4,6 +4,7 @@
 import { h, sync } from "./dom.js";
 import { t } from "./strings.js";
 import { createPicker, describeTarget, dropMissing, toSend } from "./target.js";
+import { approvalNote, notProposed } from "./components.js";
 import { createTell } from "./tell.js";
 
 const isVerdict = (entry) => entry.type === "review" || entry.type === "revision";
@@ -51,6 +52,8 @@ export function createReview(api, current, viewed, look) {
   const drafts = h("ul", { className: "comments drafts" });
   const changes = h("button", { className: "button warn", onclick: () => submit("changes") }, t.requestChanges);
   const approve = h("button", { className: "button primary", onclick: () => submit("approved") }, t.approve);
+  /** What an approval starts, said before the user clicks. */
+  const starts = h("div", { className: "starts", id: "starts" });
   const status = h("p", { className: "message", role: "status" });
   const tell = createTell();
   const list = h("div", {});
@@ -102,9 +105,10 @@ export function createReview(api, current, viewed, look) {
   function draw() {
     const p = current();
     if (verdicts().length !== messageAt) message = "";
-    if (!p.live && !picked && !draft.text.trim()) {
+    if (!picked && !draft.text.trim()) {
       const { page, state } = viewed();
-      Object.assign(draft, { page, state: state ?? "" });
+      // A running prototype moves by itself, so there a page is only meant when the user picks it. A component is opened on purpose.
+      Object.assign(draft, !p.live || page.startsWith("+") ? { page, state: state ?? "" } : { page: "", state: "" });
     }
     dropMissing(p, draft, "");
     for (const c of draft.comments) dropMissing(p, c, null);
@@ -112,20 +116,29 @@ export function createReview(api, current, viewed, look) {
 
     working.hidden = p.checked;
     changes.disabled = approve.disabled = sending || !p.checked;
+    const note = approvalNote(p);
+    starts.hidden = !note;
+    sync(starts, [p.components, p.status], () => note ?? []);
+    if (note) approve.setAttribute("aria-describedby", "starts");
     drafts.hidden = !draft.comments.length;
-    sync(drafts, [draft.comments, p.pages], () => draft.comments.map((c, i) => {
+    sync(drafts, [draft.comments, p.pages, p.components], () => draft.comments.map((c, i) => {
       const item = comment(c);
       item.append(h("button", { className: "link", onclick: () => (draft.comments.splice(i, 1), saveDraft(), draw()) }, t.remove));
       return item;
     }));
     status.classList.toggle("bad", failed);
     sync(status, message, () => message);
-    if (p.status !== "changes") tell.draw("");
+    const waiting = notProposed(p).length > 0;
+    if (p.status === "approved" && waiting) {
+      if (p.told) tell.draw(t.moveTold);
+      else if (api.listening()) tell.draw(t.moveTelling);
+      else tell.draw(t.moveSaved, t.moveText(p.name));
+    } else if (p.status !== "changes") tell.draw("");
     else if (p.told) tell.draw(t.changesTold);
     else if (api.listening()) tell.draw(t.changesTelling);
     else tell.draw(t.changesSaved, t.changesText(p.name));
 
-    sync(list, [verdicts(), p.pages], () => {
+    sync(list, [verdicts(), p.pages, p.components], () => {
       if (!verdicts().length) return h("p", { className: "muted" }, t.noHistory);
       return h("ol", { className: "history" }, verdicts().reverse().map((entry) =>
         h("li", { className: entry.type === "revision" ? "revision" : entry.verdict },
@@ -145,6 +158,7 @@ export function createReview(api, current, viewed, look) {
       const { page, state } = viewed();
       shelve({ page, state: state ?? "" });
     } }, `+ ${t.add}`),
+    starts,
     h("div", { className: "verdicts" }, changes, approve),
     status,
     tell.root,

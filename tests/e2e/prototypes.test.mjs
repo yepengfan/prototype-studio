@@ -30,8 +30,11 @@ const write = (/** @type {string} */ file, /** @type {string} */ text) => {
 before(async () => {
   // Start from committed sources; keep node_modules when reusing a folder.
   const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "examples/shop"], { cwd: repo, encoding: "utf8" }).trim().split("\n");
-  for (const id of [...PROTOTYPES, "reviews", "bad", "tailwind3"]) fs.rmSync(path.join(project, ".prototypes", id), { recursive: true, force: true });
+  // The prototypes around the new component have a test of their own: components.test.mjs.
+  const OTHER = ["gift-box", "shelf-count", "components.json", "reviews"];
+  for (const id of [...PROTOTYPES, ...OTHER, "bad", "tailwind3"]) fs.rmSync(path.join(project, ".prototypes", id), { recursive: true, force: true });
   for (const file of files) {
+    if (OTHER.some((name) => file.startsWith(`examples/shop/.prototypes/${name}`))) continue;
     const target = path.join(project, path.relative("examples/shop", file));
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(path.join(repo, file), target);
@@ -68,7 +71,7 @@ describe("design-prototype", { concurrency: true }, () => {
     });
     test("the project's own components, props and variables", async () => {
       const { out } = await proto("components", "project");
-      assert.match(out, /"~\/components": ActionButton, Panel, StockTag, TextField/);
+      assert.match(out, /"~\/components": ActionButton, Panel, QuantityStepper, StockTag, TextField/);
       assert.match(out, /--shop-accent: #1f6b4a/);
       assert.match((await proto("components", "project", "ActionButton")).out, /tone\?: "primary" \| "quiet" \| "warning"/);
     });
@@ -248,6 +251,22 @@ export const Home = () => <Panel title="Restock">${body}</Panel>;`;
       const outside = git("status", "--porcelain").split("\n").filter((line) => line && !line.includes(".prototypes/") && !line.includes("package-lock.json"));
       assert.deepEqual(outside, []);
       if (shots) for (const id of PROTOTYPES) fs.cpSync(path.join(project, ".prototypes", id, "screens"), path.join(shots, id), { recursive: true });
+    });
+
+    test("a new component on mobile: React Native Paper's provider lies around the samples", async () => {
+      write("dots/prototype.json", JSON.stringify({ id: "dots", name: "Dots", platform: "mobile", system: "paper", pages: [{ id: "home", title: "Home", howTo: ["Tap a dot"] }], flow: [], missing: [], components: [{ name: "DotRating", title: "Dot rating", why: "Paper has nothing to rate with.", closest: "IconButton", howTo: ["Tap a dot to rate"] }] }));
+      write("dots/flow.tsx", 'import { defineFlow } from "@prototype/runtime";\nimport { Home } from "./home";\nexport default defineFlow({ start: "home", pages: { home: Home } });\n');
+      write("dots/home.tsx", 'import { useState } from "react";\nimport { View } from "react-native";\nimport { DotRating } from "./components/DotRating/DotRating";\nexport function Home() {\n  const [value, setValue] = useState(2);\n  return <View style={{ flex: 1, padding: 16 }}><DotRating label="Service" value={value} onChange={setValue} /></View>;\n}\n');
+      write("dots/components/DotRating/DotRating.tsx", 'import { View } from "react-native";\nimport { IconButton } from "react-native-paper";\nexport function DotRating({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {\n  return <View style={{ flexDirection: "row" }}>{[1, 2, 3].map((n) => <IconButton key={n} icon={n <= value ? "circle" : "circle-outline"} accessibilityLabel={`${label}: ${n} of 3`} onPress={() => onChange(n)} />)}</View>;\n}\n');
+      write("dots/components/DotRating/DotRating.samples.tsx", 'import { Sample } from "@prototype/runtime";\nimport { DotRating } from "./DotRating";\nexport default function Samples() {\n  return <><Sample title="Empty"><DotRating label="A" value={0} onChange={() => {}} /></Sample><Sample title="Full"><DotRating label="B" value={3} onChange={() => {}} /></Sample></>;\n}\n');
+      write("dots/walk.mjs", 'export default async function walk({ page }) {\n  await page.getByLabel("Service: 3 of 3").click();\n}\n');
+      const { code, out } = await proto("check", "dots");
+      const shot = path.join(project, ".prototypes/dots/screens/phone/+DotRating.png");
+      // As high as the two samples, and not as high as the phone.
+      const height = fs.existsSync(shot) ? fs.readFileSync(shot).readUInt32BE(20) / 2 : 0;
+      fs.rmSync(path.join(project, ".prototypes/dots"), { recursive: true, force: true });
+      assert.equal(code, 0, out);
+      assert.ok(height > 150 && height < 400, `${height} points`);
     });
 
     test("a broken walk fails and keeps the previous screenshots", async () => {

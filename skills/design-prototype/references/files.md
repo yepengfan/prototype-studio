@@ -4,6 +4,7 @@
 .prototypes/
   <id>/              one prototype (commit)
   reviews/<id>.json  the user's comments and questions, your notes and answers, append-only (commit)
+  components.json    which new components are in the project, written by handover (commit)
   systems/<id>/      design system setup, and the user's choice of components (commit)
   runtime/           preview runtime, refreshed by the skill (commit)
   package.json       tooling and public design systems (commit, with its lock file)
@@ -11,6 +12,7 @@
   node_modules/, .cache/   ignored by .prototypes/.gitignore
 ```
 
+- "(commit)" marks what belongs in the repository, so that everybody sees the same prototypes and decisions. The skill never commits. Do it the way the project handles its other files, or leave it to the user.
 - The leading dot keeps the folder out of the project's own build: TypeScript's `include` globs and most tools skip dot folders. If a linter or test runner in the project still picks it up, tell the user; do not change their config yourself.
 - After a fresh clone, any command that needs the packages installs them again.
 - A prototype appears in the collection after its first passing `check`. If its files change after an approval, it goes back to waiting for review.
