@@ -113,21 +113,21 @@ There is no approval for a single component. The approval of the prototype cover
 handover <id>
 ```
 
-It works only for a prototype that is approved and unchanged since, and prints per component: its files and parameters, the samples, where it is used, what the user said about it and what was answered, and where the project keeps its components if the skill knows it. It writes nothing to the project.
+It works only for a prototype that is approved and unchanged since, and prints per component: its files and parameters, the samples, the pictures the user approved, where it is used, what the user said about it and what was answered, and where the project keeps its components if the skill knows it. It writes nothing to the project.
 
 **This is the one exception to "never change business code for a prototype", and it is exactly this wide:** you may add the components that `handover` prints to the project, with what they need to work where the project keeps its components: an export, a translation, a preview or story, tests. You may not put them on a page of the product, and change no other component.
 
-1. Follow the project: its instructions for agents, names, folders, styles, tests and checks. Rewrite what does not fit. What the user approved is how it looks and behaves; that stays.
+1. Follow the project: its instructions for agents, names, folders, styles, tests and checks. Rewrite what does not fit. What the user approved is how it looks and behaves; that stays. Compare yours with the pictures of the samples, in a preview or a story if the project has them.
 2. Leave the prototype as it is, or its approval is gone.
 3. Propose the change in the project's usual way, normally a pull request of its own. If you find no such habit, ask the user how they want it. Never merge it yourself.
-4. Record each one, as soon as its code is in the project's folder, and put `.prototypes/components.json` into the same pull request:
+4. Record each one, as soon as its code is in the project's folder. Put the files that this changes, which it prints, into the same pull request. If the project has its prototypes in the repository, the prototype and its review belong there, too:
 
 ```sh
 handover <id> --added WeekGrid                                # found by its name
 handover <id> --added WeekGrid --as WeekTimeline --file Sources/UI/WeekTimeline.swift
 ```
 
-Nothing is guessed from a name: a component counts as added only when you record it. The command looks whether the code is really there, says which parameters changed on the way, and allows prototypes to use it. The approval was the user's yes, so do not run `confirm` for it.
+Nothing is guessed from a name: a component counts as added only when you record it. The command looks whether the code is really there and the package builds with it (in SwiftUI with Xcode), says which parameters changed on the way, and allows prototypes to use it. The approval was the user's yes, so do not run `confirm` for it.
 
 The page then says what this computer knows: that it was added on a branch but is not in the main one yet, and "In the project" only once it is on the main branch. If the pull request is refused, it says that the component is not in the project. Do not propose it again unless the user asks.
 

@@ -7,6 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { addReview } from "../../skills/design-prototype/scripts/lib/reviews.mjs";
+import { revisionOf, workspaceAt } from "../../skills/design-prototype/scripts/lib/workspace.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const cli = path.join(repo, "skills/design-prototype/scripts/proto.mjs");
@@ -67,5 +69,29 @@ describe("SwiftUI: dragging and a new component", { skip: !xcode && "needs a Mac
       assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)].map((n, i) => Math.abs(n - size[i] * 1.5) <= 2), [true, true], `${set}: ${size}, ${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`);
     }
     assert.ok(sheets[2].size[1] > sheets[0].size[1] * 1.2, "larger text makes the samples higher");
+  });
+
+  test("after the approval it goes into the project's package, and counts only once that builds", async () => {
+    const ws = workspaceAt(project);
+    addReview(ws, "shelf", { verdict: "approved", revision: revisionOf(ws, "shelf"), comments: [] });
+    const told = await proto("handover", "shelf");
+    assert.equal(told.code, 0, told.out);
+    for (const text of [/Used on: [^\n]+\(also: [^\n]+\)/, /screens\/large\/\+TimeBar\.png/, /are in: Packages\/GardenKit/]) assert.match(told.out, text);
+
+    const target = path.join(project, "Packages/GardenKit/Sources/GardenKit/TimeBar.swift");
+    const moved = fs.readFileSync(path.join(project, ".prototypes/shelf/Components/TimeBar/TimeBar.swift"), "utf8").replace("struct TimeBar: View {", "public struct TimeBar: View {").replace("    var body:", "    public init(title: String, hours: Range<Int>, start: Int, onMove: @escaping (Int) -> Void) { (self.title, self.hours, self.start, self.onMove) = (title, hours, start, onMove) }\n\n    public var body:");
+    fs.writeFileSync(target, moved.replace("import SwiftUI\n", "import SwiftUI\nimport NoSuchKit\n"));
+    const broken = await proto("handover", "shelf", "--added", "TimeBar");
+    assert.equal(broken.code, 2, broken.out);
+    assert.match(broken.out, /NoSuchKit[\s\S]*"TimeBar" was not recorded/);
+    assert.equal(fs.existsSync(path.join(project, ".prototypes/components.json")), false);
+
+    fs.writeFileSync(target, moved);
+    const { code, out } = await proto("handover", "shelf", "--added", "TimeBar");
+    assert.equal(code, 0, out);
+    assert.match(out, /in Packages\/GardenKit\/Sources\/GardenKit\/TimeBar\.swift/);
+    assert.match(out, /Prototypes may use it from now on/);
+    assert.match(out, /Changed, for the same pull request: \.prototypes\/components\.json, \.prototypes\/systems\/project\/choice\.json/);
+    assert.doesNotMatch(out, /parameters changed/);
   });
 });

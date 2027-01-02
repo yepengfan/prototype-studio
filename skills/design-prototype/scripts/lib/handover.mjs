@@ -8,7 +8,7 @@ import { allowApproved } from "./choices.mjs";
 import { componentPlace, hashOf, isHere, knownComponents, readSeen, saveAdded } from "./components.mjs";
 import { threadsOf } from "./questions.mjs";
 import { readHistory, statusOf, verdictsOf } from "./reviews.mjs";
-import { UserError, isInside, listFiles, listSystems, readPrototype, revisionOf, systemDir, toPosix, viewId } from "./workspace.mjs";
+import { UserError, isInside, listFiles, listSystems, prototypeDir, readPrototype, revisionOf, systemDir, toPosix, viewId } from "./workspace.mjs";
 
 /**
  * @typedef {import("./workspace.mjs").Workspace} Workspace
@@ -53,7 +53,9 @@ export async function describeHandover(/** @type {Workspace} */ ws, /** @type {s
     lines.push(`  Parameters: ${(await runner.parametersOf(ws, info.system, place.main ?? "", c.name))?.join("; ") || "could not be read"}`);
     lines.push("  Files that go to the project:", ...place.files.map((f) => `    ${relative(f)}`));
     lines.push(`  Samples, for the project's own previews, stories or tests if it has such: ${relative(place.samples ?? "")}`);
-    lines.push(`  Used on: ${seen[c.name]?.join(", ") ?? "unknown"}`);
+    lines.push(`  Used on: ${placesOf(info, seen[c.name] ?? []) || "unknown"}`);
+    const pictures = picturesOf(ws, id, viewId(c.name));
+    if (pictures.length) lines.push("  What the user approved, to compare yours with:", ...pictures.map((f) => `    ${relative(f)}`));
     const said = saidAbout(history, viewId(c.name));
     if (said.length) lines.push("  What the user said about it:", ...said.map((s) => `    ${s.replaceAll("\n", "\n      ")}`));
     for (const other of known.filter((k) => k.id !== id && k.component.name === c.name)) {
@@ -73,10 +75,28 @@ export async function describeHandover(/** @type {Workspace} */ ws, /** @type {s
     "- Leave the prototype as it is, or its approval is gone.",
     "- Use the project's usual way to propose a change. If you find none, ask the user how they want it. Never merge it yourself.",
     "",
-    "When the code is in the project's folder, also before the pull request is merged, record it, one by one, and put .prototypes/components.json into the same pull request:",
+    "When the code is in the project's folder, also before the pull request is merged, record it, one by one. This builds or reads the project's components, changes files in .prototypes/ and says which; they belong into the same pull request:",
     `  handover ${id} --added <Name> [--as <NameInTheProject>] [--file <path>]`,
   );
   return lines.join("\n");
+}
+
+/** "Set the water (also: Turned to more)": pages and states as the user knows them. */
+function placesOf(/** @type {Prototype} */ info, /** @type {string[]} */ images) {
+  return info.pages
+    .flatMap((page) => {
+      const states = images.flatMap((image) => (image.startsWith(`${page.id}--`) ? [page.states?.find((s) => s.id === image.slice(page.id.length + 2))?.title ?? image] : []));
+      if (!states.length && !images.includes(page.id)) return [];
+      return [`${page.title}${states.length ? ` (${images.includes(page.id) ? "also" : "only"}: ${states.join(", ")})` : ""}`];
+    })
+    .join("; ");
+}
+
+/** The pictures of its samples, one in each look. */
+function picturesOf(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @type {string} */ view) {
+  const screens = path.join(prototypeDir(ws, id), "screens");
+  if (!fs.existsSync(screens)) return [];
+  return fs.readdirSync(screens).sort().flatMap((set) => [".png", ".avif"].map((kind) => path.join(screens, set, view + kind)).filter((file) => fs.existsSync(file)));
 }
 
 /** Comments and conversations about one component, in the order they came. */
@@ -115,22 +135,34 @@ export async function recordAdded(ws, id, { added: name, as = name, file }) {
   const before = await runner.parametersOf(ws, info.system, componentPlace(ws, info, name).main ?? "", name);
   const after = await runner.parametersOf(ws, info.system, found, as);
   const parameters = before && after ? compareParameters(before, after) : undefined;
+  // First look whether the project builds with it: what does not is not in the project yet.
+  const system = listSystems(ws).find((s) => s.kind === "project" && s.platform === info.platform);
+  let components;
+  try {
+    components = system && (await runner.findComponents(ws, system.id)).components;
+  } catch (error) {
+    if (error instanceof UserError) throw new UserError(`${error.message}\n"${name}" was not recorded. Fix this first, then run the command again.`);
+    throw error;
+  }
+  const files = [path.join(ws.dir, "components.json")];
   saveAdded(ws, { name, prototype: id, hash: hashOf(ws, info, name), as, file: relative(found), ...(parameters ? { parameters } : {}), at: new Date().toISOString() });
   const lines = [`Recorded: "${name}" is in the project's code${as === name ? "" : ` as "${as}"`}, in ${relative(found)}. The page says where it is, also that it is not merged yet, and the approval stays as it is.`];
   if (!before || !after) lines.push("Its parameters could not be read, so nothing is said about whether they changed.");
   else if (parameters) lines.push(`Its parameters changed on the way: ${parameters}. The page says so too.`);
 
   // The approval was the user's yes, so `confirm` does not ask for it again.
-  const system = listSystems(ws).find((s) => s.kind === "project" && s.platform === info.platform);
-  if (!system) lines.push(`Prototypes cannot use it yet: this project's own components are not set up for ${info.platform}. Run: find --platform ${info.platform}`);
+  if (!system || !components) lines.push(`Prototypes cannot use it yet: this project's own components are not set up for ${info.platform}. Run: find --platform ${info.platform}`);
   else {
-    const { components } = await runner.findComponents(ws, system.id);
     const usable = components.find((c) => c.name === as || c.name === `${as}@${relative(/** @type {string} */ (found))}`);
     if (!usable) lines.push(`Prototypes cannot use it from there yet: "find ${system.id}" does not see it. ${swift ? "Only public components of a local Swift package can be used." : "Is it exported, and in one of the folders that find names?"}`);
     else if (usable.problem) lines.push(`Prototypes cannot use it from there: ${usable.problem}.`);
-    else if (allowApproved(ws, system, usable.name)) lines.push(`Prototypes may use it from now on (system "${system.id}"). The approval was the user's yes, so do not ask again.`);
+    else if (allowApproved(ws, system, usable.name)) {
+      files.push(path.join(systemDir(ws, system.id), "choice.json"));
+      lines.push(`Prototypes may use it from now on (system "${system.id}"). The approval was the user's yes, so do not ask again.`);
+    }
     else lines.push(`The user has not chosen components of "${system.id}" yet. Run: find ${system.id}`);
   }
+  lines.push(`Changed, for the same pull request: ${files.filter((f) => fs.existsSync(f)).map(relative).join(", ")}. If this project has its prototypes in the repository, the prototype and its review belong there, too: .prototypes/${id}, .prototypes/reviews/${id}.json`);
   return lines.join("\n");
 }
 

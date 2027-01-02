@@ -246,6 +246,7 @@ export function Home() {
       assert.match(await ok("components", "project"), /New components in other prototypes[\s\S]*QuantityStepper \(Quantity stepper\), approved: \.prototypes\/gift-box\/components\/QuantityStepper/);
       const handover = await ok("handover", "gift-box");
       for (const text of [/Parameters: label: string; value: number; min\?: number; max\?: number; note\?: string; onChange: \(value: number\) => void/, /QuantityStepper\.module\.css/, /Call the last sample shorter/, /You answered: No, only with the buttons/, /are in: src\/components/, /only add the components above/i]) assert.match(handover, text);
+      assert.match(handover, /Used on: Fill the box \(also: [^)]+\)\n {2}What the user approved[^\n]*\n {4}\.prototypes\/gift-box\/screens\/desktop\/\+QuantityStepper\.png/);
       assert.doesNotMatch(handover.split("Files that go")[1].split("Samples")[0], /samples/);
       await news();
       await page.getByText("Your agent has been told. Next, it proposes").waitFor();
