@@ -82,3 +82,32 @@ export function readInterface(/** @type {Target} */ target, /** @type {string} *
   const file = target.interfaces.map((name) => path.join(dir, `${name}.swiftinterface`)).find((candidate) => fs.existsSync(candidate));
   return { dir, text: file ? fs.readFileSync(file, "utf8") : null };
 }
+
+/**
+ * What code is built for, for reading its `#if`. Apple's SDKs say which modules there are. A name that no SDK
+ * of this Xcode has can still come from somewhere else, so that stays open.
+ * @param {string} platform @param {string} arch @param {string[]} [built]  Modules of the project's own packages.
+ * @returns {Promise<import("./source.mjs").Setting>}
+ */
+export async function settingFor(platform, arch, built = []) {
+  const target = targetOf(platform);
+  const sdk = (await must("xcrun", ["--sdk", target.sdk, "--show-sdk-path"])).trim();
+  const has = (/** @type {string} */ root, /** @type {string} */ module) => {
+    const modules = path.join(root, `System/Library/Frameworks/${module}.framework/Modules`);
+    if (fs.existsSync(path.join(root, `usr/lib/swift/${module}.swiftmodule`))) return true;
+    // Some are there for another kind of app only.
+    const swift = path.join(modules, `${module}.swiftmodule`);
+    return fs.existsSync(swift) ? target.interfaces.some((name) => fs.existsSync(path.join(swift, `${name}.swiftinterface`))) : fs.existsSync(path.join(modules, "module.modulemap"));
+  };
+  // .../Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
+  const platforms = path.resolve(sdk, "../../../..");
+  const everySdk = () => fs.readdirSync(platforms).filter((name) => name.endsWith(".platform")).flatMap((name) => {
+    const dir = path.join(platforms, name, "Developer/SDKs");
+    return fs.existsSync(dir) ? fs.readdirSync(dir).map((each) => path.join(dir, each)) : [];
+  });
+  return {
+    os: target.os,
+    arch,
+    canImport: (module) => built.includes(module) || has(sdk, module) || (everySdk().some((other) => fs.existsSync(path.join(other, `System/Library/Frameworks/${module}.framework`))) ? false : null),
+  };
+}

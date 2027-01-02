@@ -30,7 +30,7 @@ describe("SwiftUI: dragging and a new component", { skip: !xcode && "needs a Mac
     }
   });
   after(async () => {
-    await proto("storage", "--clean");
+    await proto("storage", "--clean", "--shared");
     fs.rmSync(root, { recursive: true, force: true });
   });
 

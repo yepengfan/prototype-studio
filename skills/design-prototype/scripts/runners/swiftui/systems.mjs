@@ -3,8 +3,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { TEMPLATE_DIR, UserError, isInside, listFiles, listSystems, prepareWorkspace, prototypeDir, readSystem, systemDir, toPosix, writeJson } from "../../lib/workspace.mjs";
-import { askFirst, changesSince, chosenNames, readChoice, unconfirmed } from "../../lib/choices.mjs";
+import { changesSince, chosenNames, notChosen, onlyToLook, readChoice, unconfirmed } from "../../lib/choices.mjs";
 import { describeOwn, findInPackages, packageDirs, readPackage } from "./packages.mjs";
+import { componentsUse } from "./build.mjs";
 import { isMac } from "./platforms.mjs";
 import { appleSdk, describeApple, describeAppleList } from "./sdk.mjs";
 import { requireXcode, unavailable } from "./tools.mjs";
@@ -46,7 +47,7 @@ export async function addSystem(/** @type {Workspace} */ ws, /** @type {string} 
   if (kind === "project") {
     const dirs = options.dir?.length ? options.dir.map((/** @type {string} */ d) => folder(ws, d)) : packageDirs(ws);
     if (!dirs.length) throw new UserError(`No Swift package in ${ws.project}. Only public components of a local Swift package can be used; those in an app target cannot. Use Apple's components instead: add-system apple${isMac(platform) ? ` --platform ${platform}` : ""}`);
-    system = { ...system, name: `${path.basename(ws.project)} components`, kind: "project", sources: dirs.map((/** @type {string} */ d) => ({ dir: toPosix(path.relative(dir, d)) })), confirm: true };
+    system = { ...system, name: await nameOf(dirs), kind: "project", sources: dirs.map((/** @type {string} */ d) => ({ dir: toPosix(path.relative(dir, d)) })), confirm: true };
     if (options.refresh && fs.existsSync(file)) {
       const { discovered: _discovered, ...old } = readSystem(ws, id);
       system = { ...old, sources: system.sources };
@@ -63,6 +64,13 @@ export async function addSystem(/** @type {Workspace} */ ws, /** @type {string} 
   return id;
 }
 
+/** After the packages and not after the folder, which has another name in every worktree. */
+async function nameOf(/** @type {string[]} */ dirs) {
+  const packages = await Promise.all(dirs.map((dir) => readPackage(fs.realpathSync(dir))));
+  const names = [...new Set((packages.some((p) => p.products.length) ? packages.filter((p) => p.products.length) : packages).map((p) => p.name))].sort();
+  return names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more packages` : `${names.join(", ").replace(/, ([^,]+)$/, " and $1")} components`;
+}
+
 function folder(/** @type {Workspace} */ ws, /** @type {string} */ dir) {
   const full = path.resolve(ws.project, dir);
   if (!isInside(ws.project, full) || !fs.existsSync(path.join(full, "Package.swift"))) throw new UserError(`No Swift package in this project at ${dir}. Name the folder that holds Package.swift.`);
@@ -73,7 +81,7 @@ export async function findComponents(/** @type {Workspace} */ ws, /** @type {str
   const system = readSystem(ws, id);
   requireXcode(system.platform);
   const { components, notes } = await findInPackages(ws, system);
-  return { components, notes };
+  return { components, notes, left: componentsUse(ws, system) };
 }
 
 export async function describeComponents(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @type {string[]} */ names, all = false) {
@@ -81,24 +89,28 @@ export async function describeComponents(/** @type {Workspace} */ ws, /** @type 
   requireXcode(system.platform);
   const sdk = await appleSdk(system.platform);
   const own = system.kind === "project" ? await findInPackages(ws, system) : null;
-  if (own && unconfirmed(ws, system)) throw new UserError(askFirst(id));
-  const chosen = own && chosenNames(ws, system);
+  const open = Boolean(own && unconfirmed(ws, system));
+  // Before the choice, everything that could be used is there to be looked at.
+  const chosen = own && !open ? chosenNames(ws, system) : null;
 
-  if (names.length)
-    return names
+  if (names.length) {
+    const shown = names
       .map((name) => {
         const component = own?.components.find((c) => c.name === name);
-        if (component && chosen && !chosen.has(name)) return `${name}: ${component.impossible ? `the project has it, but it cannot be used: ${component.problem}` : `NOT CHOSEN by the user. Ask, then: confirm ${id} ${name}`}.`;
-        return (own?.inventory && describeOwn(own.inventory, name)) ?? describeApple(sdk, name.replace(/^\./, ""), all) ?? `${name}: NOT IN THIS SYSTEM. Record it under "missing" if the flow needs it.`;
+        if (component?.impossible) return `${name}: the project has it, but it cannot be used: ${component.problem}.`;
+        if (!component && own?.widgets.some((w) => w.name === name)) return `${name}: a widget. The system draws it outside the app, so no page can hold one. Use the view inside it, if the project offers that.`;
+        return (component && chosen && !chosen.has(name) ? `${notChosen(id, name)}\n` : "") + ((component && own?.inventory && describeOwn(own.inventory, component)) ?? describeApple(sdk, name.replace(/^\./, ""), all) ?? `${name}: NOT IN THIS SYSTEM. Record it under "missing" if the flow needs it.`);
       })
       .join("\n\n");
+    return open ? `${onlyToLook(id)}\n\n${shown}` : shown;
+  }
 
   const usable = own?.components.filter((c) => (chosen ? chosen.has(c.name) : !c.problem)) ?? [];
   return [
     ...(own
       ? [
-          `${system.name}, chosen by the user: ${usable.length}. Use these first.`,
-          ...usable.map((c) => `  ${c.name}${c.params}  (${c.from})${c.needs ? `\n      needs ${c.needs}` : ""}`),
+          open ? `${onlyToLook(id)}\n\n${system.name}, not chosen yet: ${usable.length}` : `${system.name}, chosen by the user: ${usable.length}. Use these first.`,
+          ...usable.map((c) => `  ${c.name}${c.params}  (${c.from})${c.needs ? `\n      needs ${c.needs}` : ""}${c.hint ? `\n      ${c.hint}` : ""}`),
           ...(own.inventory?.helpers.length ? ["", "Public helpers in the same packages:", ...own.inventory.helpers.slice(0, 40).map((h) => `  ${h}`)] : []),
           ...(own.notes.length ? ["", ...own.notes] : []),
           changesSince(own.components, readChoice(ws, id), id),

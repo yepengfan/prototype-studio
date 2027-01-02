@@ -15,13 +15,13 @@ Public npm systems are installed into `.prototypes/node_modules`, not into the p
 
 ## The project's own components
 
-1. **Find.** `find --platform <platform>` looks for folders named `components`, `ui` or `design-system`, or for local Swift packages, and sets up the system `project`. Repeat `--dir <folder>` to name the folders yourself: those with reusable components, not the whole app. It prints what can be used with its parameters, and what cannot with the reason: not public, needs the app's data, network or login, needs a framework's server.
-2. **Confirm once.** Show the user this list and let them choose. `confirm project ActionButton Panel` or `confirm project --all` saves the choice in `.prototypes/systems/project/choice.json`; commit it. The check then refuses the others.
-3. **Use** the project's own first. On SwiftUI, Apple's components fill the gaps. On web and mobile, the user can choose a public library for that: set it up, then `confirm project --library shadcn`. Its components are imported from `@library/...`, as `components project` shows. What neither has and the flow needs is a [new component](new-components.md).
+1. **Find.** `find --platform <platform>` looks for folders named `components`, `ui` or `design-system`, or for local Swift packages, and sets up a system called `project-<platform>`, such as `project-web`. One from version 0.4.0 or older keeps its name, often just `project`; use the name that `find` prints. Repeat `--dir <folder>` to name the folders yourself: those with reusable components, not the whole app. It prints what can be used with its parameters, and what cannot with the reason: not public, needs the app's data, network or login, needs a framework's server. Shapes, modifiers and views inside other views are only counted; `--all` names them, too.
+2. **Confirm once.** Show the user this list and let them choose. `components project-web ActionButton` shows the parameters, also before the choice, so that you can explain the list; building with it is refused until then. `confirm project-web ActionButton Panel` or `confirm project-web --all` saves the choice in `.prototypes/systems/project-web/choice.json`; commit it. The check then refuses the others.
+3. **Use** the project's own first. On SwiftUI, Apple's components fill the gaps. On web and mobile, the user can choose a public library for that: set it up, then `confirm project-web --library shadcn`. Its components are imported from `@library/...`, as `components project-web` shows. What neither has and the flow needs is a [new component](new-components.md).
 
-The parameters are read from the source every time. After a change in the project, `find project`, `components project` and `check` report components that are new, which need the user's yes, and chosen ones that are gone. `confirm project NewOne` adds one, `--remove OldOne` takes one away, `--none` leaves all new ones out.
+The parameters are read from the source every time. After a change in the project, `find <system>`, `components <system>` and `check` report components that are new, which need the user's yes, and chosen ones that are gone. `confirm <system> NewOne` adds one, `--remove OldOne` takes one away, `--none` leaves all new ones out.
 
-The reasons are found by reading the code, so they can be wrong. On web and mobile a flagged component can still be chosen by name if the user wants it. A project set up before version 0.2.0 keeps working without a choice: every component may be used until the user makes one.
+The reasons are found by reading the code, so they can be wrong. A component that needs something can still be chosen by name if the user wants it; one that is not public cannot. A project set up before version 0.2.0 keeps working without a choice: every component may be used until the user makes one.
 
 **From iPhone to Mac.** A design system belongs to one platform. A Mac prototype cannot use `apple`: run `add-system apple --platform swiftui-mac`, which makes `apple-mac` with a `Setup.swift` of its own. Do not copy the iPhone's `Setup.swift` over as it is. UIKit does not exist on the Mac, so `UIColor`, `UIFont` and `Color(.systemBackground)` do not compile there: write a colour as `Color(red: 0.12, green: 0.42, blue: 0.29)`, or use what works on both, such as `Color.accentColor`, `.primary` and `.background`. The same goes for the pages.
 
@@ -52,6 +52,7 @@ Then open `system.json` and `setup.tsx`: add the library's stylesheet to `styles
 - `paths`, `tsconfig`: import aliases.
 - `setup`: module exporting `Provider`, wrapped around every page. For SwiftUI, a file with `struct Setup`.
 - `library`: the public system that fills the gaps of the project's own.
+- `name`: for the user. It comes from the package, never from the folder, so it is the same in every git worktree.
 - `confirm`, `discovered`: written by `find`; leave them alone.
 
 ## Notes on specific systems

@@ -142,6 +142,8 @@ export function tryLock(name, wait = false) {
   });
 }
 
+export const inWords = (/** @type {number} */ size) => (size < 100 ? `${Math.ceil(size)} MB` : `${(size / 1000).toFixed(1)} GB`);
+
 /** Size of files and folders on disk, in megabytes. */
 export function megabytes(/** @type {string} */ file) {
   if (!fs.existsSync(file)) return 0;

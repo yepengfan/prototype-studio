@@ -210,20 +210,27 @@ export const Home = () => <Panel title="Restock">${body}</Panel>;`;
       for (const dir of [folder, link, router]) fs.rmSync(dir, { recursive: true });
       fs.rmSync(path.join(project, ".prototypes/systems/feed"), { recursive: true });
       assert.match(out, /Can be used in prototypes: 5\n/, out);
-      assert.match(out, /\n {2}needs its framework's server or router \(next\/link\): Nav\n/, out);
+      assert.match(out, /\n {2}1: needs its framework's server or router \(next\/link\)\n {4}src\/feed: Nav\n/, out);
       assert.match(out, /Menu\n +needs a router \(wouter\)/, out);
       assert.doesNotMatch(out, /(Card|Gap|Title|Badge)\b.*\n +needs/, out);
-      assert.match(out, /\n {2}needs the app's data, network or login \(fetch\): Crumbs, Feed\n/);
+      assert.match(out, /\n {2}2: needs the app's data, network or login \(fetch\)\n {4}src\/feed: Crumbs, Feed\n/);
     });
 
     test("found with their parameters, and refused until the user chose", async () => {
       const { out } = await proto("find", "own");
       assert.match(out, /ActionButton {2}children\?, tone\?/);
       assert.match(out, /Show the user this list/);
+      // To explain the list to the user, its parameters can be read. Using them has to wait.
+      const look = await proto("components", "own", "ActionButton");
+      assert.equal(look.code, 0, look.out);
+      assert.match(look.out, /^The user has not chosen yet, so this is only for explaining[^\n]*\n\nActionButton [\s\S]*tone\?: "primary"/);
+      assert.match((await proto("components", "own")).out, /"~\/components": ActionButton, [^\n]*StockTag/);
+      assert.match((await proto("check", "mixed", "--static")).out, /not-confirmed|has not chosen/);
       const early = await proto("create", "early", "--platform", "web", "--system", "own");
       assert.equal(early.code, 2);
       assert.match(early.out, /has not chosen/);
       assert.match((await proto("confirm", "own", "ActionButton", "Panel")).out, /may use 2: ActionButton, Panel/);
+      assert.match((await proto("components", "own", "StockTag")).out, /^StockTag: NOT CHOSEN by the user, so only to look at[^\n]*confirm own StockTag\nStockTag [\s\S]*level/);
     });
 
     test("the project's own first, then the chosen library, and nothing else", async () => {

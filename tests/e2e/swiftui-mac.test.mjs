@@ -23,7 +23,7 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
   const work = path.join(project, ".prototypes");
   const home = path.join(root, "home");
   // Reached through a link, as on a Mac whose caches lie on another disk.
-  // With a simulator name of its own: storage --clean at the end would remove the one that everybody uses.
+  // With a simulator name of its own: storage --clean --shared at the end would remove the one that everybody uses.
   const env = { ...process.env, PROTO_SWIFTUI_HOME: path.join(root, "linked-home"), PROTO_SIMULATOR_NAME: `design-prototype (mac test ${process.pid})` };
   /** Watches for dialogs of macOS from the first test to the last. @type {import("node:child_process").ChildProcessByStdio<import("node:stream").Writable, null, null>} */
   let guard;
@@ -80,7 +80,7 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     await once(guard, "exit");
     const { systemDialogs, samples } = JSON.parse(fs.readFileSync(path.join(root, "dialogs.json"), "utf8"));
     console.log(`dialogs of macOS during all tests: ${systemDialogs.length}, looked ${samples} times`);
-    await proto("storage", "--clean");
+    await proto("storage", "--clean", "--shared");
     const left = copies();
     fs.rmSync(root, { recursive: true, force: true });
     assert.deepEqual(left, [], "a prototype is still running");
@@ -248,6 +248,8 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
     };
     // Declares iPhone only, but nothing in it is.
     add("PlainKit", ".iOS(.v18)", "import SwiftUI\n\npublic struct PriceTag: View {\n    let price: Int\n    public init(price: Int) { self.price = price }\n    public var body: some View { Text(verbatim: \"Price \\(price)\") }\n}\n");
+    // What the compiler lists: models that are optional, not public or only for one platform, widgets and Live Activities.
+    fs.copyFileSync(path.join(fixtures, "Kinds.swift"), path.join(project, "Packages/PlainKit/Sources/PlainKit/Kinds.swift"));
     add("DeskKit", ".macOS(.v15)", "import AppKit\nimport SwiftUI\n\npublic struct Gauge2: NSViewRepresentable {\n    public init() {}\n    public func makeNSView(context: Context) -> NSLevelIndicator { NSLevelIndicator() }\n    public func updateNSView(_ view: NSLevelIndicator, context: Context) {}\n}\n");
     add("TouchKit", ".iOS(.v18)", "import SwiftUI\nimport UIKit\n\npublic struct TouchCard: View {\n    public init() {}\n    public var body: some View { Color(uiColor: UIColor.systemBackground) }\n}\n");
     try {
@@ -256,8 +258,20 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
       assert.match(out, /PriceTag/);
       assert.match(out, /Gauge2/);
       assert.match(out, /TouchKit[^\n]*its code needs UIKit, so it works on iPhone only/);
-      assert.equal((await proto("confirm", "project", "--all")).code, 0);
-      const made = await proto("create", "shop", "--name", "Shop", "--platform", "swiftui-mac", "--system", "project");
+      assert.match(out, /only for a Live Activity or a Lock Screen widget[^\n]*\n {4}PlainKit: PriceLive\n/);
+      assert.match(out, /Widgets are left out: PriceWidget \(PlainKit\)\./);
+      assert.match(out, /DockPanel\(\)\n +needs DockModel in the environment\n/);
+      assert.match(out, /needs Tide in the environment, which is not public[^\n]*\n {4}PlainKit: TidePanel\n/);
+      assert.doesNotMatch(out, /OnlyPhone|PhoneModel/);
+      assert.match(out, /This took \d+ seconds\. It keeps [\d.]+ [MG]B of build files/);
+      const { name } = JSON.parse(read("systems/project-swiftui-mac/system.json"));
+      assert.equal(name, "DeskKit, PlainKit and TouchKit components");
+      // Looking is possible before the choice, and using is not.
+      const look = await proto("components", "project-swiftui-mac", "PriceTag", "OptionalPanel", "PriceWidget");
+      assert.match(look.out, /^The user has not chosen yet[\s\S]*PriceTag\(price: Int\)[\s\S]*Works without Tide in the environment[\s\S]*PriceWidget: a widget/);
+      assert.match((await proto("create", "early", "--platform", "swiftui-mac", "--system", "project-swiftui-mac")).out, /has not chosen/);
+      assert.equal((await proto("confirm", "project-swiftui-mac", "--all")).code, 0);
+      const made = await proto("create", "shop", "--name", "Shop", "--platform", "swiftui-mac", "--system", "project-swiftui-mac");
       assert.equal(made.code, 0, made.out);
       const page = path.join(work, "shop/Pages/HomePage.swift");
       fs.writeFileSync(page, 'import PlainKit\nimport SwiftUI\n\nstruct HomePage: View {\n    var body: some View { PriceTag(price: 5).prototypePage("home") }\n}\n');
@@ -268,7 +282,7 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
       assert.equal(bad.code, 1, bad.out);
       assert.match(bad.out, /The project has the package TouchKit, but it cannot be used here: its code needs UIKit/);
     } finally {
-      for (const at of ["shop", "systems/project"]) fs.rmSync(path.join(work, at), { recursive: true, force: true });
+      for (const at of ["shop", "systems/project-swiftui-mac"]) fs.rmSync(path.join(work, at), { recursive: true, force: true });
       fs.rmSync(path.join(project, "Packages"), { recursive: true, force: true });
     }
   });
@@ -281,8 +295,8 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
       assert.equal(found.code, 0, found.out);
       // Not with --all: find says that it needs the network.
       assert.match(found.out, /network or login[\s\S]*Nosy|Nosy[\s\S]*network or login/);
-      assert.equal((await proto("confirm", "project", "Nosy")).code, 0);
-      const made = await proto("create", "nosy", "--name", "Nosy", "--platform", "swiftui-mac", "--system", "project");
+      assert.equal((await proto("confirm", "project-swiftui-mac", "Nosy")).code, 0);
+      const made = await proto("create", "nosy", "--name", "Nosy", "--platform", "swiftui-mac", "--system", "project-swiftui-mac");
       assert.equal(made.code, 0, made.out);
       const page = path.join(work, "nosy/Pages/HomePage.swift");
       fs.writeFileSync(page, 'import NosyKit\nimport SwiftUI\n\nstruct HomePage: View {\n    var body: some View { Nosy().frame(minWidth: 300, minHeight: 200).prototypePage("home") }\n}\n');
@@ -296,7 +310,7 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
       assert.match(named.out, /HomePage\.swift:7 {2}not-in-a-walk: This makes macOS ask the user for a permission/);
       assert.match(named.out, /HomePage\.swift:8 {2}not-in-a-walk: The print panel belongs to macOS/);
     } finally {
-      for (const at of ["nosy", "systems/project"]) fs.rmSync(path.join(work, at), { recursive: true, force: true });
+      for (const at of ["nosy", "systems/project-swiftui-mac"]) fs.rmSync(path.join(work, at), { recursive: true, force: true });
       fs.rmSync(path.join(project, "Packages"), { recursive: true, force: true });
     }
   });

@@ -9,10 +9,8 @@ import { IPHONE, MAC } from "./platforms.mjs";
 import { NAME, adoptSimulator, removeSimulator, simulatorUse } from "./simulator.mjs";
 import { parametersIn } from "./source.mjs";
 import { addSystem, create, describeComponents, discoverSystems, findComponents, prepare, setLibrary } from "./systems.mjs";
-import { HOME, unavailable } from "./tools.mjs";
+import { HOME, inWords as size, unavailable } from "./tools.mjs";
 import { walk } from "./walk.mjs";
-
-const size = (/** @type {number} */ megabytes) => (megabytes < 100 ? `${Math.ceil(megabytes)} MB` : `${(megabytes / 1000).toFixed(1)} GB`);
 
 const both = (/** @type {string} */ platform) => ({
   platforms: [platform],
@@ -38,22 +36,28 @@ export const iphone = {
   open: openIphone,
   cannotOpen: () => (process.platform === "darwin" ? null : "not-mac"),
   storage: {
-    async use() {
-      if (unavailable()) return [];
-      const [simulator, builds, apps] = [await simulatorUse(), buildUse(), openUse(IPHONE)];
-      return [
-        `${simulator.count > 1 ? `${simulator.count} simulators` : "Simulator"} "${NAME}": ${simulator.count ? size(simulator.size) : "not created"}`,
-        ...(simulator.opening.count ? [`Simulator "${simulator.opening.name}" for "Open the app": ${size(simulator.opening.size)}`] : []),
-        ...(apps.count ? [`iPhone prototypes kept for "Open the app": ${apps.count}, ${size(apps.size)}`] : []),
-        ...simulator.others.map((other) => `Left alone, because nothing shows that this skill made it: the simulator ${other}`),
-        `Build files of ${builds.count} recent checks: ${size(builds.size)} in ${HOME}`,
-      ];
+    async use(ws) {
+      if (unavailable()) return { own: [], shared: [] };
+      const [simulator, builds, apps] = [await simulatorUse(), buildUse(ws), openUse(ws, IPHONE)];
+      return {
+        own: [
+          ...(builds.own.count ? [`Build files of checks and component lists (${builds.own.count}): ${size(builds.own.size)} in ${HOME}`] : []),
+          ...(apps.own.count ? [`iPhone prototypes kept for "Open the app": ${apps.own.count}, ${size(apps.own.size)}`] : []),
+        ],
+        shared: [
+          ...(simulator.count ? [`${simulator.count > 1 ? `${simulator.count} simulators` : "Simulator"} "${NAME}", for every iPhone check: ${size(simulator.size)}`] : []),
+          ...(simulator.opening.count ? [`Simulator "${simulator.opening.name}", for "Open the app": ${size(simulator.opening.size)}`] : []),
+          ...(builds.others.count ? [`Build files of other projects (${builds.others.count}): ${size(builds.others.size)}`] : []),
+          ...(apps.others.count ? [`iPhone prototypes of other projects kept for "Open the app": ${apps.others.count}, ${size(apps.others.size)}`] : []),
+        ],
+        alone: simulator.others,
+      };
     },
-    async clean() {
+    async clean(ws, shared) {
       if (unavailable()) return;
-      const kept = await removeBuilds();
-      removeOpen(IPHONE);
-      const busy = await removeSimulator();
+      const kept = await removeBuilds(ws, shared);
+      removeOpen(ws, IPHONE, shared);
+      const busy = shared ? await removeSimulator() : [];
       if (kept.length) console.log(`Kept, because a check is using them: ${kept.join(", ")}`);
       if (busy.length) console.log(`Kept, because a prototype is open in it: the simulator ${busy.join(", ")}. Close its window and try again.`);
     },
@@ -69,12 +73,15 @@ export const mac = {
   open: openMac,
   cannotOpen: () => (process.platform === "darwin" ? null : "not-mac"),
   storage: {
-    async use() {
-      const { count, size: used } = openUse(MAC);
-      return count ? [`Mac prototypes kept for "Open the app": ${count}, ${size(used)}`] : [];
+    async use(ws) {
+      const { own, others } = openUse(ws, MAC);
+      return {
+        own: own.count ? [`Mac prototypes kept for "Open the app": ${own.count}, ${size(own.size)}`] : [],
+        shared: others.count ? [`Mac prototypes of other projects kept for "Open the app": ${others.count}, ${size(others.size)}`] : [],
+      };
     },
-    async clean() {
-      const busy = removeOpen(MAC);
+    async clean(ws, shared) {
+      const busy = removeOpen(ws, MAC, shared);
       if (busy.length) console.log(`Kept, because they are open: ${busy.join(", ")}`);
     },
   },

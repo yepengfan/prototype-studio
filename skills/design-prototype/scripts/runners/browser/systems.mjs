@@ -2,7 +2,7 @@
 // that says where the real components are and how to load their styles.
 import fs from "node:fs";
 import path from "node:path";
-import { UserError, isInside, listFiles, listSystems, readSystem, systemDir, toPosix, writeJson } from "../../lib/workspace.mjs";
+import { UserError, folderName, isInside, listFiles, listSystems, readSystem, systemDir, toPosix, writeJson } from "../../lib/workspace.mjs";
 import { tailwindVersion } from "./build.mjs";
 import { npmInstall, packageDir, prepare, run } from "./tooling.mjs";
 import { hostTsconfig } from "./resolve.mjs";
@@ -27,6 +27,13 @@ export function Provider({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 `;
+
+/** As its package.json says, without the scope of an organisation. */
+function projectName(/** @type {Workspace} */ ws) {
+  const file = path.join(ws.project, "package.json");
+  const name = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).name : undefined;
+  return (typeof name === "string" && name.split("/").at(-1)) || folderName(ws);
+}
 
 function hostDependencies(/** @type {Workspace} */ ws) {
   const file = path.join(ws.project, "package.json");
@@ -220,7 +227,7 @@ function addProject(/** @type {Workspace} */ ws, /** @type {string} */ id, /** @
   const styles = options.style?.length ? options.style.map((/** @type {string} */ s) => path.resolve(ws.project, s)) : globalStyles(ws.project);
   for (const style of styles) if (!fs.existsSync(style)) throw new UserError(`No such stylesheet: ${style}`);
   save(ws, id, {
-    name: options.name ?? `${path.basename(ws.project)} components`,
+    name: options.name ?? `${projectName(ws)} components`,
     platform: options.platform,
     kind: "project",
     sources,

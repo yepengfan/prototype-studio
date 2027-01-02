@@ -60,6 +60,13 @@ export function workspaceAt(/** @type {string} */ project) {
   return { project: path.dirname(dir), dir, cache: path.join(dir, ".cache") };
 }
 
+/** The folder's name, or for a git worktree that of the repository's main folder: a worktree can be called anything. */
+export function folderName(/** @type {Workspace} */ ws) {
+  const git = path.join(ws.project, ".git");
+  const main = fs.statSync(git, { throwIfNoEntry: false })?.isFile() ? /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/]/.exec(fs.readFileSync(git, "utf8"))?.[1] : undefined;
+  return path.basename(main ?? ws.project);
+}
+
 export function assertId(/** @type {string} */ id) {
   if (!ID.test(id) || RESERVED.has(id))
     throw new UserError(`Invalid id "${id}". Use lowercase letters, digits and dashes (not: ${[...RESERVED].join(", ")}).`);
@@ -272,6 +279,27 @@ export function markChecked(/** @type {Workspace} */ ws, /** @type {string} */ i
 }
 
 // ---- Design systems ----
+
+/**
+ * The id of the system with the project's own components for a platform. One that is there keeps its id, whatever it
+ * is: up to version 0.4.0 the first was called "project" and only the next had its platform in the name. Prototypes
+ * can be in a repository without their system; then it gets the id they use.
+ */
+export function projectSystem(/** @type {Workspace} */ ws, /** @type {string} */ platform) {
+  const systems = listSystems(ws);
+  const own = systems.find((s) => s.kind === "project" && s.platform === platform);
+  if (own) return own.id;
+  const used = listPrototypeIds(ws).flatMap((id) => {
+    try {
+      const info = readPrototype(ws, id);
+      return info.platform === platform && /^project(-|$)/.test(info.system) && !systems.some((s) => s.id === info.system) ? [info.system] : [];
+    } catch {
+      // A broken one has its say when it is checked.
+      return [];
+    }
+  });
+  return used[0] ?? `project-${platform}`;
+}
 
 export const systemDir = (/** @type {Workspace} */ ws, /** @type {string} */ id) => path.join(ws.dir, "systems", assertId(id));
 
