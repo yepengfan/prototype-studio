@@ -33,7 +33,11 @@ export function packageDirs(/** @type {Workspace} */ ws) {
 }
 
 /** What its Package.swift calls it, also when Swift cannot read that file. The folder can have any name. */
-const nameIn = (/** @type {string} */ dir) => /\bPackage\s*\(\s*name\s*:\s*"([^"\\]+)"/.exec(fs.readFileSync(path.join(dir, "Package.swift"), "utf8"))?.[1];
+const nameIn = (/** @type {string} */ dir) => {
+  const file = path.join(dir, "Package.swift");
+  // A package that another one needs can be missing, such as a submodule that is not checked out.
+  return fs.existsSync(file) ? /\bPackage\s*\(\s*name\s*:\s*"([^"\\]+)"/.exec(fs.readFileSync(file, "utf8"))?.[1] : undefined;
+};
 
 /** @type {Map<string, Promise<Package>>} */
 const manifests = new Map();

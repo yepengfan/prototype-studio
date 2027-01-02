@@ -2,9 +2,15 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** Blank out comments and string contents, keeping every line and column. */
+/**
+ * Blank out comments and string contents, keeping every line and column. Of the quotes, only those around a
+ * string stay: one inside would pair with the next string when the result is read like this again.
+ */
 export function codeOnly(/** @type {string} */ text) {
-  return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"/g, (part) => part.replace(/[^\n"]/g, " "));
+  return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"/g, (part) => {
+    const quotes = /^(?:"""|"|)/.exec(part)?.[0] ?? "";
+    return quotes + part.slice(quotes.length, part.length - quotes.length).replace(/[^\n]/g, " ") + quotes;
+  });
 }
 
 export const lineAt = (/** @type {string} */ text, /** @type {number} */ index) => text.slice(0, index).split("\n").length;
