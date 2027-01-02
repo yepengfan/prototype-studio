@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { changesSince, compare, describeFound, readChoice, saveChoice, unconfirmed } from "../skills/design-prototype/scripts/lib/choices.mjs";
+import { allowApproved, changesSince, compare, describeFound, readChoice, saveChoice, unconfirmed } from "../skills/design-prototype/scripts/lib/choices.mjs";
 import { addReview, readHistory, statusOf } from "../skills/design-prototype/scripts/lib/reviews.mjs";
 import { folderName, listSystems, markChecked, projectSystem, readPrototype, readSystem, revisionOf, workspaceAt, writeJson } from "../skills/design-prototype/scripts/lib/workspace.mjs";
 import { describeOwn, inventory, markLive, readPackage } from "../skills/design-prototype/scripts/runners/swiftui/packages.mjs";
@@ -366,6 +366,28 @@ test("a choice made now names everything it could have been about", (t) => {
   older(ws, "project", "swiftui");
   const freed = { name: "SyncPanel", from: "import OrchardKit", params: "()", unblocked: true };
   assert.deepEqual(saveChoice(ws, readSystem(ws, "project"), [{ name: "BasketRow", from: "import OrchardKit", params: "()" }, freed], { names: ["SyncPanel"] }).use, ["BasketRow", "SyncPanel"]);
+});
+
+test("a component that older versions held back is new for a choice made now, and not for theirs", (t) => {
+  const ws = makeWorkspace(t);
+  older(ws, "project", "swiftui");
+  const system = readSystem(ws, "project");
+  const basket = { name: "BasketRow", from: "import OrchardKit", params: "()" };
+  // With a service inside an #if for the other platform.
+  const freed = { name: "SyncPanel", from: "import OrchardKit", params: "()", unblocked: true };
+  const asked = () => [/^New in the project[^\n]*: SyncPanel\./m.test(changesSince([basket, freed], readChoice(ws, "project"), "project")), /\[new\] +SyncPanel/.test(describeFound(system, [basket, freed], readChoice(ws, "project")))];
+
+  assert.deepEqual(asked(), [false, false], "their list said that it cannot be used");
+  // A component from an approved prototype is added without asking about the others, so it stays their choice.
+  allowApproved(ws, system, "YieldChart");
+  assert.deepEqual(asked(), [false, false]);
+
+  saveChoice(ws, system, [basket], { names: ["BasketRow"] });
+  assert.deepEqual(asked(), [true, true], "the project added it after the choice");
+  allowApproved(ws, system, "YieldChart");
+  assert.deepEqual(asked(), [true, true]);
+  saveChoice(ws, system, [basket, freed], { names: [], none: true });
+  assert.deepEqual(asked(), [false, false], "the user was asked");
 });
 
 // ---- The files of the skill ----

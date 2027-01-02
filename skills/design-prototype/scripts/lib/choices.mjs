@@ -3,7 +3,8 @@
 // compared with the source every time, because the source keeps changing.
 import fs from "node:fs";
 import path from "node:path";
-import { UserError, systemDir, writeJson } from "./workspace.mjs";
+import { fileURLToPath } from "node:url";
+import { UserError, skillVersion, systemDir, writeJson } from "./workspace.mjs";
 
 /**
  * @typedef {import("./workspace.mjs").Workspace} Workspace
@@ -15,9 +16,10 @@ import { UserError, systemDir, writeJson } from "./workspace.mjs";
  * }} Component  `needs` can be supplied in the setup file; `problem` is why it cannot be used alone; `hint` is for the user to weigh.
  *   `place`: its module or folder. `part`: what it is if it is no component by itself, such as a shape. `condition`: the #if it
  *   depends on, when that cannot be decided. `unblocked`: versions up to 0.4.0 said that it cannot be used.
- * @typedef {{ at: string, use: string[], leave: string[] }} Choice
+ * @typedef {{ at: string, version?: string, use: string[], leave: string[] }} Choice  `version`: of the skill that saved it. Up to 0.4.0 none is there.
  */
 
+const VERSION = skillVersion(fileURLToPath(new URL("../../", import.meta.url)));
 const choiceFile = (/** @type {Workspace} */ ws, /** @type {string} */ id) => path.join(systemDir(ws, id), "choice.json");
 
 /** @returns {Choice | null} */
@@ -57,8 +59,8 @@ export function compare(found, choice) {
     usable,
     // A chosen component that needs something is the user's call, so it is not repeated as unusable.
     unusable: found.filter((c) => c.problem && !choice?.use.includes(c.name)),
-    // One that an older version held back is not new, so the user is not asked about it.
-    added: choice ? usable.filter((c) => !known.has(c.name) && !c.unblocked) : [],
+    // A choice from an older version does not name what that version held back. It is not new, so the user is not asked about it.
+    added: choice ? usable.filter((c) => !known.has(c.name) && (choice.version || !c.unblocked)) : [],
     removed: (choice?.use ?? []).filter((name) => !names.has(name)),
   };
 }
@@ -92,7 +94,7 @@ export function saveChoice(ws, system, found, { names, all = false, none = false
   for (const name of remove) use.delete(name);
   const sorted = [...use].sort();
   const leave = usable.map((c) => c.name).filter((name) => !use.has(name)).sort();
-  writeJson(choiceFile(ws, system.id), { at: new Date().toISOString(), use: sorted, leave });
+  writeJson(choiceFile(ws, system.id), { at: new Date().toISOString(), version: VERSION, use: sorted, leave });
   return { use: sorted, leave };
 }
 
