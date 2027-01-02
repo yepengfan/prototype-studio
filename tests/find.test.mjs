@@ -9,8 +9,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { changesSince, compare, describeFound, readChoice, saveChoice, unconfirmed } from "../skills/design-prototype/scripts/lib/choices.mjs";
 import { addReview, readHistory, statusOf } from "../skills/design-prototype/scripts/lib/reviews.mjs";
 import { folderName, listSystems, markChecked, projectSystem, readPrototype, readSystem, revisionOf, workspaceAt, writeJson } from "../skills/design-prototype/scripts/lib/workspace.mjs";
-import { describeOwn, inventory, markLive } from "../skills/design-prototype/scripts/runners/swiftui/packages.mjs";
+import { describeOwn, inventory, markLive, readPackage } from "../skills/design-prototype/scripts/runners/swiftui/packages.mjs";
 import { codeFor, codeOnly, holds, structsIn } from "../skills/design-prototype/scripts/runners/swiftui/source.mjs";
+import { inWords, megabytes } from "../skills/design-prototype/scripts/runners/swiftui/tools.mjs";
 import { info, makeWorkspace } from "./helpers.mjs";
 
 /** @typedef {import("../skills/design-prototype/scripts/runners/swiftui/source.mjs").Setting} Setting */
@@ -379,4 +380,50 @@ test("no file of the skill has a whitespace error, which would fail a project th
 test("comments and strings say nothing about conditions", () => {
   assert.equal(codeFor('let a = "#if os(macOS)" // #else\n/*\n#if os(macOS)\n*/\nstruct A: View {}\n', phone).code.includes("struct A"), true);
   assert.equal(codeOnly("x").length, 1);
+});
+
+test("a quote inside a string or a comment does not hide the code after it", (t) => {
+  const code = String.raw`
+public struct QuotePanel: View {
+    var body: some View { Button("Say \"hi") { print("x") } } // 5" wide
+    @Environment(HarvestStore.self) var store
+    func load() { _ = URLSession.shared }
+}
+public struct AlarmPanel: View {
+    @Environment(AlarmModel.self) var alarm
+}
+public final class HarvestStore {}
+public final class AlarmModel {
+    func greet() { if true { say("Say \"hi") { print("x") } } }
+    func ask() { UNUserNotificationCenter.current() }
+}
+`;
+  const found = compiled(t, code, [
+    { name: "QuotePanel", is: VIEW, reads: [["store", "HarvestStore"]] },
+    { name: "AlarmPanel", is: VIEW, reads: [["alarm", "AlarmModel"]] },
+    { name: "HarvestStore", ...MODEL },
+    { name: "AlarmModel", ...MODEL },
+  ]);
+  assert.equal(found.of("QuotePanel").needs, "HarvestStore in the environment");
+  assert.match(found.of("QuotePanel").problem ?? "", /login \(URLSession\)/);
+  assert.match(found.of("AlarmPanel").problem ?? "", /which uses UNUserNotificationCenter/);
+  const clean = codeOnly(code);
+  assert.equal(codeOnly(clean), clean, "cleaning twice changes nothing");
+  assert.deepEqual(clean.split("\n").map((line) => line.length), code.split("\n").map((line) => line.length));
+});
+
+test("a package that is not there is a reason and does not stop the search", async (t) => {
+  const { project } = makeWorkspace(t);
+  const found = await readPackage(path.join(project, "SharedUI"));
+  assert.equal(found.name, "SharedUI");
+  assert.match(found.problem ?? "", /^its Package\.swift cannot be read \(/);
+});
+
+test("many small folders are not counted as nothing", { skip: process.platform === "win32" }, (t) => {
+  const { project } = makeWorkspace(t);
+  const file = path.join(project, "app");
+  fs.writeFileSync(file, "x".repeat(400 * 1024));
+  const size = megabytes(file);
+  assert.ok(size > 0.3 && size < 0.5, `${size} MB`);
+  assert.equal(inWords(size), "1 MB");
 });
