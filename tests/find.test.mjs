@@ -211,6 +211,33 @@ public struct FeedPanel: View { func load() { _ = URLSession.shared } }
   assert.match(describeFound(/** @type {any} */ ({ name: "Kit", platform: "swiftui", id: "project" }), onPhone.components, choice), /\[left out\] SyncPanel/);
 });
 
+test("a need is certain when one use of it is, whatever the others depend on", (t) => {
+  const code = `
+public struct TwoPanel: View {
+    #if ORCHARD_BETA
+    func ask() { _ = CNContactStore() }
+    #endif
+    func load() { _ = URLSession.shared }
+}
+public struct TwicePanel: View {
+    #if ORCHARD_BETA
+    var early: some View { FeedPanel() }
+    #endif
+    var body: some View { FeedPanel() }
+}
+public struct RoundaboutPanel: View {
+    #if ORCHARD_BETA
+    var early: some View { FramePanel() }
+    #endif
+    var body: some View { FeedPanel() }
+}
+public struct FramePanel: View { var body: some View { FeedPanel() } }
+public struct FeedPanel: View { func load() { _ = URLSession.shared } }
+`;
+  const found = compiled(t, code, ["TwoPanel", "TwicePanel", "RoundaboutPanel", "FramePanel", "FeedPanel"].map((name) => ({ name, is: VIEW })));
+  for (const name of ["TwoPanel", "TwicePanel", "RoundaboutPanel"]) assert.match(found.of(name).problem ?? `only: ${found.of(name).hint}`, /login \(URLSession\)/, name);
+});
+
 test("of two components with one name, the same one has the short name as in older choices", () => {
   const symbol = (/** @type {string} */ module) => ({ id: `s:${module}.Row`, module, accessLevel: "public", kind: { identifier: "swift.struct" }, pathComponents: ["Row"], declarationFragments: [] });
   const is = (/** @type {string} */ module, /** @type {string} */ targetFallback) => ({ kind: "conformsTo", source: `s:${module}.Row`, targetFallback });

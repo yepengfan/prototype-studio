@@ -160,7 +160,7 @@ export const usablePackages = (/** @type {Package[]} */ packages) => packages.fi
 const COMPONENT = /^SwiftUI(?:Core)?\.(View|ViewModifier|\w+Style)$/;
 const WIDGET = /^(?:SwiftUI|WidgetKit)\.(?:Control)?Widget$/;
 /** App services a view may reach for by itself. */
-const SERVICES = /\b(URLSession|EKEventStore|CNContactStore|CLLocationManager|PHPhotoLibrary|HKHealthStore|CKContainer|ASAuthorizationController|LAContext|UNUserNotificationCenter|Keychain\w*)\b/;
+const SERVICES = /\b(URLSession|EKEventStore|CNContactStore|CLLocationManager|PHPhotoLibrary|HKHealthStore|CKContainer|ASAuthorizationController|LAContext|UNUserNotificationCenter|Keychain\w*)\b/g;
 /** The same for a model that a view is given, with everything else that makes the system ask for a permission. */
 const MODEL_SERVICES = new RegExp(`${SERVICES.source}|\\b(CLLocationUpdate|AVCaptureDevice|AVAudioApplication|SFSpeechRecognizer|CBCentralManager|ATTrackingManager|CMPedometer|CMMotionActivityManager|MPMediaLibrary|NWBrowser|NWConnection|NWListener)\\b`);
 /** What only a Live Activity has. */
@@ -325,11 +325,11 @@ export function inventory(symbols, relations, modules, setting) {
       return type ? [{ type: type.spelling, id: type.preciseIdentifier, optional: /\?\s*(\{[^}]*\})?\s*$/.test(text) }] : [];
     });
 
-  const calls = [...bodies.keys()].map((name) => ({ name, pattern: new RegExp(`\\b${name.split(".").at(-1)}\\s*[({]`) }));
-  /** The views some code makes, with the place. Read once: many views share the ones inside them. @type {Map<string, { name: string, index: number }[]>} */
+  const calls = [...bodies.keys()].map((name) => ({ name, pattern: new RegExp(`\\b${name.split(".").at(-1)}\\s*[({]`, "g") }));
+  /** The views some code makes, with every place. Read once: many views share the ones inside them. @type {Map<string, { name: string, places: number[] }[]>} */
   const made = new Map();
   const viewsMadeIn = (/** @type {string} */ code) => {
-    const known = made.get(code) ?? calls.map(({ name, pattern }) => ({ name, index: code.search(pattern) })).filter(({ index }) => index >= 0);
+    const known = made.get(code) ?? calls.map(({ name, pattern }) => ({ name, places: [...code.matchAll(pattern)].map((m) => m.index) })).filter(({ places }) => places.length);
     made.set(code, known);
     return known;
   };
@@ -341,23 +341,27 @@ export function inventory(symbols, relations, modules, setting) {
     const optional = new Set();
     /** @type {Map<string, string>} */
     const services = new Map();
-    const seen = new Set();
+    /** With the condition each was seen under: a use that is certain counts more than one that is not. @type {Map<string, string>} */
+    const seen = new Map();
     /** `givers`: the code of the views around it that give a model to what is inside. `condition`: what it depends on that it is used at all. */
     const visit = (/** @type {string} */ current, /** @type {string[]} */ givers = [], condition = "") => {
-      if (seen.has(current)) return;
-      seen.add(current);
+      if (seen.has(current) && (condition || !seen.get(current))) return;
+      seen.set(current, condition);
       const body = bodies.get(current);
       const code = (all ? body?.all : body?.code) ?? "";
-      const when = (/** @type {number} */ index) => condition || (!all && body?.unsure.find((u) => index >= u.from && index < u.to)?.condition) || "";
+      const unsureAt = (/** @type {number} */ index) => (!all && body?.unsure.find((u) => index >= u.from && index < u.to)?.condition) || "";
+      const when = (/** @type {number[]} */ places) => condition || (places.some((index) => !unsureAt(index)) ? "" : unsureAt(places[0]));
       for (const { type, id, optional: maybe } of modelsOf(current)) {
         if (maybe) optional.add(type);
         else if (!givers.some((giver) => new RegExp(`\\b${type}\\b`).test(giver))) needs.set(type, id);
       }
       if (/@Query\b|\\\.modelContext\b/.test(code)) needs.set("a SwiftData model container", undefined);
-      const service = SERVICES.exec(code);
-      if (service) services.set(service[1], when(service.index));
+      /** @type {Map<string, number[]>} */
+      const used = new Map();
+      for (const m of code.matchAll(SERVICES)) used.set(m[1], [...(used.get(m[1]) ?? []), m.index]);
+      for (const [service, places] of used) if (services.get(service) !== "") services.set(service, when(places));
       const inside = /\.environment(Object)?\(\s*(?!\\)/.test(code) ? [...givers, code] : givers;
-      for (const { name: other, index } of viewsMadeIn(code)) if (other !== current) visit(other, inside, when(index));
+      for (const { name: other, places } of viewsMadeIn(code)) if (other !== current) visit(other, inside, when(places));
     };
     visit(name);
     return { needs, optional: [...optional].filter((type) => !needs.has(type)), services };
