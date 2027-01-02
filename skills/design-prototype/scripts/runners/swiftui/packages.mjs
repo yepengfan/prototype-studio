@@ -260,9 +260,17 @@ export function inventory(symbols, relations, modules, setting) {
     if (!unnamed) {
       unnamed = new Map();
       for (const [file, module] of new Map(symbols.flatMap((each) => (each.location ? [[fileURLToPath(each.location.uri), each.module]] : []))))
-        for (const { name, line } of declarationsIn(codeFor(textOf(file), setting).code)) if (!unnamed.has(`${module}.${name}`)) unnamed.set(`${module}.${name}`, { file, line });
+        for (const { name, line } of declarationsIn(builtOf(file).code)) if (!unnamed.has(`${module}.${name}`)) unnamed.set(`${module}.${name}`, { file, line });
     }
     return unnamed.get(`${s.module}.${s.pathComponents.join(".")}`);
+  };
+
+  /** @type {Map<string, ReturnType<typeof codeFor>>} */
+  const built = new Map();
+  const builtOf = (/** @type {string | undefined} */ file) => {
+    const code = built.get(file ?? "") ?? codeFor(textOf(file), setting);
+    built.set(file ?? "", code);
+    return code;
   };
 
   /** @type {Map<string, Declared>} */
@@ -296,7 +304,7 @@ export function inventory(symbols, relations, modules, setting) {
   const bodies = new Map();
   for (const d of declared.values()) {
     const text = textOf(d.file);
-    const { code, unsure } = codeFor(text, setting);
+    const { code, unsure } = builtOf(d.file);
     const [from, to] = text ? rangeFrom(code, d.line ?? 0) : [0, 0];
     bodies.set(d.name, { code: code.slice(from, to), unsure: unsure.map((u) => ({ ...u, from: u.from - from, to: u.to - from })), all: text && byId.get(ids.get(d.name) ?? "").location ? bodyFrom(text, d.line ?? 0) : "" });
   }
@@ -317,7 +325,14 @@ export function inventory(symbols, relations, modules, setting) {
       return type ? [{ type: type.spelling, id: type.preciseIdentifier, optional: /\?\s*(\{[^}]*\})?\s*$/.test(text) }] : [];
     });
 
-  const used = new Map([...bodies.keys()].map((name) => [name, new RegExp(`\\b${name.split(".").at(-1)}\\s*[({]`)]));
+  const calls = [...bodies.keys()].map((name) => ({ name, pattern: new RegExp(`\\b${name.split(".").at(-1)}\\s*[({]`) }));
+  /** The views some code makes, with the place. Read once: many views share the ones inside them. @type {Map<string, { name: string, index: number }[]>} */
+  const made = new Map();
+  const viewsMadeIn = (/** @type {string} */ code) => {
+    const known = made.get(code) ?? calls.map(({ name, pattern }) => ({ name, index: code.search(pattern) })).filter(({ index }) => index >= 0);
+    made.set(code, known);
+    return known;
+  };
   /** What a view and the views inside it expect from outside. `all`: as versions up to 0.4.0 read it, without looking at conditions. */
   const expects = (/** @type {string} */ name, all = false) => {
     /** @type {Map<string, string | undefined>} */
@@ -327,25 +342,22 @@ export function inventory(symbols, relations, modules, setting) {
     /** @type {Map<string, string>} */
     const services = new Map();
     const seen = new Set();
-    /** `around`: the code of the views it stands in, which may give it its model. `condition`: what it depends on that it is used at all. */
-    const visit = (/** @type {string} */ current, around = "", condition = "") => {
+    /** `givers`: the code of the views around it that give a model to what is inside. `condition`: what it depends on that it is used at all. */
+    const visit = (/** @type {string} */ current, /** @type {string[]} */ givers = [], condition = "") => {
       if (seen.has(current)) return;
       seen.add(current);
       const body = bodies.get(current);
       const code = (all ? body?.all : body?.code) ?? "";
       const when = (/** @type {number} */ index) => condition || (!all && body?.unsure.find((u) => index >= u.from && index < u.to)?.condition) || "";
-      const given = /\.environment(Object)?\(\s*(?!\\)/.test(around);
       for (const { type, id, optional: maybe } of modelsOf(current)) {
         if (maybe) optional.add(type);
-        else if (!(given && new RegExp(`\\b${type}\\b`).test(around))) needs.set(type, id);
+        else if (!givers.some((giver) => new RegExp(`\\b${type}\\b`).test(giver))) needs.set(type, id);
       }
       if (/@Query\b|\\\.modelContext\b/.test(code)) needs.set("a SwiftData model container", undefined);
       const service = SERVICES.exec(code);
       if (service) services.set(service[1], when(service.index));
-      for (const [other, pattern] of used) {
-        const use = other !== current && pattern.exec(code);
-        if (use) visit(other, `${around}\n${code}`, when(use.index));
-      }
+      const inside = /\.environment(Object)?\(\s*(?!\\)/.test(code) ? [...givers, code] : givers;
+      for (const { name: other, index } of viewsMadeIn(code)) if (other !== current) visit(other, inside, when(index));
     };
     visit(name);
     return { needs, optional: [...optional].filter((type) => !needs.has(type)), services };
@@ -356,7 +368,7 @@ export function inventory(symbols, relations, modules, setting) {
     const place = byId.has(id ?? "") && placeOf(byId.get(id ?? ""));
     if (!place || seen.has(id)) return "";
     seen.add(id);
-    const body = bodyFrom(codeFor(textOf(place.file), setting).code, place.line);
+    const body = bodyFrom(builtOf(place.file).code, place.line);
     const [found] = MODEL_SERVICES.exec(body) ?? [];
     if (found) return found;
     for (const other of symbols)
@@ -499,10 +511,11 @@ export function markLive(/** @type {Component[]} */ components, /** @type {strin
     known.set(name, live);
     return live;
   };
+  const any = [...code.values()].some((body) => LIVE.test(body) || LOCK_SCREEN.test(body));
   for (const c of components) {
     if (c.problem) continue;
     const name = /** @type {string} */ (c.name.split(".").at(-1));
-    if (isLive(name)) c.problem = "the project uses it only for a Live Activity or a Lock Screen widget, which a Mac app does not show";
+    if (any && isLive(name)) c.problem = "the project uses it only for a Live Activity or a Lock Screen widget, which a Mac app does not show";
     else if (/LiveActivity|LockScreen|DynamicIsland/.test(name)) c.hint = "by its name this is for a Live Activity or the Lock Screen, which a Mac app does not show. Leave it out, unless the user says otherwise";
   }
 }
