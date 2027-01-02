@@ -205,6 +205,7 @@ describe("SwiftUI for the Mac", { skip: !can && "needs a Mac with macOS 26 and X
       "the mouse button is still down here",
       'nothing named "Sand the table"',
       "nothing reacts to the key Esc",
+      "the keyboard of this Mac has no key for ✓",
     ]) assert.ok(out.includes(reason), `${reason}\n\n${out}`);
     // The walk scrolled to look for it, so the screen at the end is not the one the step began on.
     const pictures = /are not visible at the same time in this window[^\n]*\n {4}Screenshot as the step began, before the walk scrolled: (.+)\n {4}Screenshot when it gave up, after scrolling: (.+)\n/.exec(out);

@@ -112,6 +112,7 @@ nonisolated final class Walk: @unchecked Sendable {
     func shortcut(_ key: KeyEquivalent, _ modifiers: EventModifiers = .command, file: String = #filePath, line: Int = #line) throws {
         guard try begin(file, line) else { return }
         let text = Keys.name(key, modifiers)
+        guard on({ Keys.event(key, modifiers) != nil }) else { throw fail("the keyboard of this Mac has no key for \(text). Use one that it has, or walk.type for text", file, line) }
         let used = on { () -> Bool in
             guard let window = Desk.key, let event = Keys.event(key, modifiers) else { return false }
             return window.performKeyEquivalent(with: event) || NSApp.mainMenu?.performKeyEquivalent(with: event) == true

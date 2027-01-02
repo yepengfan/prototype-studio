@@ -54,4 +54,6 @@ nonisolated func walk(_ walk: Walk) throws {
     try walk.drag("Sand the table", by: CGSize(width: 0, height: 60))
     try walk.restart()
     try walk.shortcut(.escape, [])
+    try walk.restart()
+    try walk.shortcut("✓", [])
 }
