@@ -23,4 +23,3 @@ struct Flow: View {
         .prototypePage("ledger")
     }
 }
-
