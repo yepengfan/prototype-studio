@@ -141,7 +141,7 @@ function notOurs(/** @type {Device[]} */ list) {
   });
   return new UserError(`There is a simulator with the name this skill uses, but nothing shows that the skill made it. It was left alone:
 ${lines.join("\n")}
-Ask the user. Version 0.3.3 and older made one called "design-prototype (skill)" without leaving a mark. "storage --adopt" hands a simulator to the skill, which from then on changes it and deletes it when iOS is updated or with "storage --clean".
+Ask the user. Version 0.3.3 and older made one called "design-prototype (skill)" without leaving a mark. "storage --adopt" hands a simulator to the skill, which from then on changes it and deletes it when iOS is updated or with "storage --clean --shared".
 To keep it as it is, set PROTO_SIMULATOR_NAME to a name no simulator has, or rename it in Xcode > Window > Devices and Simulators. The skill then makes its own.`);
 }
 

@@ -2,7 +2,7 @@
 name: design-prototype
 description: Build a clickable multi-page UI prototype from a short description, using a real design system (shadcn/ui, React Native Paper, another npm library, Apple's SwiftUI, or the current project's own components), and collect it in a local review page where the user approves it, asks for changes or asks questions. Use when the user wants a prototype, mockup, clickable flow or design exploration of a web, mobile, iPhone or Mac (SwiftUI) screen, or asks you to handle prototype review comments or questions.
 metadata:
-  version: "0.4.0"
+  version: "0.4.1"
 ---
 
 # design-prototype
@@ -29,8 +29,8 @@ Then set it up with the command `systems` printed, for example `add-system shadc
 
 **If the project has its own components**, the same three steps apply on every platform:
 
-1. Find: `find --platform <platform>` lists which can be used, and which cannot and why.
-2. Confirm once: show the user the whole list and let them choose. Record it with `confirm <system> <Name ...>` or `--all`. If they already said which, record that without asking. It is saved for the project, so do not ask again. Only components marked `[new]` need a yes.
+1. Find: `find --platform <platform>` lists which can be used, and which cannot and why. For SwiftUI it builds the project's packages: allow 10 minutes, usually it takes less than one, and expect up to 1 GB outside the project.
+2. Confirm once: show the user the whole list and let them choose. To explain one, look at it with `components <system> <Name>`; using it has to wait. Record the choice with `confirm <system> <Name ...>` or `--all`. If they already said which, record that without asking. It is saved for the project, so do not ask again. Only components marked `[new]` need a yes.
 3. Use in this order: the project's own components first; then Apple's, or the public library the user chose; only then a new component.
 
 **2. Read the real components.** Run `components <system>` for the full list and style variables, then `components <system> Name Name ...` for the parameters of the ones you plan to use. Trust this output over your memory: names, variants and parameters differ between versions.

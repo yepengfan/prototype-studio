@@ -142,8 +142,10 @@ export function tryLock(name, wait = false) {
   });
 }
 
-/** Size of files and folders on disk, in megabytes. */
+export const inWords = (/** @type {number} */ size) => (size < 100 ? `${Math.ceil(size)} MB` : `${(size / 1000).toFixed(1)} GB`);
+
+/** Size of files and folders on disk, in megabytes. Not rounded: many small ones add up. */
 export function megabytes(/** @type {string} */ file) {
   if (!fs.existsSync(file)) return 0;
-  return Math.round(Number(spawnSync("du", ["-sk", file], { encoding: "utf8" }).stdout?.split("\t")[0] ?? 0) / 1024);
+  return Number(spawnSync("du", ["-sk", file], { encoding: "utf8" }).stdout?.split("\t")[0] ?? 0) / 1024;
 }

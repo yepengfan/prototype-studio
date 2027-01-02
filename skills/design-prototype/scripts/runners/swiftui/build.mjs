@@ -7,7 +7,7 @@ import path from "node:path";
 import { UserError } from "../../lib/workspace.mjs";
 import { writeProject } from "./project.mjs";
 import { IPHONE, isMac, targetOf } from "./platforms.mjs";
-import { HOME, megabytes, run, tryLock, withLock } from "./tools.mjs";
+import { HOME, inWords, megabytes, run, tryLock, withLock } from "./tools.mjs";
 
 /**
  * @typedef {import("../../lib/workspace.mjs").Workspace} Workspace
@@ -38,7 +38,7 @@ export async function withBuild(ws, what, id, content, use, busy) {
   const version = await target.version();
   /** @type {keyof typeof KEEP} */
   const kind = !isMac(platform) ? what : what === "prototype" ? "mac" : "macparts";
-  const name = `${kind}-${id}-${createHash("sha256").update(ws.dir).digest("hex").slice(0, 10)}`;
+  const name = `${kind}-${id}-${ownerOf(ws)}`;
   return withLock(`build-${name}`, busy ?? `Another check of "${id}" is running. Waiting for it to finish ...`, async () => {
     const dir = path.join(BUILDS, name);
     fs.mkdirSync(dir, { recursive: true });
@@ -91,6 +91,9 @@ async function prune(/** @type {keyof typeof KEEP} */ kind, /** @type {string} *
   for (const name of others.sort((a, b) => age(b) - age(a)).slice(KEEP[kind] - 1)) await remove(name);
 }
 
+/** How a project's build files end, so that everybody can tell which are theirs. */
+const ownerOf = (/** @type {Workspace} */ ws) => createHash("sha256").update(ws.dir).digest("hex").slice(0, 10);
+
 const builds = () => (fs.existsSync(BUILDS) ? fs.readdirSync(BUILDS) : []);
 
 async function remove(/** @type {string} */ name) {
@@ -101,11 +104,20 @@ async function remove(/** @type {string} */ name) {
   return true;
 }
 
-export const buildUse = () => ({ count: builds().length, size: megabytes(BUILDS) });
+/** Build files of this project, and of all others. */
+export function buildUse(/** @type {Workspace} */ ws) {
+  const use = (/** @type {string[]} */ names) => ({ count: names.length, size: names.reduce((sum, name) => sum + megabytes(path.join(BUILDS, name)), 0) });
+  return { own: use(builds().filter((name) => isOwn(ws, name))), others: use(builds().filter((name) => !isOwn(ws, name))) };
+}
+const isOwn = (/** @type {Workspace} */ ws, /** @type {string} */ name) => name.endsWith(`-${ownerOf(ws)}`);
 
-/** @returns {Promise<string[]>} the builds that are in use and stayed */
-export async function removeBuilds() {
+/** What reading the project's components left on this Mac, in words. */
+export const componentsUse = (/** @type {Workspace} */ ws, /** @type {import("../../lib/workspace.mjs").System} */ system) =>
+  `It keeps ${inWords(megabytes(path.join(BUILDS, `${isMac(system.platform) ? "macparts" : "components"}-${system.id}-${ownerOf(ws)}`)))} of build files in ${BUILDS}, so that the next time is faster. Remove this project's: storage --clean`;
+
+/** @returns {Promise<string[]>} the builds that are in use and stayed. `all`: also those of other projects. */
+export async function removeBuilds(/** @type {Workspace} */ ws, all = false) {
   const kept = [];
-  for (const name of builds()) if (!(await remove(name))) kept.push(name);
+  for (const name of builds().filter((each) => all || isOwn(ws, each))) if (!(await remove(name))) kept.push(name);
   return kept;
 }

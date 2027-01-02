@@ -8,8 +8,8 @@ import { fileURLToPath } from "node:url";
 import { UserError, isInside, systemDir, toPosix, writeJson } from "../../lib/workspace.mjs";
 import { arch, buildProblem, withBuild } from "./build.mjs";
 import { writeIfChanged } from "./project.mjs";
-import { isMac, targetOf } from "./platforms.mjs";
-import { bodyFrom, swiftFiles, viewsIn } from "./source.mjs";
+import { isMac, settingFor, targetOf } from "./platforms.mjs";
+import { bodyFrom, codeFor, codeOnly, declarationsIn, rangeFrom, structsIn, swiftFiles } from "./source.mjs";
 import { must, run } from "./tools.mjs";
 
 /**
@@ -18,8 +18,10 @@ import { must, run } from "./tools.mjs";
  * @typedef {import("../../lib/choices.mjs").Component} Component
  * @typedef {{ dir: string, name: string, products: string[], sources: string[], inner?: string[], problem?: string }} Package
  *   `sources` are the folders of the targets its libraries offer, `inner` the local packages it uses.
- * @typedef {{ name: string, module: string, kind: string, public: boolean, inits: string[], types: string[], file?: string, line?: number, doc: string }} Declared
- * @typedef {{ components: Component[], declared: Map<string, Declared>, helpers: string[], modules: string[], symbols: any[], relations: any[] }} Inventory
+ * @typedef {{ name: string, module: string, kind: string, public: boolean, inits: string[], types: string[], file?: string, line?: number, doc: string, optional: string[] }} Declared
+ *   `optional`: what it reads from the environment only if somebody put it there.
+ * @typedef {{ name: string, place: string }} Widget
+ * @typedef {{ components: Component[], widgets: Widget[], declared: Map<string, Declared>, helpers: string[], modules: string[], symbols: any[], relations: any[] }} Inventory
  */
 
 const APP_TARGET = "in an app or extension target, which has its own @main and cannot be imported; move it to a local package to use it";
@@ -30,13 +32,20 @@ export function packageDirs(/** @type {Workspace} */ ws) {
   return swiftFiles(ws.project).filter((file) => path.basename(file) === "Package.swift").map((file) => path.dirname(file));
 }
 
+/** What its Package.swift calls it, also when Swift cannot read that file. The folder can have any name. */
+const nameIn = (/** @type {string} */ dir) => {
+  const file = path.join(dir, "Package.swift");
+  // A package that another one needs can be missing, such as a submodule that is not checked out.
+  return fs.existsSync(file) ? /\bPackage\s*\(\s*name\s*:\s*"([^"\\]+)"/.exec(fs.readFileSync(file, "utf8"))?.[1] : undefined;
+};
+
 /** @type {Map<string, Promise<Package>>} */
 const manifests = new Map();
 export const readPackage = (/** @type {string} */ dir) => manifests.get(dir) ?? (manifests.set(dir, loadPackage(dir)), /** @type {Promise<Package>} */ (manifests.get(dir)));
 
 async function loadPackage(/** @type {string} */ dir) {
   /** @type {Package} */
-  const found = { dir, name: path.basename(dir), products: [], sources: [] };
+  const found = { dir, name: nameIn(dir) ?? path.basename(dir), products: [], sources: [] };
   // Outside the package: reading it must not leave a build folder there.
   const { code, out } = await run("xcrun", ["swift", "package", "--package-path", dir, "--scratch-path", path.join(fs.realpathSync("/tmp"), "design-prototype-manifests"), "dump-package"]);
   const start = out.indexOf("{\n");
@@ -153,8 +162,21 @@ export const usablePackages = (/** @type {Package[]} */ packages) => packages.fi
 // ---- What they declare ----
 
 const COMPONENT = /^SwiftUI(?:Core)?\.(View|ViewModifier|\w+Style)$/;
+const WIDGET = /^(?:SwiftUI|WidgetKit)\.(?:Control)?Widget$/;
 /** App services a view may reach for by itself. */
-const SERVICES = /\b(URLSession|EKEventStore|CNContactStore|CLLocationManager|PHPhotoLibrary|HKHealthStore|CKContainer|ASAuthorizationController|LAContext|UNUserNotificationCenter|Keychain\w*)\b/;
+const SERVICES = /\b(URLSession|EKEventStore|CNContactStore|CLLocationManager|PHPhotoLibrary|HKHealthStore|CKContainer|ASAuthorizationController|LAContext|UNUserNotificationCenter|Keychain\w*)\b/g;
+/** The same for a model that a view is given, with everything else that makes the system ask for a permission. */
+const MODEL_SERVICES = new RegExp(`${SERVICES.source}|\\b(CLLocationUpdate|AVCaptureDevice|AVAudioApplication|SFSpeechRecognizer|CBCentralManager|ATTrackingManager|CMPedometer|CMMotionActivityManager|MPMediaLibrary|NWBrowser|NWConnection|NWListener)\\b`);
+/** What only a Live Activity has. */
+const LIVE = /\b(ActivityConfiguration|ActivityViewContext|DynamicIsland\w*)\b/;
+/** A widget that is nowhere but on the Lock Screen. */
+const LOCK_SCREEN = /\.supportedFamilies\(\s*\[\s*(?:\.accessory\w+\s*,?\s*)+\]\s*\)/;
+/** Some models ask for a permission as soon as they exist, and then a dialog of the system ends the check. */
+const HOW_TO_GIVE = "Create it in Setup.swift with invented data, but read its initialiser first: if it asks for a permission, or uses the network or a login, do not create it. Leave the component out then, and use another.";
+/** A view that is no component by itself. */
+const INNER = "view used only inside another one or its file";
+/** What the build of a prototype sets in the project's packages. */
+const PACKAGE_FLAGS = ["DEBUG", "SWIFT_PACKAGE"];
 
 /** Built modules. One that failed can leave its folder behind with nothing to read in it. Exported for the tests. */
 export function modulesIn(/** @type {string} */ products) {
@@ -191,7 +213,7 @@ export async function readInventory(products, scratch, platform) {
     symbols.push(...graph.symbols.map((/** @type {any} */ s) => ({ ...s, module: graph.module.name, id: s.identifier.precise })));
     relations.push(...graph.relationships);
   }
-  return inventory(symbols, relations, modules);
+  return inventory(symbols, relations, modules, { ...(await settingFor(platform, arch, modules)), flags: PACKAGE_FLAGS });
 }
 
 const written = (/** @type {any} */ symbol) => symbol.declarationFragments.map((/** @type {any} */ f) => f.spelling).join("");
@@ -200,30 +222,75 @@ const isPublic = (/** @type {any} */ symbol) => symbol.accessLevel === "public" 
 const callOf = (/** @type {any} */ symbol) =>
   written(symbol).replace(/^.*?\binit(\?)?(<[^>]*>)?\(/s, "(").replace(/@\w+(\([^)]*\))? /g, "").replace(/\s+/g, " ").replace(/ where .*$/, "").replace(/\) (async |throws )+/g, ") ").trim();
 
-/** @param {any[]} symbols @param {any[]} relations @param {string[]} modules @returns {Inventory} */
-function inventory(symbols, relations, modules) {
-  /** @type {Map<string, string>} */
+/**
+ * Exported for the tests.
+ * @param {any[]} symbols @param {any[]} relations @param {string[]} modules
+ * @param {import("./source.mjs").Setting} setting  What the modules were built for, to read their text the same way.
+ * @returns {Inventory}
+ */
+export function inventory(symbols, relations, modules, setting) {
+  /** @type {Map<string, Set<string>>} */
   const conforms = new Map();
+  /** In the order the compiler names them as components: of two with one name, the first has the short one, in every saved choice too. @type {Set<string>} */
+  const listed = new Set();
   for (const r of relations) {
-    const kind = r.kind === "conformsTo" && COMPONENT.exec(r.targetFallback ?? "")?.[1];
-    if (kind && conforms.get(r.source) !== "View") conforms.set(r.source, kind);
+    if (r.kind !== "conformsTo") continue;
+    conforms.set(r.source, (conforms.get(r.source) ?? new Set()).add(r.targetFallback ?? ""));
+    if (COMPONENT.test(r.targetFallback ?? "")) listed.add(r.source);
   }
+  /** View before everything else: a shape is one too. */
+  const kindOf = (/** @type {string} */ id) => {
+    const kinds = [...(conforms.get(id) ?? [])].flatMap((name) => COMPONENT.exec(name)?.[1] ?? []);
+    return kinds.includes("View") ? "View" : kinds.at(-1);
+  };
   const byId = new Map(symbols.map((s) => [s.id, s]));
   const owners = new Map(relations.filter((r) => r.kind === "memberOf").map((r) => [r.source, r.target]));
   /** @type {Map<string, any[]>} */
-  const inits = new Map();
-  for (const s of symbols) if (s.kind.identifier === "swift.init") inits.set(owners.get(s.id) ?? "", [...(inits.get(owners.get(s.id) ?? "") ?? []), s]);
+  const members = new Map();
+  for (const s of symbols) members.set(owners.get(s.id) ?? "", [...(members.get(owners.get(s.id) ?? "") ?? []), s]);
+  const initsOf = (/** @type {string} */ id) => (members.get(id) ?? []).filter((s) => s.kind.identifier === "swift.init" && isPublic(s));
+  /** @type {Map<string, string>} */
+  const texts = new Map();
+  const textOf = (/** @type {string | undefined} */ file) => {
+    if (!file) return "";
+    if (!texts.has(file)) texts.set(file, fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+    return texts.get(file) ?? "";
+  };
+
+  /** The compiler does not say where private types are, so they are looked up in the files it names. @type {Map<string, { file: string, line: number }> | undefined} */
+  let unnamed;
+  const placeOf = (/** @type {any} */ s) => {
+    if (s.location) return { file: fileURLToPath(s.location.uri), line: /** @type {number} */ (s.location.position.line) };
+    if (!unnamed) {
+      unnamed = new Map();
+      for (const [file, module] of new Map(symbols.flatMap((each) => (each.location ? [[fileURLToPath(each.location.uri), each.module]] : []))))
+        for (const { name, line } of declarationsIn(builtOf(file).code)) if (!unnamed.has(`${module}.${name}`)) unnamed.set(`${module}.${name}`, { file, line });
+    }
+    return unnamed.get(`${s.module}.${s.pathComponents.join(".")}`);
+  };
+
+  /** @type {Map<string, ReturnType<typeof codeFor>>} */
+  const built = new Map();
+  const builtOf = (/** @type {string | undefined} */ file) => {
+    const code = built.get(file ?? "") ?? codeFor(textOf(file), setting);
+    built.set(file ?? "", code);
+    return code;
+  };
 
   /** @type {Map<string, Declared>} */
   const declared = new Map();
+  /** @type {Map<string, string>} */
+  const ids = new Map();
   const taken = new Set();
-  for (const [id, kind] of conforms) {
+  for (const id of listed) {
+    const kind = kindOf(id);
     const s = byId.get(id);
-    if (!s || !/^swift\.(struct|enum|class)$/.test(s.kind.identifier)) continue;
+    if (!kind || !s || !/^swift\.(struct|enum|class)$/.test(s.kind.identifier)) continue;
     const own = s.pathComponents.join(".");
     const name = taken.has(own) ? `${s.module}.${own}` : own;
     taken.add(own);
-    const open = (inits.get(id) ?? []).filter(isPublic);
+    const open = initsOf(id);
+    ids.set(name, id);
     declared.set(name, {
       name,
       module: s.module,
@@ -231,52 +298,137 @@ function inventory(symbols, relations, modules) {
       public: isPublic(s),
       inits: open.map(callOf),
       types: [...new Set(open.flatMap((i) => i.declarationFragments.map((/** @type {any} */ f) => f.preciseIdentifier)).filter((precise) => byId.has(precise)))],
-      file: s.location ? fileURLToPath(s.location.uri) : undefined,
-      line: s.location?.position.line,
+      ...placeOf(s),
       doc: (s.docComment?.lines ?? []).map((/** @type {any} */ l) => l.text).join(" ").trim(),
+      optional: [],
     });
   }
 
-  /** @type {Map<string, string>} */
+  /** What is really built of each view, and what depends on a condition nobody can decide here. @type {Map<string, { code: string, unsure: { from: number, to: number, condition: string }[], all: string }>} */
   const bodies = new Map();
-  for (const d of declared.values()) bodies.set(d.name, d.file && fs.existsSync(d.file) ? bodyFrom(fs.readFileSync(d.file, "utf8"), d.line ?? 0) : "");
-  /** What a view and the views inside it expect from outside. */
-  const expects = (/** @type {string} */ name, seen = new Set()) => {
-    const needs = new Set();
-    const services = new Set();
-    const visit = (/** @type {string} */ current) => {
-      if (seen.has(current)) return;
-      seen.add(current);
-      const body = bodies.get(current) ?? "";
-      for (const [, type] of body.matchAll(/@Environment\((\w[\w.]*)\.self\)/g)) needs.add(type);
-      for (const [, type] of body.matchAll(/@EnvironmentObject[^:\n]*:\s*(\w[\w.]*)/g)) needs.add(type);
-      if (/@Query\b|\\\.modelContext\b/.test(body)) needs.add("a SwiftData model container");
-      const service = SERVICES.exec(body);
-      if (service) services.add(service[1]);
-      for (const other of bodies.keys()) if (other !== current && new RegExp(`\\b${other.split(".").at(-1)}\\s*[({]`).test(body)) visit(other);
+  for (const d of declared.values()) {
+    const text = textOf(d.file);
+    const { code, unsure } = builtOf(d.file);
+    const [from, to] = text ? rangeFrom(code, d.line ?? 0) : [0, 0];
+    bodies.set(d.name, { code: code.slice(from, to), unsure: unsure.map((u) => ({ ...u, from: u.from - from, to: u.to - from })), all: text && byId.get(ids.get(d.name) ?? "").location ? bodyFrom(text, d.line ?? 0) : "" });
+  }
+
+  /**
+   * The models a view reads from the environment. The compiler lists its properties with their types, and only
+   * those that are built. The text says which are found by their type: one with a key has a value of its own.
+   */
+  const modelsOf = (/** @type {string} */ name) =>
+    (members.get(ids.get(name) ?? "") ?? []).flatMap((s) => {
+      const text = written(s);
+      const byKey = text.startsWith("@Environment ") && !new RegExp(`@Environment\\s*\\(\\s*[\\w.]+\\.self\\s*\\)(?:(?!\\bvar\\b|@Environment)[^=;{}])*\\bvar\\s+${s.pathComponents.at(-1)}\\b`).test(bodies.get(name)?.code ?? "");
+      if (!/^@Environment(Object)? /.test(text) || byKey) return [];
+      // Of "Store<Item>? { get }" only the Store.
+      const fragments = s.declarationFragments.slice(s.declarationFragments.findIndex((/** @type {any} */ f) => f.spelling.startsWith(":")) + 1);
+      const end = fragments.findIndex((/** @type {any} */ f) => /^(<|\?| ?\{)/.test(f.spelling));
+      const type = fragments.slice(0, end < 0 ? undefined : end).findLast((/** @type {any} */ f) => f.kind === "typeIdentifier");
+      return type ? [{ type: type.spelling, id: type.preciseIdentifier, optional: /\?\s*(\{[^}]*\})?\s*$/.test(text) }] : [];
+    });
+
+  const calls = [...bodies.keys()].map((name) => ({ name, pattern: new RegExp(`\\b${name.split(".").at(-1)}\\s*[({]`, "g") }));
+  /** The views some code makes, with every place. Read once: many views share the ones inside them. @type {Map<string, { name: string, places: number[] }[]>} */
+  const made = new Map();
+  const viewsMadeIn = (/** @type {string} */ code) => {
+    const known = made.get(code) ?? calls.map(({ name, pattern }) => ({ name, places: [...code.matchAll(pattern)].map((m) => m.index) })).filter(({ places }) => places.length);
+    made.set(code, known);
+    return known;
+  };
+  /** What a view and the views inside it expect from outside. `all`: as versions up to 0.4.0 read it, without looking at conditions. */
+  const expects = (/** @type {string} */ name, all = false) => {
+    /** @type {Map<string, string | undefined>} */
+    const needs = new Map();
+    /** @type {Set<string>} */
+    const optional = new Set();
+    /** @type {Map<string, string>} */
+    const services = new Map();
+    /** With the condition each was seen under: a use that is certain counts more than one that is not. @type {Map<string, string>} */
+    const seen = new Map();
+    /** `givers`: the code of the views around it that give a model to what is inside. `condition`: what it depends on that it is used at all. */
+    const visit = (/** @type {string} */ current, /** @type {string[]} */ givers = [], condition = "") => {
+      if (seen.has(current) && (condition || !seen.get(current))) return;
+      seen.set(current, condition);
+      const body = bodies.get(current);
+      const code = (all ? body?.all : body?.code) ?? "";
+      const unsureAt = (/** @type {number} */ index) => (!all && body?.unsure.find((u) => index >= u.from && index < u.to)?.condition) || "";
+      const when = (/** @type {number[]} */ places) => condition || (places.some((index) => !unsureAt(index)) ? "" : unsureAt(places[0]));
+      for (const { type, id, optional: maybe } of modelsOf(current)) {
+        if (maybe) optional.add(type);
+        else if (!givers.some((giver) => new RegExp(`\\b${type}\\b`).test(giver))) needs.set(type, id);
+      }
+      if (/@Query\b|\\\.modelContext\b/.test(code)) needs.set("a SwiftData model container", undefined);
+      /** @type {Map<string, number[]>} */
+      const used = new Map();
+      for (const m of code.matchAll(SERVICES)) used.set(m[1], [...(used.get(m[1]) ?? []), m.index]);
+      for (const [service, places] of used) if (services.get(service) !== "") services.set(service, when(places));
+      const inside = /\.environment(Object)?\(\s*(?!\\)/.test(code) ? [...givers, code] : givers;
+      for (const { name: other, places } of viewsMadeIn(code)) if (other !== current) visit(other, inside, when(places));
     };
     visit(name);
-    return { needs: [...needs], services: [...services] };
+    return { needs, optional: [...optional].filter((type) => !needs.has(type)), services };
+  };
+
+  /** A service that a model uses, itself or through the types of the project it makes. */
+  const serviceOf = (/** @type {string | undefined} */ id, seen = new Set()) => {
+    const place = byId.has(id ?? "") && placeOf(byId.get(id ?? ""));
+    if (!place || seen.has(id)) return "";
+    seen.add(id);
+    const body = bodyFrom(builtOf(place.file).code, place.line);
+    const [found] = MODEL_SERVICES.exec(body) ?? [];
+    if (found) return found;
+    for (const other of symbols)
+      if (other.id !== id && /^swift\.(struct|class|actor|enum)$/.test(other.kind.identifier) && new RegExp(`\\b${other.pathComponents.at(-1)}\\s*(\\(|\\.shared\\b)`).test(body)) {
+        const inner = /** @type {string} */ (serviceOf(other.id, seen));
+        if (inner) return inner;
+      }
+    return "";
+  };
+  /** Why nobody outside its package can, or should, make this model. "" when that is fine. */
+  const refused = (/** @type {string} */ type, /** @type {string | undefined} */ id) => {
+    const s = byId.get(id ?? "");
+    if (!s) return "";
+    if (!isPublic(s)) return `needs ${type} in the environment, which is not public, so a prototype cannot give it`;
+    const ready = symbols.some((m) => isPublic(m) && /^swift\.type\.(property|method)$/.test(m.kind.identifier) && m.declarationFragments.some((/** @type {any} */ f) => f.preciseIdentifier === id));
+    if (!initsOf(s.id).length && !ready) return `needs ${type} in the environment, which has no public initialiser, so a prototype cannot give it`;
+    const service = serviceOf(id);
+    return service && `needs ${type} in the environment, which uses ${service}. Do not create it in a prototype: the system's own dialog can stop the check`;
   };
 
   const components = [...declared.values()].map((d) => {
-    const { needs, services } = expects(d.name);
+    const { needs, optional, services } = expects(d.name);
+    d.optional = optional;
+    const s = byId.get(ids.get(d.name) ?? "");
     /** @type {Component} */
-    const component = { name: d.name, from: `import ${d.module}`, params: d.inits.length ? shortest(d.inits) : "" };
-    if (d.kind !== "View") component.params += `  (${d.kind === "ViewModifier" ? "modifier" : d.kind})`;
-    if (needs.length) component.needs = `${needs.join(" and ")} in the environment; supply demo data in Setup.swift`;
+    const component = { name: d.name, from: `import ${d.module}`, place: d.module, params: d.inits.length ? shortest(d.inits) : "" };
+    const shape = [...(conforms.get(s.id) ?? [])].some((name) => /^SwiftUI(Core)?\.(Insettable)?Shape$/.test(name));
+    const part = shape ? "shape" : d.kind === "ViewModifier" ? "modifier" : d.kind !== "View" ? "style" : "";
+    if (part) component.params += `  (${part === "style" ? d.kind : part})`;
+    const inner = /private$/.test(s.accessLevel) || s.pathComponents.length > 1;
+    if (part || (inner && !d.public)) component.part = part || INNER;
     if (!d.public) return { ...component, impossible: true, problem: "not public" };
     if (!d.inits.length) return { ...component, impossible: true, problem: "public, but without a public initialiser" };
-    if (services.length) return { ...component, problem: `needs the app's data, network or login (${services.join(", ")})` };
+    if (needs.size) component.needs = `${[...needs.keys()].join(" and ")} in the environment`;
+    const certain = [...services].filter(([, condition]) => !condition).map(([service]) => service);
+    if (certain.length) return { ...component, problem: `needs the app's data, network or login (${certain.join(", ")})` };
+    for (const [type, id] of needs) {
+      const why = refused(type, id);
+      if (why) return { ...component, needs: undefined, problem: why };
+    }
+    if (services.size) component.hint = `may need the app's data, network or login: whether it uses ${[...services].map(([service, condition]) => `${service} depends on ${condition}`).join(", and ")}, and that cannot be decided here`;
+    if (expects(d.name, true).services.size) component.unblocked = true;
     return component;
   });
+  const widgets = [...conforms].flatMap(([id, names]) => ([...names].some((name) => WIDGET.test(name)) && byId.has(id) ? [{ name: byId.get(id).pathComponents.join("."), place: byId.get(id).module }] : []));
 
   const helpers = symbols
     .filter((s) => isPublic(s) && /^swift\.(method|property|type\.property|type\.method)$/.test(s.kind.identifier) && !byId.has(owners.get(s.id) ?? ""))
     .map((s) => `${s.pathComponents.join(".")}  ${written(s).replace(/@\w+(\([^)]*\))? |public |nonisolated /g, "").slice(0, 160)}`);
-  const others = symbols.filter((s) => isPublic(s) && /^swift\.(struct|enum|class|protocol)$/.test(s.kind.identifier) && !conforms.has(s.id) && s.pathComponents.length === 1);
+  const others = symbols.filter((s) => isPublic(s) && /^swift\.(struct|enum|class|protocol)$/.test(s.kind.identifier) && !kindOf(s.id) && s.pathComponents.length === 1);
   if (others.length) helpers.push(`Other public types: ${others.map((s) => s.pathComponents[0]).sort().join(", ")}`);
-  return { components: components.sort((a, b) => a.name.localeCompare(b.name)), declared, helpers, modules, symbols, relations };
+  return { components: components.sort((a, b) => a.name.localeCompare(b.name)), widgets, declared, helpers, modules, symbols, relations };
 }
 
 const shortest = (/** @type {string[]} */ list) => list.toSorted((a, b) => a.length - b.length)[0];
@@ -313,29 +465,80 @@ export async function findInPackages(/** @type {Workspace} */ ws, /** @type {Sys
 
   // Everything else is read as text, only to say why it cannot be used.
   const known = new Set(components.map((c) => c.name));
+  const widgets = [...(found?.widgets ?? [])];
+  const setting = await settingFor(system.platform, arch, found?.modules);
   const offered = packages.filter((p) => !p.problem).flatMap((p) => p.sources);
+  /** @type {string[]} */
+  const texts = [];
   for (const file of swiftFiles(ws.project)) {
-    if (offered.some((dir) => isInside(dir, file)) || path.basename(file) === "Package.swift") continue;
+    if (path.basename(file) === "Package.swift") continue;
+    const text = fs.readFileSync(file, "utf8");
+    texts.push(text);
+    if (offered.some((dir) => isInside(dir, file))) continue;
     const owner = packages.find((p) => p.problem && isInside(p.dir, file));
-    for (const name of viewsIn(file)) {
+    const from = toPosix(path.relative(ws.project, file));
+    const place = path.posix.dirname(from);
+    const { code, unsure } = codeFor(text, owner ? { ...setting, flags: PACKAGE_FLAGS } : setting);
+    for (const { name } of structsIn(code, "Widget")) widgets.push({ name, place });
+    for (const { name, index, own } of structsIn(code, "View")) {
       if (known.has(name)) continue;
       known.add(name);
-      components.push({ name, from: toPosix(path.relative(ws.project, file)), params: "", impossible: true, problem: owner?.products.length ? `in the package ${owner.name}: ${owner.problem}` : APP_TARGET });
+      const condition = unsure.find((u) => index >= u.from && index < u.to)?.condition;
+      components.push({ name, from, place, params: "", impossible: true, problem: owner?.products.length ? `in the package ${owner.name}: ${owner.problem}` : APP_TARGET, ...(own ? { part: INNER } : {}), ...(condition ? { condition } : {}) });
     }
   }
+  if (isMac(system.platform)) markLive(components, texts);
+  if (components.some((c) => c.needs && !c.problem)) notes.push(`What a component needs in the environment: ${HOW_TO_GIVE[0].toLowerCase()}${HOW_TO_GIVE.slice(1)}`);
+  if (widgets.length) notes.push(`Widgets are left out: ${widgetNames(widgets)}. The system draws a widget outside the app, so no page can hold one. To show how it looks, use the view inside it, if that is in this list.`);
   for (const p of packages) if (p.problem) notes.push(`Package ${p.name} cannot be used: ${p.problem}.`);
-  return { components, notes, inventory: /** @type {Inventory | null} */ (found) };
+  return { components, notes, widgets, inventory: /** @type {Inventory | null} */ (found) };
+}
+
+/** "HarvestWidget (OrchardKit), DayWidget (App/Widgets)" */
+const widgetNames = (/** @type {Widget[]} */ widgets) => widgets.map(({ name, place }) => `${name} (${place})`).sort().join(", ");
+
+/**
+ * A view made for a Live Activity or the Lock Screen builds for the Mac like any other. Only its use tells:
+ * everything in the project that uses it is a Live Activity, or is used by nothing else. Exported for the tests.
+ */
+export function markLive(/** @type {Component[]} */ components, /** @type {string[]} */ texts) {
+  /** @type {Map<string, string>} */
+  const code = new Map();
+  for (const text of texts) for (const { name, body } of declarationsIn(codeOnly(text))) if (!/_Previews$/.test(name)) code.set(name, `${code.get(name) ?? ""}\n${body}`);
+  /** @type {Map<string, boolean>} */
+  const known = new Map();
+  const isLive = (/** @type {string} */ name) => {
+    const before = known.get(name);
+    if (before !== undefined) return before;
+    // Two that only use each other say nothing.
+    known.set(name, false);
+    const own = code.get(name) ?? "";
+    const uses = new RegExp(`\\b${name}\\s*[({]`);
+    const users = [...code].filter(([other, body]) => other !== name && uses.test(body)).map(([other]) => other);
+    const live = LIVE.test(own) || LOCK_SCREEN.test(own) || (users.length > 0 && users.every(isLive));
+    known.set(name, live);
+    return live;
+  };
+  const any = [...code.values()].some((body) => LIVE.test(body) || LOCK_SCREEN.test(body));
+  for (const c of components) {
+    if (c.problem) continue;
+    const name = /** @type {string} */ (c.name.split(".").at(-1));
+    if (any && isLive(name)) c.problem = "the project uses it only for a Live Activity or a Lock Screen widget, which a Mac app does not show";
+    else if (/LiveActivity|LockScreen|DynamicIsland/.test(name)) c.hint = "by its name this is for a Live Activity or the Lock Screen, which a Mac app does not show. Leave it out, unless the user says otherwise";
+  }
 }
 
 /** Initialisers of one component, and how to make the demo data they take. */
-export function describeOwn(/** @type {Inventory} */ found, /** @type {string} */ name) {
+export function describeOwn(/** @type {Inventory} */ found, /** @type {Component} */ component) {
+  const { name } = component;
   const d = found.declared.get(name);
-  const component = found.components.find((c) => c.name === name);
-  if (!d || !component) return null;
+  if (!d) return null;
   const lines = [`${name}  (import ${d.module})${d.kind === "View" ? "" : `  ${d.kind}`}`];
   if (d.doc) lines.push(`  ${d.doc.slice(0, 300)}`);
   if (component.problem) lines.push(`  ${component.impossible ? "Cannot be used" : "Careful"}: ${component.problem}`);
-  if (component.needs) lines.push(`  Needs ${component.needs}`);
+  if (component.needs) lines.push(`  Needs ${component.needs}. ${HOW_TO_GIVE}`);
+  if (component.hint) lines.push(`  Careful: ${component.hint}.`);
+  if (d.optional.length) lines.push(`  Works without ${d.optional.join(" and ")} in the environment. Do not create ${d.optional.length > 1 ? "them" : "it"} for a prototype.`);
   lines.push(...d.inits.map((i) => `  ${name}${i}`));
 
   // The project's own types in those parameters, and in turn in theirs.

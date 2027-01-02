@@ -65,7 +65,7 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     assert.equal(other.length, 1);
   });
   after(async () => {
-    await proto("storage", "--clean");
+    await proto("storage", "--clean", "--shared");
     spawnSync("xcrun", ["simctl", "delete", bystander]);
     fs.rmSync(root, { recursive: true, force: true });
   });
@@ -76,7 +76,7 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     const theirs = simulator(name);
     try {
       assert.match((await proto("storage")).out, /Left alone, because nothing shows that this skill made it/);
-      assert.equal((await proto("storage", "--clean")).code, 0);
+      assert.equal((await proto("storage", "--clean", "--shared")).code, 0);
       // After cleaning up, so that the tests below find what this one builds.
       const { code, out } = await proto("check", "watering", "--light");
       assert.equal(code, 2, out);
@@ -92,7 +92,7 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     const { code, out } = await proto("find", "project");
     assert.equal(code, 0, out);
     assert.match(out, /\[chosen\] +PlantRow/);
-    assert.match(out, /Cannot be used on their own[\s\S]*not public: PlantPicture/);
+    assert.match(out, /Cannot be used on their own[\s\S]*not public\n {4}GardenKit: PlantPicture/);
     assert.match(out, /WeatherCard/);
   });
 
@@ -300,9 +300,22 @@ describe("SwiftUI", { skip: !xcode && "needs a Mac with Xcode", concurrency: 1 }
     }
   });
 
-  test("storage shows what is used and removes it", async () => {
-    assert.match((await proto("storage")).out, /MB|GB/);
-    assert.equal((await proto("storage", "--clean")).code, 0);
+  test("storage removes what is this project's, and the rest only when it is asked to", async () => {
+    // Build files as a check in another folder leaves them.
+    const builds = path.join(env.PROTO_SWIFTUI_HOME, "builds");
+    const others = path.join(builds, "components-project-0123456789");
+    fs.mkdirSync(others, { recursive: true });
+    fs.writeFileSync(path.join(others, "Kit.o"), "x");
+    const before = await proto("storage");
+    assert.match(before.out, /Only for this project[^\n]*\n {2}Build files of checks[^\n]*[MG]B[\s\S]*Shared by all projects[^\n]*\n {2}2 simulators [^\n]*[MG]B[\s\S]*Build files of other projects \(1\)[\s\S]*--clean --shared\. Ask the user first/);
+    const all = [simulator(name), simulator(`${name} 375x667`), simulator(`${name} open`)];
+    const clean = await proto("storage", "--clean");
+    assert.equal(clean.code, 0, clean.out);
+    assert.deepEqual(fs.readdirSync(builds), [path.basename(others)], clean.out);
+    assert.equal(fs.readdirSync(path.join(env.PROTO_SWIFTUI_HOME, "open-iphone")).length, 0, clean.out);
+    assert.deepEqual([simulator(name), simulator(`${name} 375x667`), simulator(`${name} open`)], all, "what is shared was removed without being asked");
+    assert.equal((await proto("storage", "--clean", "--shared")).code, 0);
+    assert.deepEqual(fs.readdirSync(builds), []);
     assert.deepEqual([simulator(name), simulator(`${name} 375x667`), simulator(`${name} open`), simulator(bystander)], [[], [], [], other]);
     assert.ok(fs.existsSync(file("screens/walk.json")), "screenshots stay");
   });

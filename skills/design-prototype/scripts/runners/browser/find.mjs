@@ -168,7 +168,7 @@ export async function findComponents(/** @type {Workspace} */ ws, /** @type {str
     const { own, inherited } = propsOf(ts, checker, entry.type);
     const names = own.map((prop) => prop.split(":")[0]);
     /** @type {Component} */
-    const component = { name: entry.key, from: entry.from, params: names.length || inherited ? `  ${[...names, ...(inherited ? ["..."] : [])].join(", ")}` : "" };
+    const component = { name: entry.key, from: entry.from, place: toPosix(path.relative(fs.realpathSync(ws.project), path.dirname(entry.file))), params: names.length || inherited ? `  ${[...names, ...(inherited ? ["..."] : [])].join(", ")}` : "" };
     if (needs.size) component.needs = `${[...needs].join(" and ")}; supply it in setup.tsx`;
     if (problem) component.problem = problem;
     return component;
@@ -180,7 +180,7 @@ export async function findComponents(/** @type {Workspace} */ ws, /** @type {str
     for (const name of source ? privateComponents(ts, source) : []) {
       if (known.has(name)) continue;
       known.add(name);
-      components.push({ name, from: toPosix(path.relative(ws.project, file)), params: "", impossible: true, problem: "not public: its file does not export it" });
+      components.push({ name, from: toPosix(path.relative(ws.project, file)), place: toPosix(path.relative(ws.project, path.dirname(file))), params: "", impossible: true, problem: "not public: its file does not export it" });
     }
   }
   if (!entries.length) throw new UserError(`No exported components in ${built.dirs.map((d) => toPosix(path.relative(ws.project, d))).join(", ")}. Name the right folder: find --platform ${system.platform} --dir <folder>`);
