@@ -15,7 +15,7 @@ import { readHistory, resubmit, statusOf } from "./lib/reviews.mjs";
 import { startCollection } from "./lib/server.mjs";
 import { markTold, requestsOf, stopWaiting, waitForNews } from "./lib/waiting.mjs";
 import {
-  UserError, WORKSPACE_DIR, assertId, findProject, infoWarnings, listPrototypeIds, listSystems, markChecked, prototypeDir, readPrototype, readSystem, revisionOf, skillVersion, workspaceAt, writeJson,
+  UserError, WORKSPACE_DIR, assertId, findProject, infoWarnings, listPrototypeIds, listSystems, markChecked, projectSystem, prototypeDir, readPrototype, readSystem, revisionOf, skillVersion, workspaceAt, writeJson,
 } from "./lib/workspace.mjs";
 import { allRunners, runnerFor } from "./runners/index.mjs";
 
@@ -27,12 +27,15 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
                                    Set up a public library, or Apple's SwiftUI components for iPhone or the Mac
   add-system npm --platform web|mobile --package <name> [--with <peer> ...]
                                    Use any npm library that ships types
-  find --platform web|mobile|swiftui|swiftui-mac [--dir <folder> ...] [--style <css>]
-                                   This project's own components: which can be used, which cannot and why
+  find --platform web|mobile|swiftui|swiftui-mac [--dir <folder> ...] [--style <css>] [--all]
+                                   This project's own components: which can be used, which cannot and why.
+                                   SwiftUI builds the project's packages for it, which takes up to some minutes.
+                                   --all: also name the parts that are no components by themselves
   confirm <system> <Name ...> | --all | --none [--remove <Name> ...] [--library <system>]
                                    Record which of them the user chose, and the library that fills the gaps
   components <system> [Name ...] [--all]
-                                   Real components and style variables, or the parameters of some
+                                   Real components and style variables, or the parameters of some.
+                                   Also before the user has chosen, to explain them
   create <id> --name <text> --platform web|mobile|swiftui|swiftui-mac --system <system>
   check <id> [--static | --light]  Check components, build, walk the flow, take screenshots
                                    --static: no walk, no screenshots. --light: SwiftUI in light mode only,
@@ -50,7 +53,8 @@ const HELP = `Usage: node proto.mjs <command> [--project <dir>]
   handover <id>                    What to propose to the project after the user approved a prototype with new components
   handover <id> --added <Name> [--as <NameInTheProject>] [--file <path>]
                                    Record that one of them is in the project's code now. It is looked up there
-  storage [--clean]                Space used by the SwiftUI simulators, build files and kept apps, or remove them.
+  storage [--clean [--shared]]     Space used by SwiftUI build files, kept apps and simulators. --clean removes this project's.
+                                   --shared: also the simulators and the files of other projects, when the user says so.
                                    Only simulators this skill made are ever changed or removed
   storage --adopt <id>             Hand a simulator from version 0.3.3 or older to the skill, when the user says so`;
 
@@ -72,6 +76,7 @@ const OPTIONS = /** @type {const} */ ({
   all: { type: "boolean" },
   none: { type: "boolean" },
   clean: { type: "boolean" },
+  shared: { type: "boolean" },
   adopt: { type: "string" },
   added: { type: "string" },
   as: { type: "string" },
@@ -112,13 +117,6 @@ const requireArg = (/** @type {string | undefined} */ value, /** @type {string} 
   return value;
 };
 
-/** One project can have components for more than one platform; the first keeps the short id. */
-function projectSystem(/** @type {string} */ platform) {
-  const systems = listSystems(ws);
-  const own = systems.find((s) => s.kind === "project" && s.platform === platform);
-  return own?.id ?? (systems.some((s) => s.id === "project") ? `project-${platform}` : "project");
-}
-
 /** @type {Record<string, () => unknown>} */
 const commands = {
   async systems() {
@@ -133,7 +131,7 @@ const commands = {
     const kind = requireArg(args[0], "design system");
     if (kind === "project" && !values.platform) throw new UserError("Say which platform the components are for: find --platform web, mobile, swiftui or swiftui-mac");
     const runner = values.platform ? runnerFor(values.platform) : (allRunners().find((r) => r.kinds.includes(kind)) ?? allRunners()[0]);
-    const id = await runner.addSystem(ws, kind, { ...values, ...(kind === "project" ? { id: projectSystem(values.platform ?? "") } : {}) });
+    const id = await runner.addSystem(ws, kind, { ...values, ...(kind === "project" ? { id: projectSystem(ws, values.platform ?? "") } : {}) });
     const system = readSystem(ws, id);
     console.log(`Ready: "${id}" (${system.name}, ${system.platform}). Settings: ${WORKSPACE_DIR}/systems/${id}/system.json\nNext: ${unconfirmed(ws, system) ? "find" : "components"} ${id}`);
   },
@@ -143,23 +141,26 @@ const commands = {
     const platform = known?.platform ?? requireArg(values.platform, "--platform: web, mobile, swiftui or swiftui-mac");
     const runner = runnerFor(platform);
     if (known && known.kind !== "project") throw new UserError(`"${known.id}" is a public library. Every component of it may be used; see: components ${known.id}`);
-    const id = known?.id ?? projectSystem(platform);
+    const id = known?.id ?? projectSystem(ws, platform);
+    const started = Date.now();
+    if (!runner.preview) console.error("Building the project's packages to read them. The first time takes from half a minute to some minutes ...");
     // Look for component folders again, unless someone named them on purpose.
     const refresh = Boolean(values.dir) || Boolean(listSystems(ws).find((s) => s.id === id)?.discovered);
     await runner.addSystem(ws, "project", { ...values, platform, id, refresh });
     const system = readSystem(ws, id);
-    const { components, notes } = await runner.findComponents(ws, id);
+    const { components, notes, left } = await runner.findComponents(ws, id);
     const choice = readChoice(ws, id);
-    console.log(describeFound(system, components, choice, notes));
+    console.log(describeFound(system, components, choice, notes, values.all));
+    if (left) console.log(`\nThis took ${Math.round((Date.now() - started) / 1000)} seconds. ${left}`);
     if (!choice)
       console.log(
-        `\n${system.confirm ? "" : "Set up before version 0.2.0, so prototypes may use all of these until the user chooses.\n"}Show the user this list, also what cannot be used and why, and let them choose. Then record it once for this project:\n  confirm ${id} <Name ...>    or: confirm ${id} --all`,
+        `\n${system.confirm ? "" : "Set up before version 0.2.0, so prototypes may use all of these until the user chooses.\n"}Show the user this list, also what cannot be used and why, and let them choose. To explain one: components ${id} <Name>. Then record it once for this project:\n  confirm ${id} <Name ...>    or: confirm ${id} --all`,
       );
     else console.log(`\nThe user chose on ${choice.at.slice(0, 10)}. Do not ask again, except about components marked [new].`);
   },
 
   async confirm() {
-    const id = requireArg(args[0], "design system (project)");
+    const id = requireArg(args[0], "design system, as find names it");
     const system = readSystem(ws, id);
     if (system.kind !== "project") throw new UserError(`"${id}" is a public library; there is nothing to confirm.`);
     const runner = runnerFor(system.platform);
@@ -336,17 +337,27 @@ const commands = {
       if (why) throw new UserError(why);
       return console.log(`The skill now uses the simulator ${await runner?.storage?.adopt?.(values.adopt)}. It may change and delete it.`);
     }
-    /** @type {string[]} */
-    const lines = [];
-    for (const { storage } of allRunners()) {
-      if (!storage) continue;
-      if (values.clean) await storage.clean();
-      lines.push(...(await storage.use()));
+    if (values.shared && !values.clean) throw new UserError("--shared goes with --clean. To see what is shared, run: storage");
+    const used = async () => {
+      const each = await Promise.all(allRunners().map((r) => r.storage?.use(ws)));
+      return { own: each.flatMap((u) => u?.own ?? []), shared: each.flatMap((u) => u?.shared ?? []), alone: each.flatMap((u) => u?.alone ?? []) };
+    };
+    const show = (/** @type {string} */ title, /** @type {string[]} */ lines) => lines.length && console.log([title, ...lines.map((line) => `  ${line}`)].join("\n"));
+    const before = await used();
+    if (values.clean) {
+      show("Removing this project's files:", before.own);
+      if (values.shared) show("Removing what all projects on this Mac share:", before.shared);
+      for (const { storage } of allRunners()) await storage?.clean(ws, Boolean(values.shared));
+      console.log("Done. Prototypes, pictures and reviews are untouched; the next SwiftUI check makes what it needs again.");
     }
-    if (!lines.length) return console.log("Nothing is stored outside the project: SwiftUI prototypes are not available on this machine.");
-    console.log(lines.join("\n"));
-    if (values.clean) console.log("Removed. Prototypes, screenshots and reviews are untouched; the next SwiftUI check makes what it needs again.");
-    else console.log("Remove all of it with: storage --clean");
+    const { own, shared, alone } = values.clean ? await used() : before;
+    if (values.clean) show("Still there for this project:", own);
+    else if (own.length) show("Only for this project, removed by storage --clean:", own);
+    else console.log("This project keeps nothing outside its folder.");
+    show(`Shared by all projects on this Mac${values.clean ? ", and still there" : ", kept by storage --clean"}:`, shared);
+    if (shared.length && !values.shared)
+      console.log("To remove that too: storage --clean --shared. Ask the user first, because it reaches other projects: each of them makes its simulator and build files again at its next check, which takes minutes, and its \"Open the app\" builds again or, if the files have changed since the pictures, needs a new check.");
+    show("Left alone, because nothing shows that this skill made it:", alone.map((each) => `the simulator ${each}`));
   },
 };
 

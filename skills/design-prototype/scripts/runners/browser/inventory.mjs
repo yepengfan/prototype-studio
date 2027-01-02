@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { UserError, isInside, listFiles, readSystem, systemDir, toPosix } from "../../lib/workspace.mjs";
-import { askFirst, chosenNames, unconfirmed } from "../../lib/choices.mjs";
+import { chosenNames, notChosen, onlyToLook, unconfirmed } from "../../lib/choices.mjs";
 import { aliases, aliasesFor, allowed, importPath, libraryOf, stylesOf } from "./resolve.mjs";
 import { loadTools, prepare, reactDirs } from "./tooling.mjs";
 
@@ -236,26 +236,30 @@ function helperExports(/** @type {TS} */ ts, /** @type {ReturnType<typeof create
 
 export async function describeComponents(/** @type {Workspace} */ ws, /** @type {string} */ systemId, /** @type {string[]} */ names) {
   const system = readSystem(ws, systemId);
-  if (unconfirmed(ws, system)) throw new UserError(askFirst(systemId));
+  const open = unconfirmed(ws, system);
   prepare(ws);
   const { typescript: ts } = await loadTools(ws);
   const built = createProgram(ts, ws, system);
   const all = collectComponents(ts, built, aliases(ws, system));
   const chosen = chosenNames(ws, system);
-  const components = all.filter((c) => !c.own || !chosen || chosen.has(c.key));
+  /** @type {(c: (typeof all)[number]) => boolean} */
+  const mayUse = (c) => !c.own || !chosen || chosen.has(c.key);
+  // Before the choice there is nothing else to show: the user chooses from these.
+  const components = open ? all : all.filter(mayUse);
   if (!all.length) throw new UserError(`No exported components found for "${systemId}". Check "sources" in .prototypes/systems/${systemId}/system.json.`);
   const checker = built.program.getTypeChecker();
 
   if (names.length) {
-    return names
+    const shown = names
       .map((wanted) => {
         const [root, member] = wanted.split(".");
-        const entry = components.find((c) => c.name.replace(" (default)", "") === root);
-        if (!entry && all.some((c) => c.key === root || c.name === root)) return `${wanted}: NOT CHOSEN by the user. Ask, then: confirm ${systemId} ${root}`;
+        const called = (/** @type {(typeof all)[number]} */ c) => c.key === root || c.name.replace(" (default)", "") === root;
+        const entry = components.find((c) => c.name.replace(" (default)", "") === root) ?? all.find(called);
         if (!entry || (member && !entry.members.includes(member))) return `${wanted}: NOT IN THIS SYSTEM. Record it under "missing" if the flow needs it.`;
         const memberSymbol = member ? entry.type.getProperty(member) : undefined;
         const { own, inherited } = propsOf(ts, checker, memberSymbol ? checker.getTypeOfSymbol(memberSymbol) : entry.type);
         return [
+          ...(open || mayUse(entry) ? [] : [notChosen(systemId, root)]),
           `${wanted}  (${entry.name.endsWith("(default)") ? `import ${root} from` : `import { ${root} } from`} "${entry.from}")`,
           ...(!member && entry.members.length ? [`  parts: ${entry.members.map((m) => `${root}.${m}`).join(", ")}`] : []),
           ...own.map((prop) => `  ${prop}`),
@@ -263,6 +267,7 @@ export async function describeComponents(/** @type {Workspace} */ ws, /** @type 
         ].join("\n");
       })
       .join("\n\n");
+    return open ? `${onlyToLook(systemId)}\n\n${shown}` : shown;
   }
 
   /** @type {Map<string, string[]>} */
@@ -274,6 +279,7 @@ export async function describeComponents(/** @type {Workspace} */ ws, /** @type 
   const themes = themeTokens(built, ts);
   const library = libraryOf(ws, system);
   return [
+    ...(open ? [onlyToLook(systemId), `Which of them cannot be used alone, and why: find ${systemId}`, ""] : []),
     `${system.name}: ${components.length} components (platform: ${system.platform})`,
     ...(library ? [`Use the project's own first. What it lacks comes from ${library.name}${library.sources.some((s) => "dir" in s) ? ', imported from "@library/..."' : ""}.`] : []),
     ...[...byModule].map(([from, list]) => `  "${from}": ${list.join(", ")}`),
@@ -285,4 +291,3 @@ export async function describeComponents(/** @type {Workspace} */ ws, /** @type 
     `Props: components ${systemId} <Name> [<Name.Part> ...]`,
   ].join("\n");
 }
-

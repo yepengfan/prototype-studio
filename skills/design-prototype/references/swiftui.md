@@ -145,17 +145,24 @@ The user can try the prototype by hand, with the button "Open the app" on the re
 
 ## The project's own components
 
-They must be `public`, with a `public init`, in a **local Swift package** inside the project. The package is built where it is; nothing is copied or changed. `find` lists what can be used and gives the reason for everything else.
+They must be `public`, with a `public init`, in a **local Swift package** inside the project. The package is built where it is; nothing is copied or changed. `find` lists what can be used and gives the reason for everything else. Widgets (`Widget`) are left out: the system draws them outside the app, so no page can hold one. Show the view inside it, if that is public.
+
+To read the package, `find` builds it: usually half a minute, in a large project some minutes, later only what has changed. It leaves up to 1 GB of build files in `~/Library/Caches/design-prototype`, separately for iPhone and Mac, and says at the end how long it took and how much it keeps. It starts no simulator. What is inside `#if` counts only where it is built: iPhone or Mac. Where that depends on a condition of the project, the list names it.
 
 Not supported: views in an app or extension target (it has its own `@main`), views that are not public, packages that depend on something that must be downloaded, packages with build plug-ins or macros. Tell the user which of these applies. Do not copy the component's code into the prototype, and do not change the project; use Apple's, or build a [new component](new-components.md).
 
 - `components <system> PlantRow` shows its parameters and how to create the types they need. Make the values in `Data.swift`.
-- "needs X in the environment": create it in `systems/<system>/Setup.swift`, with `.environment(...)`. All prototypes of that system share this file.
+- "needs X in the environment": create it in `systems/<system>/Setup.swift`, with `.environment(...)`. All prototypes of that system share this file. **Read its initialiser first.** One that asks for a permission, such as notifications, brings up a dialog of iOS, and the check stops there. One that loads from the network shows its failed look. Do not create such a model, and do not work around it: leave the component out and use another.
+- "works without X in the environment": it is optional. Give it none.
+- "X ... is not public": a prototype cannot give it. Use another component, or tell the user that the project would have to make it public.
 - A component that uses the network, the calendar or a login by itself will show its empty or failed look. Prefer one that takes its data as parameters.
 
 ## Storage
 
-One simulator, called "design-prototype (skill)", and the build files of the last three prototypes: together about 5 GB, outside the project. Most of it is what Apple puts into every simulator that has been used. A further size adds a simulator called "design-prototype (skill) 375x667", and the first "Open the app" one called "design-prototype (skill) open": about 1 GB at first, up to 4 GB with use. The apps of the last ten checked prototypes are kept for it, about a megabyte each. `storage` shows the space, `storage --clean` removes all of it, except a simulator in which a prototype is open right now.
+One simulator, called "design-prototype (skill)", and the build files of the last three prototypes: together about 5 GB, outside the project. Most of it is what Apple puts into every simulator that has been used. A further size adds a simulator called "design-prototype (skill) 375x667", and the first "Open the app" one called "design-prototype (skill) open": about 1 GB at first, up to 4 GB with use. The apps of the last ten checked prototypes are kept for it, about a megabyte each. `storage` shows the space, and what of it is shared.
+
+- `storage --clean` removes the build files and kept apps of this project, nothing else. The next `find` or `check` builds them again.
+- `storage --clean --shared` also removes what all projects on this Mac share: the simulators, and the build files and kept apps of the other projects. Their next check makes them again, which takes minutes, and "Open the app" there can need a new check first. **Show the user what `storage` lists and do this only when they say so.** A simulator in which a prototype is open right now stays.
 
 The skill only uses, changes and deletes simulators it made itself. It leaves a mark in each, `design-prototype.json` in the simulator's own folder. If one has the skill's name but no mark, `check` stops before it changes anything and says what to do. **That happens once after an update from 0.3.3 or older, which left no mark.** Ask the user whether that simulator is only the skill's. If so, `storage --adopt <its id>` hands it over; one that holds other apps is refused.
 

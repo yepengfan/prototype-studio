@@ -47,6 +47,7 @@ Do not stretch an iPhone screen. Use `NavigationSplitView` with a sidebar, `.too
 - Fix all dates: `Date.now` makes every picture different. Animations are off during the walk.
 - Use nothing that makes macOS ask for a permission: network, printers, notifications, location, calendar, contacts, camera, the user's own folders. Show invented content instead. The check names such code, and a walk is fenced off from all of it: a component that tries by itself shows its failed look, and macOS asks nobody.
 - Use system colours and materials, so dark mode works.
+- Leave out what a Mac app does not have: Live Activities, the Dynamic Island, widgets of the Lock Screen, and views made for them. They build for the Mac like any other view. `find` moves one to "Cannot be used" when the project's code uses it for nothing else, and remarks on a name such as `LockScreenCard`; the others are yours to notice. Look at the name, the folder and where the project uses it, and do not offer it to the user for a Mac prototype.
 - Give a `List` or `Table` a `selection` if its rows are to be clicked.
 - Give every `TextEditor` an `.accessibilityLabel`: it has no placeholder to be found by.
 
@@ -195,4 +196,4 @@ As for iPhone: `public` views in a local Swift package, see [swiftui.md](swiftui
 
 ## Storage
 
-Build files of the last three prototypes, and the apps kept for "Open the app", outside the project. `storage` shows the space, `storage --clean` removes them.
+Build files of the last three prototypes, and the apps kept for "Open the app", outside the project. `storage` shows the space, `storage --clean` removes those of this project. With `--shared` it reaches other projects, see [swiftui.md](swiftui.md#storage).

@@ -34,9 +34,13 @@ export class OpenError extends UserError {
   }
 }
 
+const hashOf = (/** @type {Workspace} */ ws, /** @type {string} */ id) => createHash("sha256").update(HOME).update(ws.dir).update(id).digest("hex").slice(0, 10);
+/** Whether a folder of a kept app, "<id>-<hash>", belongs to this project. */
+const isOwn = (/** @type {Workspace} */ ws, /** @type {string} */ name) => name.slice(-10) === hashOf(ws, name.slice(0, -11));
+
 /** The kept build, the copy that runs, and the identifier that keeps its settings apart from everything else. */
 function placeOf(/** @type {Workspace} */ ws, /** @type {Prototype} */ { id, platform }) {
-  const hash = createHash("sha256").update(HOME).update(ws.dir).update(id).digest("hex").slice(0, 10);
+  const hash = hashOf(ws, id);
   const dir = path.join(appsOf(platform), `${id}-${hash}`);
   return { dir, kept: path.join(dir, "kept/Prototype.app"), open: path.join(dir, "open/Prototype.app"), bundle: `local.design-prototype.open.${hash}` };
 }
@@ -150,14 +154,20 @@ async function buildAgain(/** @type {Workspace} */ ws, /** @type {Prototype} */ 
 }
 
 const all = (/** @type {string} */ apps) => (fs.existsSync(apps) ? fs.readdirSync(apps) : []);
-export const openUse = (/** @type {string} */ platform) => ({ count: all(appsOf(platform)).length, size: megabytes(appsOf(platform)) });
+/** Kept apps of this project, and of all others. */
+export function openUse(/** @type {Workspace} */ ws, /** @type {string} */ platform) {
+  const apps = all(appsOf(platform));
+  const use = (/** @type {string[]} */ names) => ({ count: names.length, size: names.reduce((sum, name) => sum + megabytes(path.join(appsOf(platform), name)), 0) });
+  return { own: use(apps.filter((name) => isOwn(ws, name))), others: use(apps.filter((name) => !isOwn(ws, name))) };
+}
 
-/** @returns {string[]} what stayed, because it is open */
-export function removeOpen(/** @type {string} */ platform) {
+/** @returns {string[]} what stayed, because it is open. `others`: also the apps of other projects. */
+export function removeOpen(/** @type {Workspace} */ ws, /** @type {string} */ platform, others = false) {
   const apps = appsOf(platform);
+  const names = all(apps).filter((name) => others || isOwn(ws, name));
   // An iPhone prototype that is open runs from a copy inside the simulator.
-  const busy = isMac(platform) ? all(apps).filter((name) => running(path.join(apps, name, "open/Prototype.app")).length) : [];
-  for (const name of all(apps)) {
+  const busy = isMac(platform) ? names.filter((name) => running(path.join(apps, name, "open/Prototype.app")).length) : [];
+  for (const name of names) {
     if (busy.includes(name)) continue;
     if (isMac(platform)) forget(`local.design-prototype.open.${name.slice(-10)}`);
     fs.rmSync(path.join(apps, name), { recursive: true, force: true });

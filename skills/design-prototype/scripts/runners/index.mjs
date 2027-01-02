@@ -23,7 +23,7 @@ import { iphone, mac } from "./swiftui/index.mjs";
  * @property {(ws: Workspace) => Promise<SystemOption[]>} discoverSystems  Design systems on offer for this project.
  * @property {(ws: Workspace, kind: string, options: Record<string, any>) => Promise<string>} addSystem  Set one up; returns its id.
  * @property {(ws: Workspace, systemId: string, libraryId: string) => Promise<void>} setLibrary  Let a public system fill the gaps of the project's own.
- * @property {(ws: Workspace, systemId: string) => Promise<{ components: Component[], notes: string[] }>} findComponents  The project's own components, usable or not.
+ * @property {(ws: Workspace, systemId: string) => Promise<{ components: Component[], notes: string[], left?: string }>} findComponents  The project's own components, usable or not. `left`: what reading them leaves on the disk, in words.
  * @property {(ws: Workspace, systemId: string, names: string[], all?: boolean) => Promise<string>} describeComponents  Real components, their parameters and tokens.
  * @property {(ws: Workspace, systemId: string, file: string, name: string) => Promise<string[] | null>} parametersOf
  *   Parameters of one component in a file of a prototype or of the project, such as "max?: number". Null when they cannot be read.
@@ -38,8 +38,9 @@ import { iphone, mac } from "./swiftui/index.mjs";
  *   Start the prototype as a real app on this machine, exactly the version in the screenshots. Only ever on a person's request.
  *   Fails with an error that has a `code` for the review page. `say` hears what takes long.
  * @property {() => string | null} [cannotOpen]  The code of the reason why no prototype can be opened on this machine.
- * @property {{ use: () => Promise<string[]>, clean: () => Promise<void>, adopt?: (id: string) => Promise<string> }} [storage]
- *   Space used outside the project. `clean` removes only what the skill made. `adopt` hands it something it cannot prove to have made.
+ * @property {{ use: (ws: Workspace) => Promise<{ own: string[], shared: string[], alone?: string[] }>, clean: (ws: Workspace, shared: boolean) => Promise<void>, adopt?: (id: string) => Promise<string> }} [storage]
+ *   Space used outside the project: this project's `own`, what it has in common with others, and what is left `alone` because
+ *   nothing shows that the skill made it. `clean` removes this project's, and the rest of what the skill made only with `shared`. `adopt` hands it something it cannot prove to have made.
  */
 
 /** @type {Runner[]} */
