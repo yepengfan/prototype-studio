@@ -20,8 +20,11 @@ struct NotesPage: View {
                 .onExitCommand { saved = "Left the list" }
                 .focused($choosing)
                 .frame(height: 90)
-            // As a busy Mac does it: the list takes the focus only a while after the click.
-            Button("Go to the list") { Task { try? await Task.sleep(for: .seconds(1)); choosing = true } }
+            // As on a busy Mac: for a while after the click nothing has the focus, and then the list takes it.
+            Button("Go to the list") {
+                NSApp.windows.forEach { $0.makeFirstResponder(nil) }
+                Task { try? await Task.sleep(for: .seconds(2)); choosing = true }
+            }
             Text(chosen ?? "No paper")
             Text("Stamp").padding(6).background(.quaternary).onTapGesture(count: 2) { saved = "Stamped" }
             Text(History.shared.last)

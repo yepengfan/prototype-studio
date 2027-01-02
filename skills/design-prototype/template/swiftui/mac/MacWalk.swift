@@ -128,7 +128,8 @@ nonisolated final class Walk: @unchecked Sendable {
             return !Desk.unheard
         } }, seconds: 2)
         try step(["kind": "shortcut", "label": text], file, line)
-        guard heard, changed(since: before) else { throw fail("nothing reacts to the key \(text). A list or a field needs the focus first: click it", file, line) }
+        guard heard else { throw fail("nothing reacts to the key \(text), because nothing has the focus. A list or a field needs it first: click it", file, line) }
+        guard changed(since: before, seconds: 4) else { throw fail("nothing reacts to the key \(text): something has the focus, but nothing changed on the screen", file, line) }
     }
 
     /// Choose a command that the prototype put into the menu bar, by its name: `command("Mark as Paid")`. If two
@@ -328,9 +329,9 @@ nonisolated final class Walk: @unchecked Sendable {
     }
 
     /// Did the last step do anything? What comes a little late still belongs to its picture.
-    private func changed(since before: CGImage?) -> Bool {
+    private func changed(since before: CGImage?, seconds: Double = 1.5) -> Bool {
         guard let before else { return true }
-        guard wait({ self.settle().map { !Pictures.same(before, $0) } ?? false }, seconds: 1.5) else { return false }
+        guard wait({ self.settle().map { !Pictures.same(before, $0) } ?? false }, seconds: seconds) else { return false }
         refresh()
         return true
     }
